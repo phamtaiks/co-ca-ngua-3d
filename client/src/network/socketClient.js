@@ -56,12 +56,35 @@ class SocketClient {
     });
   }
 
-  createRoom({ playerName, factionId, balancedMode = false }) {
-    return this.emitWithAck('room:create', { playerName, factionId, balancedMode });
+  createRoom({ playerName, factionId, balancedMode = false, isPublic = true, isRanked = false }) {
+    return this.emitWithAck('room:create', {
+      playerName,
+      factionId,
+      balancedMode,
+      isPublic,
+      isRanked,
+    });
   }
 
-  joinRoom({ roomCode, playerName, factionId }) {
-    return this.emitWithAck('room:join', { roomCode, playerName, factionId });
+  joinRoom({ roomCode, playerName, factionId, autoPickFaction = false }) {
+    return this.emitWithAck('room:join', {
+      roomCode,
+      playerName,
+      factionId,
+      autoPickFaction,
+    });
+  }
+
+  fetchPublicRooms() {
+    return this.emitWithAck('rooms:list');
+  }
+
+  joinMatchmaking({ mode = 'casual', playerName, factionId }) {
+    return this.emitWithAck('matchmaking:join', { mode, playerName, factionId });
+  }
+
+  cancelMatchmaking() {
+    return this.emitWithAck('matchmaking:cancel');
   }
 
   fillBots() {

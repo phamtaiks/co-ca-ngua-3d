@@ -172,6 +172,7 @@ export class MissionUI {
             <div class="mission-rewards">
               <span class="reward-pill exp">+${m.rewardExp} EXP</span>
               <span class="reward-pill sp">+${m.rewardSkillPoints} ĐKN</span>
+              ${m.rewardGold ? `<span class="reward-pill gold">+${m.rewardGold} 💰</span>` : ''}
             </div>
           </div>
           <div class="mission-desc">${m.description}</div>

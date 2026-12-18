@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FACTIONS, FACTION_LIST } from '../../../shared/factions.js';
+import { getTrailConfig } from '../../../shared/shop.js';
 import {
   getPieceWorldPosition,
   getStableCoord,
@@ -37,6 +38,10 @@ export class PieceManager {
     this.moveAnimations = [];
     this.kickAnimations = [];
     this.burstEffects = [];
+    this.trailParticles = [];
+    this.trailGeo = new THREE.OctahedronGeometry(1, 0);
+    this.particleScale = 0.7;
+    this.factionTrails = new Map();
 
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
@@ -281,7 +286,59 @@ export class PieceManager {
     }
   }
 
-  async playMoveAnimation(move) {
+  setParticleScale(scale = 0.7) {
+    this.particleScale = Math.max(0, Math.min(1.5, Number(scale) ?? 0.7));
+  }
+
+  setFactionTrails(players = []) {
+    this.factionTrails.clear();
+    for (const p of players || []) {
+      if (p?.factionId) {
+        this.factionTrails.set(p.factionId, p.equippedTrail || 'none');
+      }
+    }
+  }
+
+  spawnTrailParticles(pos, trailKey) {
+    if (!trailKey || trailKey === 'none' || this.particleScale <= 0.05) return;
+    const cfg = getTrailConfig(trailKey);
+    const visual = cfg?.visual;
+    if (!visual) return;
+
+    const count = Math.max(1, Math.min(8, Math.round(visual.baseCount * this.particleScale)));
+    if (this.trailParticles.length > 140) return;
+
+    for (let i = 0; i < count; i++) {
+      const colorHex = visual.colors[Math.floor(Math.random() * visual.colors.length)];
+      const mat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(this.trailGeo, mat);
+      const size = visual.size * (0.75 + Math.random() * 0.55);
+      mesh.scale.setScalar(size);
+      mesh.position.set(
+        pos.x + (Math.random() - 0.5) * visual.spread,
+        pos.y + 0.16 + Math.random() * 0.25,
+        pos.z + (Math.random() - 0.5) * visual.spread
+      );
+      this.scene.add(mesh);
+
+      this.trailParticles.push({
+        mesh,
+        baseSize: size,
+        vx: (Math.random() - 0.5) * 0.7,
+        vy: visual.riseSpeed * (0.65 + Math.random() * 0.6),
+        vz: (Math.random() - 0.5) * 0.7,
+        elapsed: 0,
+        lifetime: visual.lifetime * (0.8 + Math.random() * 0.4),
+      });
+    }
+  }
+
+  async playMoveAnimation(move, trailKey = null) {
     await this.readyPromise;
     const entry = this.pieces.get(move.pieceId);
     if (!entry) return;
@@ -303,6 +360,7 @@ export class PieceManager {
 
     const stepDuration = move.path.length === 1 ? 0.28 : 0.16;
     const arcHeight = move.type === 'spawn' ? 0.9 : 0.58;
+    const resolvedTrail = trailKey || this.factionTrails.get(move.factionId) || 'none';
 
     audioManager.play('hop');
 
@@ -315,6 +373,8 @@ export class PieceManager {
       stepDuration,
       arcHeight,
       playHopSound: true,
+      trailKey: resolvedTrail,
+      trailTimer: 0,
     });
   }
 
@@ -543,6 +603,14 @@ export class PieceManager {
 
       anim.entry.mesh.position.set(x, y, z);
 
+      if (anim.trailKey && anim.trailKey !== 'none') {
+        anim.trailTimer = (anim.trailTimer || 0) + dt;
+        if (anim.trailTimer >= 0.032) {
+          anim.trailTimer = 0;
+          this.spawnTrailParticles(anim.entry.mesh.position, anim.trailKey);
+        }
+      }
+
       const dx = p1.x - p0.x;
       const dz = p1.z - p0.z;
       if (Math.abs(dx) > 0.001 || Math.abs(dz) > 0.001) {
@@ -583,6 +651,14 @@ export class PieceManager {
       const y = baseY + Math.sin(Math.PI * t) * anim.arcHeight;
 
       anim.entry.mesh.position.set(x, y, z);
+
+      if (anim.trailKey && anim.trailKey !== 'none') {
+        anim.trailTimer = (anim.trailTimer || 0) + dt;
+        if (anim.trailTimer >= 0.032) {
+          anim.trailTimer = 0;
+          this.spawnTrailParticles(anim.entry.mesh.position, anim.trailKey);
+        }
+      }
       anim.entry.mesh.rotation.y += dt * 13;
       anim.entry.mesh.rotation.z = Math.sin(Math.PI * t) * 0.55;
 
@@ -626,6 +702,26 @@ export class PieceManager {
         fx.sparkGeo.dispose();
         for (const s of fx.sparks) s.mesh.material.dispose();
         this.burstEffects.splice(i, 1);
+      }
+    }
+
+    // 3b. Hạt vệt chạy (Trail VFX theo trang bị của người chơi)
+    for (let i = this.trailParticles.length - 1; i >= 0; i--) {
+      const tp = this.trailParticles[i];
+      tp.elapsed += dt;
+      const t = Math.min(1, tp.elapsed / tp.lifetime);
+      tp.mesh.position.x += tp.vx * dt;
+      tp.mesh.position.y += tp.vy * dt;
+      tp.mesh.position.z += tp.vz * dt;
+      tp.mesh.rotation.x += dt * 5;
+      tp.mesh.rotation.y += dt * 6;
+      tp.mesh.scale.setScalar(tp.baseSize * Math.max(0.05, 1 - t * 0.85));
+      tp.mesh.material.opacity = Math.max(0, (1 - t) * 0.9);
+
+      if (t >= 1) {
+        this.scene.remove(tp.mesh);
+        tp.mesh.material.dispose();
+        this.trailParticles.splice(i, 1);
       }
     }
 

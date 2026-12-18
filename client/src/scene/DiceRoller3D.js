@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FACTIONS } from '../../../shared/factions.js';
+import { getDiceSkinConfig } from '../../../shared/shop.js';
 
 const DIE_SIZE = 0.78;
 const TRAY_Z = 9.05;
@@ -39,29 +40,30 @@ const PIP_LAYOUT = {
   ],
 };
 
-function createDieFaceTexture(value) {
+function createDieFaceTexture(value, visual) {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
 
-  // Nền ngà voi sang trọng có viền vát nhẹ
+  // Nền xúc xắc theo Skin
   const bgGrad = ctx.createRadialGradient(128, 128, 20, 128, 128, 175);
-  bgGrad.addColorStop(0, '#ffffff');
-  bgGrad.addColorStop(0.75, '#f1f5f9');
-  bgGrad.addColorStop(1, '#cbd5e1');
+  bgGrad.addColorStop(0, visual.bgInner);
+  bgGrad.addColorStop(0.75, visual.bgMid);
+  bgGrad.addColorStop(1, visual.bgOuter);
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, size, size);
 
-  // Khung viền bo nhẹ ánh vàng kim
-  ctx.strokeStyle = '#d4a853';
+  // Khung viền bo nhẹ
+  ctx.strokeStyle = visual.border;
   ctx.lineWidth = 10;
   ctx.strokeRect(10, 10, size - 20, size - 20);
 
   // Vẽ các chấm tròn sắc nét có độ sâu
   const isRed = value === 1 || value === 4;
   const pipRadius = value === 1 ? 34 : 23;
+  const pipStops = isRed ? visual.pipRed : visual.pipDark;
 
   for (const [nx, ny] of PIP_LAYOUT[value]) {
     const px = nx * size;
@@ -70,7 +72,7 @@ function createDieFaceTexture(value) {
     // Viền lõm đổ bóng nhẹ
     ctx.beginPath();
     ctx.arc(px, py + 3, pipRadius + 2, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.18)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
     ctx.fill();
 
     // Chấm chính
@@ -82,15 +84,9 @@ function createDieFaceTexture(value) {
       py,
       pipRadius
     );
-    if (isRed) {
-      pipGrad.addColorStop(0, '#f87171');
-      pipGrad.addColorStop(0.5, '#dc2626');
-      pipGrad.addColorStop(1, '#7f1d1d');
-    } else {
-      pipGrad.addColorStop(0, '#334155');
-      pipGrad.addColorStop(0.5, '#0f172a');
-      pipGrad.addColorStop(1, '#020617');
-    }
+    pipGrad.addColorStop(0, pipStops[0]);
+    pipGrad.addColorStop(0.5, pipStops[1]);
+    pipGrad.addColorStop(1, pipStops[2]);
 
     ctx.beginPath();
     ctx.arc(px, py, pipRadius, 0, Math.PI * 2);
@@ -147,10 +143,44 @@ export class DiceRoller3D {
     this.trayRimMat = null;
     this.diceMeshes = [];
     this.rollAnim = null;
+    this.skinMaterialsCache = new Map();
+    this.currentSkinKey = 'classic';
 
     this.buildDiceTray();
     this.buildDiceMeshes();
     this.scene.add(this.root);
+  }
+
+  getMaterialsForSkin(skinKey = 'classic') {
+    const cfg = getDiceSkinConfig(skinKey);
+    if (this.skinMaterialsCache.has(cfg.key)) {
+      return this.skinMaterialsCache.get(cfg.key);
+    }
+
+    const faceOrder = [3, 4, 1, 6, 2, 5];
+    const visual = cfg.visual;
+    const materials = faceOrder.map(
+      (val) =>
+        new THREE.MeshStandardMaterial({
+          map: createDieFaceTexture(val, visual),
+          emissive: new THREE.Color(visual.emissive || 0x000000),
+          emissiveIntensity: visual.emissiveIntensity || 0,
+          roughness: visual.roughness ?? 0.22,
+          metalness: visual.metalness ?? 0.14,
+        })
+    );
+    this.skinMaterialsCache.set(cfg.key, materials);
+    return materials;
+  }
+
+  applySkin(skinKey = 'classic') {
+    const cfg = getDiceSkinConfig(skinKey);
+    if (this.currentSkinKey === cfg.key && this.diceMeshes.length > 0) return;
+    this.currentSkinKey = cfg.key;
+    const materials = this.getMaterialsForSkin(cfg.key);
+    for (const die of this.diceMeshes) {
+      die.material = materials;
+    }
   }
 
   buildDiceTray() {
@@ -193,15 +223,7 @@ export class DiceRoller3D {
 
   buildDiceMeshes() {
     // Khớp đúng thứ tự: +X=3, -X=4, +Y=1, -Y=6, +Z=2, -Z=5
-    const faceOrder = [3, 4, 1, 6, 2, 5];
-    const materials = faceOrder.map(
-      (val) =>
-        new THREE.MeshStandardMaterial({
-          map: createDieFaceTexture(val),
-          roughness: 0.22,
-          metalness: 0.12,
-        })
-    );
+    const materials = this.getMaterialsForSkin('classic');
 
     const geo = new THREE.BoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE);
     const restY = TRAY_TOP_Y + DIE_SIZE / 2;
@@ -223,9 +245,10 @@ export class DiceRoller3D {
   }
 
   /**
-   * Tung 2 viên xúc xắc 3D bay xoay và đáp khớp tuyệt đối với [d1, d2] từ server.
+   * Tung 2 viên xúc xắc 3D bay xoay và đáp khớp tuyệt đối với [d1, d2] từ server, áp dụng skin của người tung.
    */
-  roll(d1, d2, factionId = null) {
+  roll(d1, d2, factionId = null, diceSkinKey = 'classic') {
+    this.applySkin(diceSkinKey || 'classic');
     const faction = FACTIONS[factionId];
     if (this.trayRimMat && faction) {
       this.trayRimMat.emissive.setHex(faction.color);

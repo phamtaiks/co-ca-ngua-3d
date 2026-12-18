@@ -77,6 +77,9 @@ export class HudUI {
           <button id="hud-btn-dev-grant" type="button" class="btn btn-bot hidden" style="width:100%;">
             ⚡ +500 EXP & +10 Điểm KN
           </button>
+          <button id="hud-btn-dev-gold-rank" type="button" class="btn btn-gold hidden" style="width:100%;">
+            💰 +1000 Vàng & +250 Rank
+          </button>
           <div id="hud-dev-levels" class="hidden" style="display:grid; grid-template-columns:repeat(3,1fr); gap:4px;">
             <button type="button" class="btn btn-ghost hud-dev-lv" data-lv="10" style="padding:6px 4px; font-size:11px;">⚡ Lv 10</button>
             <button type="button" class="btn btn-ghost hud-dev-lv" data-lv="20" style="padding:6px 4px; font-size:11px;">⚡ Lv 20</button>
@@ -172,6 +175,7 @@ export class HudUI {
     this.btnResetCam = this.rootEl.querySelector('#hud-btn-reset-cam');
     this.btnTestRage = this.rootEl.querySelector('#hud-btn-test-rage');
     this.btnDevGrant = this.rootEl.querySelector('#hud-btn-dev-grant');
+    this.btnDevGoldRank = this.rootEl.querySelector('#hud-btn-dev-gold-rank');
     this.devLevelsBox = this.rootEl.querySelector('#hud-dev-levels');
 
     const isDevMode =
@@ -179,6 +183,7 @@ export class HudUI {
       new URLSearchParams(window.location.search).get('dev') === '1';
     this.btnTestRage.classList.toggle('hidden', !isDevMode);
     this.btnDevGrant.classList.toggle('hidden', !isDevMode);
+    this.btnDevGoldRank.classList.toggle('hidden', !isDevMode);
     this.devLevelsBox.classList.toggle('hidden', !isDevMode);
 
     this.statusStrip = this.rootEl.querySelector('#hud-status-strip');
@@ -278,6 +283,11 @@ export class HudUI {
       this.settingsPopover.classList.add('hidden');
     });
 
+    this.btnDevGoldRank.addEventListener('click', () => {
+      this.handlers.onDevAddGoldRank?.();
+      this.settingsPopover.classList.add('hidden');
+    });
+
     this.devLevelsBox.querySelectorAll('.hud-dev-lv').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.handlers.onDevSetLevel?.(Number(btn.dataset.lv));
@@ -372,13 +382,14 @@ export class HudUI {
 
     if (data.isGuest) {
       this.victoryExpEl.innerHTML = `
-        <div class="exp-summary-head">👤 Chế độ Khách (Không lưu EXP)</div>
+        <div class="exp-summary-head">👤 Chế độ Khách (Hạng #${data.placement || '-'})</div>
         <div class="exp-breakdown">
           <span>Thưởng trận: +${data.baseExp} EXP</span>
           <span>Đá ngựa (${data.kicksCount}): +${data.kickBonus} EXP</span>
+          ${data.gainedGold ? `<span style="color:#facc15;">💰 +${data.gainedGold} Vàng</span>` : ''}
         </div>
         <div style="font-size:11px; color:#94a3b8;">
-          Đăng nhập tại Sảnh Chờ để tích <strong>+${data.gainedExp} EXP</strong>, tăng cấp và mở khóa kỹ năng mới!
+          Đăng nhập tại Sảnh Chờ để lưu <strong>+${data.gainedExp} EXP</strong>, tích <strong>Vàng</strong> mua Skin 3D & leo BXH!
         </div>
       `;
       return;
@@ -400,15 +411,34 @@ export class HudUI {
             .join(', ')}</div>`
         : '';
 
+    const rankRowHtml = data.isRanked
+      ? `
+        <div class="victory-rank-row">
+          <span>🏆 Đấu Hạng (Hạng #${data.placement || '-'}):</span>
+          <strong style="color:${data.rankDelta >= 0 ? '#4ade80' : '#fb7185'};">
+            ${data.rankDelta >= 0 ? `+${data.rankDelta}` : data.rankDelta} ĐR
+          </strong>
+          <span style="color:${data.newRankTier?.colorHex || '#facc15'};">
+            ${data.newRankTier?.icon || '🏆'} ${data.newRankTier?.name || ''} (${data.newRankPoints ?? p.rankPoints} ĐR)
+          </span>
+        </div>
+      `
+      : '';
+
     this.victoryExpEl.innerHTML = `
       <div class="exp-summary-head">
-        <span>✨ Nhận thưởng trận đấu</span>
-        <strong style="color:#fde047;">+${data.gainedExp} EXP</strong>
+        <span>✨ Nhận thưởng (Hạng #${data.placement || '-'})</span>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <strong style="color:#fde047;">+${data.gainedExp} EXP</strong>
+          ${data.gainedGold ? `<strong style="color:#facc15;">+${data.gainedGold} 💰</strong>` : ''}
+        </div>
       </div>
       <div class="exp-breakdown">
         <span>${data.isWinner ? '🏆 Về Nhất' : '⚔️ Hoàn thành'}: +${data.baseExp} EXP</span>
         <span>💥 Đá ngựa (${data.kicksCount}): +${data.kickBonus} EXP</span>
+        ${data.gainedGold ? `<span style="color:#fde047;">💰 Vàng: +${data.baseGold}${data.kickGold ? ` (+${data.kickGold} đá)` : ''}</span>` : ''}
       </div>
+      ${rankRowHtml}
       ${
         data.levelUp
           ? `<div class="levelup-banner">🎉 CHÚC MỪNG LÊN CẤP! Lv.${data.prevLevel} → Lv.${data.newLevel} (+${data.levelsGained} Điểm Kỹ Năng)</div>`
@@ -507,7 +537,8 @@ export class HudUI {
     this.rootEl.classList.remove('hidden');
     this.roomCodeEl.textContent = room.code;
     this.roundLabelEl.textContent = `Vòng ${room.roundNumber || 1}`;
-    this.balancedTagEl.classList.toggle('hidden', !room.balancedMode);
+    this.balancedTagEl.classList.toggle('hidden', !room.balancedMode && !room.isRanked);
+    this.balancedTagEl.textContent = room.isRanked ? '🏆 Đấu Hạng' : '⚖️ Cân Bằng';
 
     if (room.activeEvent && room.status === 'playing') {
       this.eventBannerEl.classList.remove('hidden');

@@ -54,10 +54,20 @@ export class LobbyUI {
               <button id="lobby-btn-create" type="button" class="btn btn-gold" style="width:100%;">
                 ✨ Tạo phòng mới
               </button>
-              <label class="balanced-toggle">
-                <input id="lobby-balanced-mode" type="checkbox" />
-                <span>⚖️ Chế độ Cân Bằng (Khóa Skill Lv.1)</span>
-              </label>
+              <div class="create-room-options">
+                <label class="balanced-toggle">
+                  <input id="lobby-public-mode" type="checkbox" checked />
+                  <span>🌐 Phòng Công Khai</span>
+                </label>
+                <label class="balanced-toggle">
+                  <input id="lobby-ranked-mode" type="checkbox" />
+                  <span>🏆 Đấu Hạng (Ranked)</span>
+                </label>
+                <label class="balanced-toggle">
+                  <input id="lobby-balanced-mode" type="checkbox" />
+                  <span>⚖️ Cân Bằng (Skill Lv.1)</span>
+                </label>
+              </div>
             </div>
 
             <div class="field-group">
@@ -70,6 +80,51 @@ export class LobbyUI {
               </div>
             </div>
           </div>
+
+          <!-- Khu vực Tìm Trận Nhanh & Sảnh Phòng Công Khai (Giai đoạn 11) -->
+          <div class="lobby-arena-grid">
+            <div class="quick-match-card">
+              <div class="quick-match-head">
+                <span class="field-label" style="margin:0;">⚡ Tìm Trận Nhanh (Quick Match)</span>
+                <div class="seg-group" id="qm-mode-switch">
+                  <button type="button" class="seg-btn active" data-mode="casual">⚔️ Đấu Thường</button>
+                  <button type="button" class="seg-btn" data-mode="ranked">🏆 Đấu Hạng</button>
+                </div>
+              </div>
+              <div id="qm-idle-row" class="qm-action-row">
+                <button id="lobby-btn-quickmatch" type="button" class="btn btn-success" style="width:100%;">
+                  ⚡ Tìm Trận Nhanh Ngay
+                </button>
+                <div class="qm-hint">Tự ghép người chơi cùng chế độ — sau 15 giây tự lấp Bot vào chiến luôn!</div>
+              </div>
+              <div id="qm-searching-box" class="qm-searching-box hidden">
+                <div class="qm-searching-info">
+                  <span class="wakeup-spinner"></span>
+                  <div>
+                    <div id="qm-search-title" style="font-size:13px; font-weight:800; color:#fde047;">Đang tìm đối thủ...</div>
+                    <div id="qm-search-sub" style="font-size:11px; color:#94a3b8;">1/4 người • Tự lấp Bot sau 15s</div>
+                  </div>
+                </div>
+                <button id="lobby-btn-qm-cancel" type="button" class="btn btn-ghost" style="padding:7px 12px; font-size:12px;">
+                  ✖ Hủy
+                </button>
+              </div>
+            </div>
+
+            <div class="public-rooms-card">
+              <div class="public-rooms-head">
+                <span class="field-label" style="margin:0;">
+                  🌐 Phòng Công Khai <span id="public-rooms-count" class="public-rooms-count">0</span>
+                </span>
+                <button id="lobby-btn-refresh-rooms" type="button" class="btn btn-ghost" style="padding:4px 10px; font-size:11px;">
+                  🔄 Làm mới
+                </button>
+              </div>
+              <div id="public-rooms-list" class="public-rooms-list">
+                <div class="public-rooms-empty">Chưa có phòng công khai nào đang chờ. Tạo phòng mới hoặc bấm Tìm Trận Nhanh!</div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- Bước 2: Phòng chờ trước khi khai chiến -->
@@ -78,7 +133,9 @@ export class LobbyUI {
             <div>
               <div class="field-label">
                 Mã phòng chiến đấu
+                <span id="waiting-ranked-badge" class="ranked-badge hidden">🏆 Đấu Hạng</span>
                 <span id="waiting-balanced-badge" class="balanced-badge hidden">⚖️ Cân Bằng (Lv.1)</span>
+                <span id="waiting-visibility-badge" class="visibility-badge">🌐 Công Khai</span>
               </div>
               <div id="waiting-room-code" class="room-code-big">-----</div>
             </div>
@@ -113,8 +170,23 @@ export class LobbyUI {
     this.factionGrid = this.rootEl.querySelector('#lobby-faction-grid');
     this.nameInput = this.rootEl.querySelector('#lobby-player-name');
     this.codeInput = this.rootEl.querySelector('#lobby-room-code');
+    this.publicCheckbox = this.rootEl.querySelector('#lobby-public-mode');
+    this.rankedCheckbox = this.rootEl.querySelector('#lobby-ranked-mode');
     this.balancedCheckbox = this.rootEl.querySelector('#lobby-balanced-mode');
+    this.waitingRankedBadge = this.rootEl.querySelector('#waiting-ranked-badge');
     this.waitingBalancedBadge = this.rootEl.querySelector('#waiting-balanced-badge');
+    this.waitingVisibilityBadge = this.rootEl.querySelector('#waiting-visibility-badge');
+    this.qmMode = 'casual';
+    this.qmModeSwitch = this.rootEl.querySelector('#qm-mode-switch');
+    this.qmIdleRow = this.rootEl.querySelector('#qm-idle-row');
+    this.qmSearchingBox = this.rootEl.querySelector('#qm-searching-box');
+    this.qmSearchTitle = this.rootEl.querySelector('#qm-search-title');
+    this.qmSearchSub = this.rootEl.querySelector('#qm-search-sub');
+    this.btnQuickMatch = this.rootEl.querySelector('#lobby-btn-quickmatch');
+    this.btnQmCancel = this.rootEl.querySelector('#lobby-btn-qm-cancel');
+    this.publicRoomsCountEl = this.rootEl.querySelector('#public-rooms-count');
+    this.publicRoomsListEl = this.rootEl.querySelector('#public-rooms-list');
+    this.btnRefreshRooms = this.rootEl.querySelector('#lobby-btn-refresh-rooms');
     this.btnCreate = this.rootEl.querySelector('#lobby-btn-create');
     this.btnJoin = this.rootEl.querySelector('#lobby-btn-join');
     this.waitingCodeEl = this.rootEl.querySelector('#waiting-room-code');
@@ -133,12 +205,49 @@ export class LobbyUI {
       this.handlers.onChangeGraphics?.(btn.dataset.level);
     });
 
+    this.rankedCheckbox?.addEventListener('change', () => {
+      if (this.rankedCheckbox.checked && this.balancedCheckbox) {
+        this.balancedCheckbox.checked = true;
+        this.balancedCheckbox.disabled = true;
+      } else if (this.balancedCheckbox) {
+        this.balancedCheckbox.disabled = false;
+      }
+    });
+
+    this.qmModeSwitch?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      this.qmMode = btn.dataset.mode === 'ranked' ? 'ranked' : 'casual';
+      this.qmModeSwitch.querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.mode === this.qmMode);
+      });
+    });
+
+    this.btnQuickMatch?.addEventListener('click', () => {
+      this.setError('');
+      this.handlers.onJoinMatchmaking?.({
+        mode: this.qmMode,
+        playerName: this.nameInput.value,
+        factionId: this.selectedFactionId,
+      });
+    });
+
+    this.btnQmCancel?.addEventListener('click', () => {
+      this.handlers.onCancelMatchmaking?.();
+    });
+
+    this.btnRefreshRooms?.addEventListener('click', () => {
+      this.handlers.onRefreshPublicRooms?.();
+    });
+
     this.btnCreate.addEventListener('click', () => {
       this.setError('');
       this.handlers.onCreateRoom?.({
         playerName: this.nameInput.value,
         factionId: this.selectedFactionId,
-        balancedMode: Boolean(this.balancedCheckbox?.checked),
+        balancedMode: Boolean(this.balancedCheckbox?.checked || this.rankedCheckbox?.checked),
+        isPublic: this.publicCheckbox ? Boolean(this.publicCheckbox.checked) : true,
+        isRanked: Boolean(this.rankedCheckbox?.checked),
       });
     });
 
@@ -228,6 +337,65 @@ export class LobbyUI {
     this.errorEl.textContent = msg;
   }
 
+  setMatchmakingStatus(status) {
+    const inQueue = Boolean(status?.inQueue);
+    this.qmIdleRow?.classList.toggle('hidden', inQueue);
+    this.qmSearchingBox?.classList.toggle('hidden', !inQueue);
+    if (inQueue) {
+      const modeLabel = status.mode === 'ranked' ? '🏆 Đấu Hạng' : '⚔️ Đấu Thường';
+      if (this.qmSearchTitle) {
+        this.qmSearchTitle.textContent = `Đang tìm trận ${modeLabel}...`;
+      }
+      if (this.qmSearchSub) {
+        this.qmSearchSub.textContent = `${status.count || 1}/4 người • Tự lấp Bot sau ${status.remainingSeconds ?? 15}s`;
+      }
+    }
+  }
+
+  setPublicRooms(rooms = []) {
+    if (!this.publicRoomsListEl) return;
+    const list = Array.isArray(rooms) ? rooms : [];
+    if (this.publicRoomsCountEl) {
+      this.publicRoomsCountEl.textContent = String(list.length);
+    }
+
+    if (list.length === 0) {
+      this.publicRoomsListEl.innerHTML = `<div class="public-rooms-empty">Chưa có phòng công khai nào đang chờ. Tạo phòng mới hoặc bấm Tìm Trận Nhanh!</div>`;
+      return;
+    }
+
+    this.publicRoomsListEl.innerHTML = '';
+    for (const r of list) {
+      const item = document.createElement('div');
+      item.className = `public-room-item ${r.isRanked ? 'is-ranked' : ''}`;
+      item.innerHTML = `
+        <div class="public-room-meta">
+          <div class="public-room-top">
+            <strong class="public-room-code">${r.code}</strong>
+            <span class="public-room-host">👑 ${r.hostName}</span>
+            <span class="public-room-mode ${r.isRanked ? 'ranked' : 'casual'}">
+              ${r.isRanked ? '🏆 Hạng' : r.balancedMode ? '⚖️ Cân Bằng' : '⚔️ Thường'}
+            </span>
+          </div>
+          <div class="public-room-sub">Người chơi: <strong>${r.playerCount}/${r.maxPlayers}</strong></div>
+        </div>
+        <button type="button" class="btn btn-primary public-room-join-btn">Vào ngay</button>
+      `;
+
+      item.querySelector('.public-room-join-btn').addEventListener('click', () => {
+        this.setError('');
+        this.handlers.onJoinRoom?.({
+          roomCode: r.code,
+          playerName: this.nameInput.value,
+          factionId: this.selectedFactionId,
+          autoPickFaction: true,
+        });
+      });
+
+      this.publicRoomsListEl.appendChild(item);
+    }
+  }
+
   update(room, mySocketId) {
     // Ẩn hoàn toàn Lobby khi trận đang diễn ra hoặc đã kết thúc
     if (room && (room.status === 'playing' || room.status === 'finished')) {
@@ -247,7 +415,11 @@ export class LobbyUI {
     this.setupSection.classList.add('hidden');
     this.waitingSection.classList.remove('hidden');
     this.waitingCodeEl.textContent = room.code;
+    this.waitingRankedBadge?.classList.toggle('hidden', !room.isRanked);
     this.waitingBalancedBadge?.classList.toggle('hidden', !room.balancedMode);
+    if (this.waitingVisibilityBadge) {
+      this.waitingVisibilityBadge.textContent = room.isPublic !== false ? '🌐 Công Khai' : '🔒 Riêng Tư';
+    }
 
     const isHost = room.hostId === mySocketId;
     this.waitingSlotsGrid.innerHTML = '';

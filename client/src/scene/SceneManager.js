@@ -236,8 +236,16 @@ export class SceneManager {
     this.pieceManager.setSkillTargets(targetList);
   }
 
-  playMoveAnimation(move) {
-    return this.pieceManager.playMoveAnimation(move);
+  playMoveAnimation(move, trailKey = null) {
+    return this.pieceManager.playMoveAnimation(move, trailKey);
+  }
+
+  setFactionTrails(players = []) {
+    this.pieceManager.setFactionTrails(players);
+  }
+
+  setDiceSkin(diceSkinKey = 'classic') {
+    this.diceRoller.applySkin(diceSkinKey);
   }
 
   playKickAnimation(kickData) {
@@ -313,9 +321,9 @@ export class SceneManager {
     }
   }
 
-  playDiceRoll(d1, d2, factionId) {
+  playDiceRoll(d1, d2, factionId, diceSkinKey = 'classic') {
     this.boardBuilder.pulseCenterCrystal(factionId);
-    this.diceRoller.roll(d1, d2, factionId);
+    this.diceRoller.roll(d1, d2, factionId, diceSkinKey);
   }
 
   rebuildParticles() {
@@ -390,6 +398,7 @@ export class SceneManager {
     this.backgroundManager.applyGraphicsPreset(preset);
     this.boardBuilder.applyGraphicsPreset(preset);
     this.vfxManager.setParticleScale(preset.particleScale ?? 0.7);
+    this.pieceManager.setParticleScale(preset.particleScale ?? 0.7);
 
     return preset;
   }

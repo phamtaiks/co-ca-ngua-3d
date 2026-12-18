@@ -434,3 +434,49 @@ export function decayFactionLocks(gameState, factionId) {
     }
   }
 }
+
+/**
+ * Xếp hạng 1..N toàn bộ người chơi khi ván đấu kết thúc để tính thưởng Vàng & Điểm Rank.
+ */
+export function computeMatchStandings(gameState, players, winnerFactionId) {
+  const pieces = gameState?.pieces || [];
+  const scored = players.map((p) => {
+    const mine = pieces.filter((pc) => pc.factionId === p.factionId);
+    let homeCount = 0;
+    let progressScore = 0;
+    for (const pc of mine) {
+      if (pc.state === 'home') {
+        homeCount += 1;
+        progressScore += 70 + (pc.homeStep || 1) * 5;
+      } else if (pc.state === 'track') {
+        progressScore += 10 + (pc.progress || 0);
+      }
+    }
+    return {
+      player: p,
+      isWinner: p.factionId === winnerFactionId,
+      homeCount,
+      progressScore,
+      kicksCount: p.kicksCount || 0,
+    };
+  });
+
+  scored.sort((a, b) => {
+    if (a.isWinner !== b.isWinner) return a.isWinner ? -1 : 1;
+    if (b.homeCount !== a.homeCount) return b.homeCount - a.homeCount;
+    if (b.progressScore !== a.progressScore) return b.progressScore - a.progressScore;
+    return b.kicksCount - a.kicksCount;
+  });
+
+  return scored.map((entry, idx) => ({
+    placement: idx + 1,
+    playerId: entry.player.id,
+    accountId: entry.player.playerId || null,
+    name: entry.player.name,
+    factionId: entry.player.factionId,
+    isBot: Boolean(entry.player.isBot),
+    isWinner: entry.isWinner,
+    homeCount: entry.homeCount,
+    kicksCount: entry.kicksCount,
+  }));
+}

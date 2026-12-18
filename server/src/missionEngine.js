@@ -189,6 +189,7 @@ export async function syncAndFetchPlayerMissions(playerId, { markLogin = false }
       target: def.target,
       rewardExp: def.rewardExp,
       rewardSkillPoints: def.rewardSkillPoints,
+      rewardGold: def.rewardGold || 0,
       isCompleted,
       isClaimed,
       canClaim: isCompleted && !isClaimed,
@@ -297,12 +298,14 @@ export async function claimMissionsForPlayer(playerId, missionKeys = []) {
 
   let totalRewardExp = 0;
   let totalRewardSkillPoints = 0;
+  let totalRewardGold = 0;
   const nowIso = new Date().toISOString();
 
   const claimRows = claimables.map((m) => {
     const def = getMissionDef(m.key);
     totalRewardExp += def.rewardExp;
     totalRewardSkillPoints += def.rewardSkillPoints;
+    totalRewardGold += def.rewardGold || 0;
     return {
       player_id: playerId,
       mission_key: m.key,
@@ -337,6 +340,11 @@ export async function claimMissionsForPlayer(playerId, missionKeys = []) {
 
   const levelCalc = applyExpGain(playerRow, totalRewardExp);
   const finalSkillPoints = levelCalc.newSkillPoints + totalRewardSkillPoints;
+  const currentGold =
+    playerRow.gold === undefined || playerRow.gold === null
+      ? 100
+      : Math.max(0, Number(playerRow.gold) || 0);
+  const finalGold = currentGold + totalRewardGold;
 
   const { error: upErr } = await supabase
     .from('players')
@@ -344,6 +352,7 @@ export async function claimMissionsForPlayer(playerId, missionKeys = []) {
       level: levelCalc.newLevel,
       exp: levelCalc.newExp,
       skill_points: finalSkillPoints,
+      gold: finalGold,
     })
     .eq('id', playerId);
 
@@ -360,6 +369,7 @@ export async function claimMissionsForPlayer(playerId, missionKeys = []) {
     claimedKeys: claimables.map((m) => m.key),
     totalRewardExp,
     totalRewardSkillPoints: totalRewardSkillPoints + levelCalc.levelsGained,
+    totalRewardGold,
     prevLevel: levelCalc.prevLevel,
     newLevel: levelCalc.newLevel,
     levelUp: levelCalc.levelUp,

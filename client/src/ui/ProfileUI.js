@@ -4,6 +4,7 @@ import {
   isBackgroundUnlocked,
 } from '../../../shared/backgrounds.js';
 import { getCosmeticTierByLevel } from '../../../shared/cosmetics.js';
+import { getRankTier } from '../../../shared/rank.js';
 
 export class ProfileUI {
   constructor(barContainerEl, handlers) {
@@ -100,6 +101,12 @@ export class ProfileUI {
             </div>
           </div>
           <div class="profile-bar-actions">
+            <button id="prof-btn-shop" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
+              🛒 Cửa Hàng
+            </button>
+            <button id="prof-btn-lb" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
+              🏆 Xếp Hạng
+            </button>
             <button id="prof-btn-social" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
               👥 Bạn Bè
             </button>
@@ -120,6 +127,12 @@ export class ProfileUI {
       `;
 
       this.barContainerEl
+        .querySelector('#prof-btn-shop')
+        .addEventListener('click', () => this.handlers.onOpenShop?.());
+      this.barContainerEl
+        .querySelector('#prof-btn-lb')
+        .addEventListener('click', () => this.handlers.onOpenLeaderboard?.());
+      this.barContainerEl
         .querySelector('#prof-btn-social')
         .addEventListener('click', () => this.handlers.onOpenSocial?.());
       this.barContainerEl
@@ -139,6 +152,8 @@ export class ProfileUI {
 
     const p = this.profile;
     const tier = p.cosmetic || getCosmeticTierByLevel(p.level);
+    const rankTier = p.rankTier || getRankTier(p.rankPoints || 0);
+    const goldVal = p.gold ?? 100;
     const nextExp = p.nextLevelExp || getExpForNextLevel(p.level);
     const pct = Math.min(100, Math.round((p.exp / Math.max(1, nextExp)) * 100));
 
@@ -149,6 +164,7 @@ export class ProfileUI {
           <button type="button" class="btn btn-bot dev-lv-btn" data-lv="10">⚡ Đạt Lv 10</button>
           <button type="button" class="btn btn-bot dev-lv-btn" data-lv="20">⚡ Đạt Lv 20</button>
           <button type="button" class="btn btn-bot dev-lv-btn" data-lv="30">⚡ Đạt Lv 30</button>
+          <button type="button" id="prof-dev-gold-rank" class="btn btn-gold" style="padding:4px 9px; font-size:11px;">💰 +1000 Vàng & +250 Rank</button>
         </div>
       `
       : '';
@@ -164,9 +180,10 @@ export class ProfileUI {
             <div class="profile-name-row">
               <span class="level-badge" style="border:1px solid ${tier.accentHex};">Lv.${p.level}</span>
               <strong>${p.displayName}</strong>
-              <span class="title-pill" style="color:${tier.accentHex}; border-color:${tier.accentHex}55;">
-                ${tier.icon} ${tier.title}
+              <span class="rank-badge-pill" style="color:${rankTier.colorHex}; border-color:${rankTier.colorHex}66;" title="Bậc Đấu Hạng (${p.rankPoints || 0} điểm)">
+                ${rankTier.icon} ${rankTier.name} (${p.rankPoints || 0})
               </span>
+              <span class="gold-pill-sm" title="Số Vàng hiện có">💰 ${goldVal}</span>
               <span class="skill-pts-badge" title="Điểm Kỹ Năng">✦ ${p.skillPoints} ĐKN</span>
               <span class="profile-record">🏆 ${p.wins}/${p.matches}</span>
             </div>
@@ -179,6 +196,12 @@ export class ProfileUI {
           </div>
         </div>
         <div class="profile-bar-actions">
+          <button id="prof-btn-shop" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
+            🛒 Cửa Hàng
+          </button>
+          <button id="prof-btn-lb" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
+            🏆 Xếp Hạng
+          </button>
           <button id="prof-btn-social" type="button" class="btn btn-ghost prof-skill-btn" style="padding:7px 11px; font-size:12px;">
             👥 Bạn Bè
             ${this.socialBadgeCount > 0 ? `<span class="notif-dot">${this.socialBadgeCount}</span>` : ''}
@@ -203,8 +226,17 @@ export class ProfileUI {
     `;
 
     this.barContainerEl
+      .querySelector('#prof-btn-shop')
+      .addEventListener('click', () => this.handlers.onOpenShop?.());
+    this.barContainerEl
+      .querySelector('#prof-btn-lb')
+      .addEventListener('click', () => this.handlers.onOpenLeaderboard?.());
+    this.barContainerEl
       .querySelector('#prof-btn-social')
       .addEventListener('click', () => this.handlers.onOpenSocial?.());
+    this.barContainerEl
+      .querySelector('#prof-dev-gold-rank')
+      ?.addEventListener('click', () => this.handlers.onDevAddGoldRank?.());
     this.barContainerEl
       .querySelector('#prof-btn-missions')
       .addEventListener('click', () => this.handlers.onOpenMissions?.());

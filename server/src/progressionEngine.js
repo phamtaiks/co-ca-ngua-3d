@@ -1,5 +1,10 @@
 import { BACKGROUND_LIST, getExpForNextLevel } from '../../shared/backgrounds.js';
 import { getCosmeticTierByLevel, getNewlyUnlockedTiers } from '../../shared/cosmetics.js';
+import {
+  calculateMatchGold,
+  calculateRankedDelta,
+  getRankTier,
+} from '../../shared/rank.js';
 import { isSupabaseConfigured, supabase } from './db/supabase.js';
 
 export const MATCH_EXP = {
@@ -63,6 +68,8 @@ export function applyExpGain(profile, gainedExp) {
 export function formatPublicProfile(row) {
   if (!row) return null;
   const level = Math.max(1, Number(row.level) || 1);
+  const rankPoints = Math.max(0, Number(row.rank_points) || 0);
+  const gold = row.gold === undefined || row.gold === null ? 100 : Math.max(0, Number(row.gold) || 0);
   return {
     id: row.id,
     username: row.username,
@@ -71,6 +78,12 @@ export function formatPublicProfile(row) {
     exp: Math.max(0, Number(row.exp) || 0),
     nextLevelExp: getExpForNextLevel(level),
     skillPoints: Math.max(0, Number(row.skill_points) || 0),
+    gold,
+    rankPoints,
+    rankTier: getRankTier(rankPoints),
+    equippedDice: row.equipped_dice || 'classic',
+    equippedTrail: row.equipped_trail || 'none',
+    streakFreezes: Math.max(0, Number(row.streak_freezes) || 0),
     wins: Math.max(0, Number(row.wins) || 0),
     matches: Math.max(0, Number(row.matches) || 0),
     selectedBg: row.selected_bg || 'default_four_realms',
@@ -80,9 +93,12 @@ export function formatPublicProfile(row) {
 }
 
 /**
- * Lưu thưởng EXP, số trận, số trận thắng và lên cấp vào Supabase cho 1 người chơi đã đăng nhập.
+ * Lưu thưởng EXP, Vàng, Điểm Rank, số trận, số trận thắng và lên cấp vào Supabase cho 1 người chơi đã đăng nhập.
  */
-export async function awardPlayerMatchProgression(playerId, { isWinner = false, kicksCount = 0 }) {
+export async function awardPlayerMatchProgression(
+  playerId,
+  { isWinner = false, placement = null, kicksCount = 0, isRanked = false }
+) {
   if (!playerId || !isSupabaseConfigured || !supabase) {
     return null;
   }
@@ -98,9 +114,19 @@ export async function awardPlayerMatchProgression(playerId, { isWinner = false, 
     return null;
   }
 
+  const resolvedPlacement = placement ?? (isWinner ? 1 : 4);
   const expCalc = calculateMatchExp({ isWinner, kicksCount });
   const levelCalc = applyExpGain(row, expCalc.totalGained);
+  const goldCalc = calculateMatchGold({ placement: resolvedPlacement, kicksCount });
+  const rankCalc = calculateRankedDelta({
+    placement: resolvedPlacement,
+    currentRankPoints: row.rank_points,
+    isRanked,
+  });
 
+  const currentGold =
+    row.gold === undefined || row.gold === null ? 100 : Math.max(0, Number(row.gold) || 0);
+  const nextGold = currentGold + goldCalc.totalGold;
   const nextWins = (Number(row.wins) || 0) + (isWinner ? 1 : 0);
   const nextMatches = (Number(row.matches) || 0) + 1;
 
@@ -110,6 +136,8 @@ export async function awardPlayerMatchProgression(playerId, { isWinner = false, 
       level: levelCalc.newLevel,
       exp: levelCalc.newExp,
       skill_points: levelCalc.newSkillPoints,
+      gold: nextGold,
+      rank_points: rankCalc.newPoints,
       wins: nextWins,
       matches: nextMatches,
     })
@@ -118,17 +146,27 @@ export async function awardPlayerMatchProgression(playerId, { isWinner = false, 
     .single();
 
   if (updateErr) {
-    console.error('[Progression] Không cập nhật được EXP lên Supabase:', updateErr.message);
+    console.error('[Progression] Không cập nhật được tiến độ lên Supabase:', updateErr.message);
     return null;
   }
 
   return {
     playerId,
     isWinner,
+    placement: resolvedPlacement,
     kicksCount,
     baseExp: expCalc.baseExp,
     kickBonus: expCalc.kickBonus,
     gainedExp: expCalc.totalGained,
+    baseGold: goldCalc.baseGold,
+    kickGold: goldCalc.kickGold,
+    gainedGold: goldCalc.totalGold,
+    isRanked: Boolean(isRanked),
+    rankDelta: rankCalc.delta,
+    prevRankPoints: rankCalc.prevPoints,
+    newRankPoints: rankCalc.newPoints,
+    prevRankTier: rankCalc.prevTier,
+    newRankTier: rankCalc.newTier,
     prevLevel: levelCalc.prevLevel,
     newLevel: levelCalc.newLevel,
     levelUp: levelCalc.levelUp,

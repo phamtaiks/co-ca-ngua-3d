@@ -8,6 +8,7 @@ export const DAILY_MISSIONS = [
     target: 1,
     rewardExp: 30,
     rewardSkillPoints: 1,
+    rewardGold: 20,
   },
   {
     key: 'daily_match',
@@ -18,6 +19,7 @@ export const DAILY_MISSIONS = [
     target: 1,
     rewardExp: 40,
     rewardSkillPoints: 1,
+    rewardGold: 25,
   },
   {
     key: 'daily_win',
@@ -28,6 +30,7 @@ export const DAILY_MISSIONS = [
     target: 1,
     rewardExp: 60,
     rewardSkillPoints: 2,
+    rewardGold: 40,
   },
   {
     key: 'daily_kicks',
@@ -38,6 +41,7 @@ export const DAILY_MISSIONS = [
     target: 3,
     rewardExp: 50,
     rewardSkillPoints: 1,
+    rewardGold: 35,
   },
   {
     key: 'daily_skills',
@@ -48,6 +52,7 @@ export const DAILY_MISSIONS = [
     target: 2,
     rewardExp: 40,
     rewardSkillPoints: 1,
+    rewardGold: 25,
   },
 ];
 
@@ -61,6 +66,7 @@ export const ACHIEVEMENT_MISSIONS = [
     target: 10,
     rewardExp: 150,
     rewardSkillPoints: 5,
+    rewardGold: 100,
   },
   {
     key: 'ach_lvl_20',
@@ -71,6 +77,7 @@ export const ACHIEVEMENT_MISSIONS = [
     target: 20,
     rewardExp: 300,
     rewardSkillPoints: 10,
+    rewardGold: 150,
   },
   {
     key: 'ach_lvl_30',
@@ -81,6 +88,7 @@ export const ACHIEVEMENT_MISSIONS = [
     target: 30,
     rewardExp: 500,
     rewardSkillPoints: 15,
+    rewardGold: 200,
   },
   {
     key: 'ach_kicks_20',
@@ -91,6 +99,7 @@ export const ACHIEVEMENT_MISSIONS = [
     target: 20,
     rewardExp: 200,
     rewardSkillPoints: 5,
+    rewardGold: 120,
   },
   {
     key: 'ach_wins_10',
@@ -101,6 +110,7 @@ export const ACHIEVEMENT_MISSIONS = [
     target: 10,
     rewardExp: 250,
     rewardSkillPoints: 6,
+    rewardGold: 150,
   },
   {
     key: 'ach_skills_25',
@@ -111,6 +121,7 @@ export const ACHIEVEMENT_MISSIONS = [
     target: 25,
     rewardExp: 150,
     rewardSkillPoints: 4,
+    rewardGold: 80,
   },
 ];
 

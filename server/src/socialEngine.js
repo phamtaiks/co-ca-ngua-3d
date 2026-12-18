@@ -63,15 +63,16 @@ export function getGmt7DateParts(nowMs = Date.now()) {
   const vnDate = new Date(nowMs + GMT7_OFFSET_MS);
   const dateStr = vnDate.toISOString().slice(0, 10);
   const yesterdayStr = new Date(nowMs + GMT7_OFFSET_MS - 86400000).toISOString().slice(0, 10);
+  const twoDaysAgoStr = new Date(nowMs + GMT7_OFFSET_MS - 2 * 86400000).toISOString().slice(0, 10);
   const hour = vnDate.getUTCHours();
-  return { dateStr, yesterdayStr, hour };
+  return { dateStr, yesterdayStr, twoDaysAgoStr, hour };
 }
 
 export function computeNextStreak(
-  { streakCount = 0, streakBest = 0, streakLastDate = null },
+  { streakCount = 0, streakBest = 0, streakLastDate = null, canUseFreeze = false },
   nowMs = Date.now()
 ) {
-  const { dateStr, yesterdayStr } = getGmt7DateParts(nowMs);
+  const { dateStr, yesterdayStr, twoDaysAgoStr } = getGmt7DateParts(nowMs);
   const lastStr = streakLastDate ? String(streakLastDate).slice(0, 10) : null;
   const curCount = Math.max(0, Number(streakCount) || 0);
   const curBest = Math.max(0, Number(streakBest) || 0);
@@ -79,6 +80,7 @@ export function computeNextStreak(
   if (lastStr === dateStr) {
     return {
       changed: false,
+      usedFreeze: false,
       streakCount: Math.max(1, curCount),
       streakBest: Math.max(curBest, curCount),
       streakLastDate: dateStr,
@@ -89,6 +91,19 @@ export function computeNextStreak(
     const nextCount = curCount + 1;
     return {
       changed: true,
+      usedFreeze: false,
+      streakCount: nextCount,
+      streakBest: Math.max(curBest, nextCount),
+      streakLastDate: dateStr,
+    };
+  }
+
+  // Lỡ đúng 1 ngày (lần tương tác cuối cách 2 ngày theo GMT+7) + có Thẻ Bảo Vệ Chuỗi -> giữ chuỗi!
+  if (lastStr === twoDaysAgoStr && curCount >= 1 && canUseFreeze) {
+    const nextCount = curCount + 1;
+    return {
+      changed: true,
+      usedFreeze: true,
       streakCount: nextCount,
       streakBest: Math.max(curBest, nextCount),
       streakLastDate: dateStr,
@@ -98,6 +113,7 @@ export function computeNextStreak(
   // Cách hơn 1 ngày hoặc lần đầu tương tác -> bắt đầu lại từ 1
   return {
     changed: true,
+    usedFreeze: false,
     streakCount: 1,
     streakBest: Math.max(curBest, 1),
     streakLastDate: dateStr,
@@ -187,10 +203,51 @@ export async function touchFriendshipStreak(playerA, playerB) {
   const row = await findFriendshipBetween(playerA, playerB);
   if (!row || row.status !== 'accepted') return null;
 
+  const { twoDaysAgoStr } = getGmt7DateParts();
+  const lastStr = row.streak_last_date ? String(row.streak_last_date).slice(0, 10) : null;
+  const curCount = Math.max(0, Number(row.streak_count) || 0);
+
+  let canUseFreeze = false;
+  let freezePayer = null;
+
+  // Nếu lỡ đúng 1 ngày (khoảng cách 2 ngày GMT+7), kiểm tra Thẻ Bảo Vệ Chuỗi của 1 trong 2 người
+  if (lastStr === twoDaysAgoStr && curCount >= 1) {
+    const { data: candidates } = await supabase
+      .from('players')
+      .select('id, display_name, streak_freezes')
+      .in('id', [playerA, playerB]);
+
+    const pA = (candidates || []).find((p) => p.id === playerA);
+    const pB = (candidates || []).find((p) => p.id === playerB);
+    const chosen =
+      (Number(pA?.streak_freezes) || 0) > 0
+        ? pA
+        : (Number(pB?.streak_freezes) || 0) > 0
+        ? pB
+        : null;
+
+    if (chosen) {
+      const remaining = Math.max(0, (Number(chosen.streak_freezes) || 0) - 1);
+      const { error: freezeErr } = await supabase
+        .from('players')
+        .update({ streak_freezes: remaining })
+        .eq('id', chosen.id);
+      if (!freezeErr) {
+        canUseFreeze = true;
+        freezePayer = {
+          usedByPlayerId: chosen.id,
+          usedByName: chosen.display_name,
+          remainingFreezes: remaining,
+        };
+      }
+    }
+  }
+
   const next = computeNextStreak({
     streakCount: row.streak_count,
     streakBest: row.streak_best,
     streakLastDate: row.streak_last_date,
+    canUseFreeze,
   });
 
   if (next.changed) {
@@ -209,6 +266,7 @@ export async function touchFriendshipStreak(playerA, playerB) {
     friendshipId: row.id,
     playerA,
     playerB,
+    streakFrozen: next.usedFreeze && freezePayer ? { ...freezePayer, streakCount: next.streakCount } : null,
     ...computeStreakDisplay(next),
   };
 }

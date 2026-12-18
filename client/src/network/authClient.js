@@ -211,6 +211,43 @@ class AuthClient {
       body: { friendId, days },
     });
   }
+
+  // ===== PHASE 11 SHOP & LEADERBOARD REST APIs =====
+  async fetchShop() {
+    if (!this.getToken()) return { ok: false, unauthenticated: true };
+    return this.request('/api/shop/me', { method: 'GET', auth: true });
+  }
+
+  async buyShopItem(itemKey) {
+    return this.request('/api/shop/buy', {
+      method: 'POST',
+      auth: true,
+      body: { itemKey },
+    });
+  }
+
+  async equipShopItem(category, itemKey) {
+    return this.request('/api/shop/equip', {
+      method: 'POST',
+      auth: true,
+      body: { category, itemKey },
+    });
+  }
+
+  async fetchLeaderboard(type = 'rank') {
+    return this.request(`/api/leaderboard?type=${encodeURIComponent(type)}`, {
+      method: 'GET',
+      auth: Boolean(this.getToken()),
+    });
+  }
+
+  async devAddGoldRank(gold = 1000, rankPoints = 250) {
+    return this.request('/api/dev/add-gold-rank', {
+      method: 'POST',
+      auth: true,
+      body: { gold, rankPoints },
+    });
+  }
 }
 
 export const authClient = new AuthClient();

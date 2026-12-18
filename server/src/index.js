@@ -5,9 +5,11 @@ import express from 'express';
 import cors from 'cors';
 import { Server } from 'socket.io';
 import { FACTIONS, FACTION_IDS } from '../../shared/factions.js';
+import { calculateMatchGold, getRankTier } from '../../shared/rank.js';
 import { isEmoteUnlocked, isQuickChatValid } from '../../shared/social.js';
 import {
   applyMove,
+  computeMatchStandings,
   computeValidMoves,
   createInitialGameState,
   decayFactionLocks,
@@ -29,6 +31,8 @@ import { chooseBestMove, chooseBotSkillAction } from './botAI.js';
 import authRoutes, { verifyAuthToken } from './authRoutes.js';
 import skillRoutes, { loadPlayerSkillData } from './skillRoutes.js';
 import missionRoutes from './missionRoutes.js';
+import shopRoutes from './shopRoutes.js';
+import leaderboardRoutes from './leaderboardRoutes.js';
 import { createSocialRouter } from './socialRoutes.js';
 import {
   awardPlayerMatchProgression,
@@ -83,6 +87,8 @@ app.use(express.json());
 app.use('/api', authRoutes);
 app.use('/api', skillRoutes);
 app.use('/api', missionRoutes);
+app.use('/api', shopRoutes);
+app.use('/api', leaderboardRoutes);
 
 const httpServer = http.createServer(app);
 const io = new Server(httpServer, {
@@ -97,6 +103,253 @@ app.use('/api', createSocialRouter(io));
 
 /** @type {Map<string, object>} */
 const rooms = new Map();
+
+const MATCHMAKING_TIMEOUT_MS = 15000;
+const matchmakingQueues = {
+  casual: [],
+  ranked: [],
+};
+
+function getPublicRoomsList() {
+  const list = [];
+  for (const room of rooms.values()) {
+    if (room.status !== 'waiting' || !room.isPublic || room.players.length >= 4) continue;
+    const host = room.players.find((p) => p.id === room.hostId) || room.players[0];
+    list.push({
+      code: room.code,
+      hostName: host?.name || 'Chủ phòng',
+      hostLevel: host?.accountLevel || 1,
+      playerCount: room.players.length,
+      maxPlayers: 4,
+      isRanked: Boolean(room.isRanked),
+      balancedMode: Boolean(room.balancedMode),
+      factionsTaken: room.players.map((p) => p.factionId),
+    });
+  }
+  return list;
+}
+
+function broadcastPublicRooms() {
+  io.emit('rooms:updated', { rooms: getPublicRoomsList() });
+}
+
+function removeSocketFromMatchmaking(socketId) {
+  let changedModes = [];
+  for (const mode of ['casual', 'ranked']) {
+    const q = matchmakingQueues[mode];
+    const idx = q.findIndex((entry) => entry.socketId === socketId);
+    if (idx !== -1) {
+      q.splice(idx, 1);
+      changedModes.push(mode);
+    }
+  }
+  for (const mode of changedModes) {
+    notifyQueueStatus(mode);
+  }
+  return changedModes.length > 0;
+}
+
+function notifyQueueStatus(mode) {
+  const q = matchmakingQueues[mode];
+  if (!q || q.length === 0) return;
+  const now = Date.now();
+  const oldestAt = q[0].joinedAt;
+  const waitSeconds = Math.floor((now - oldestAt) / 1000);
+  const remainingSeconds = Math.max(0, Math.ceil((MATCHMAKING_TIMEOUT_MS - (now - oldestAt)) / 1000));
+  for (const entry of q) {
+    io.to(entry.socketId).emit('matchmaking:status', {
+      inQueue: true,
+      mode,
+      count: q.length,
+      maxPlayers: 4,
+      waitSeconds,
+      remainingSeconds,
+    });
+  }
+}
+
+async function startRoomMatch(room) {
+  for (const p of room.players) {
+    if (!p.isBot && p.playerId) {
+      const fresh = await loadPlayerSkillData(p.playerId);
+      p.accountLevel = fresh.level;
+      p.skillLevels = fresh.skillLevels?.[p.factionId] || { 1: 1, 2: 1 };
+      p.rankPoints = fresh.profile?.rankPoints || 0;
+      p.equippedDice = fresh.profile?.equippedDice || 'classic';
+      p.equippedTrail = fresh.profile?.equippedTrail || 'none';
+    }
+  }
+
+  clearRoomTimers(room);
+  room.status = 'playing';
+  room.roundNumber = 1;
+  room.activeEvent = null;
+  room.boardTraps = [];
+  room.turnIndex = 0;
+  room.turnPhase = 'waiting_roll';
+  room.lastRoll = null;
+  room.validMoves = [];
+  room.winner = null;
+  for (const p of room.players) {
+    p.rage = 0;
+    p.silencedTurns = 0;
+    p.kicksCount = 0;
+    p.skillsCastCount = 0;
+  }
+  room.gameState = createInitialGameState(room.players);
+
+  for (const p of room.players) {
+    if (!p.isBot && p.playerId) {
+      setPlayerPresenceState(p.playerId, 'in_match', room.code);
+      broadcastFriendPresence(io, p.playerId);
+    }
+  }
+
+  const serialized = serializeRoom(room);
+  console.log(
+    `[Room ${room.code}] Trận đấu ${room.isRanked ? '[Đấu Hạng] ' : ''}bắt đầu với ${room.players.length} phe.`
+  );
+  broadcastPublicRooms();
+  io.to(room.code).emit('game:started', serialized);
+  io.to(room.code).emit('room:update', serialized);
+  maybeScheduleBotTurn(room);
+  return serialized;
+}
+
+async function launchMatchmakingRoom(mode, entries) {
+  if (!entries || entries.length === 0) return;
+
+  const isRanked = mode === 'ranked';
+  const code = generateRoomCode();
+  const usedFactions = new Set();
+  const players = [];
+  const connectedSockets = [];
+
+  for (const entry of entries) {
+    const sock = io.sockets.sockets.get(entry.socketId);
+    if (!sock) continue;
+    leaveCurrentRoom(sock, 'matchmaking');
+
+    let factionId = FACTION_IDS.includes(entry.factionId) ? entry.factionId : FACTION_IDS[0];
+    if (usedFactions.has(factionId)) {
+      factionId = FACTION_IDS.find((id) => !usedFactions.has(id)) || factionId;
+    }
+    usedFactions.add(factionId);
+
+    const skillData = sock.data.playerId
+      ? await loadPlayerSkillData(sock.data.playerId)
+      : { level: 1, skillLevels: { [factionId]: { 1: 1, 2: 1 } }, profile: null };
+
+    players.push({
+      id: sock.id,
+      playerId: sock.data.playerId || null,
+      accountLevel: skillData.level || 1,
+      rankPoints: skillData.profile?.rankPoints || 0,
+      equippedDice: skillData.profile?.equippedDice || 'classic',
+      equippedTrail: skillData.profile?.equippedTrail || 'none',
+      skillLevels: skillData.skillLevels?.[factionId] || { 1: 1, 2: 1 },
+      name: sanitizeName(entry.playerName),
+      factionId,
+      rage: 0,
+      silencedTurns: 0,
+      kicksCount: 0,
+      isBot: false,
+    });
+    connectedSockets.push(sock);
+  }
+
+  if (players.length === 0) return;
+
+  // Lấp Bot cho các phe còn trống để đủ 4 phe
+  for (const factionId of FACTION_IDS) {
+    if (!usedFactions.has(factionId)) {
+      usedFactions.add(factionId);
+      players.push({
+        id: `bot_${factionId}`,
+        playerId: null,
+        accountLevel: isRanked ? 10 : 5,
+        rankPoints: isRanked ? 300 : 0,
+        equippedDice: 'classic',
+        equippedTrail: 'none',
+        skillLevels: { 1: 1, 2: 1 },
+        name: `Bot ${FACTIONS[factionId].shortName}`,
+        factionId,
+        rage: 0,
+        silencedTurns: 0,
+        kicksCount: 0,
+        isBot: true,
+      });
+    }
+  }
+
+  const room = {
+    code,
+    hostId: players[0].id,
+    isPublic: false,
+    isRanked,
+    balancedMode: isRanked,
+    status: 'waiting',
+    roundNumber: 1,
+    activeEvent: null,
+    boardTraps: [],
+    turnIndex: 0,
+    turnPhase: 'waiting_roll',
+    lastRoll: null,
+    validMoves: [],
+    winner: null,
+    gameState: null,
+    timers: new Set(),
+    players,
+  };
+
+  rooms.set(code, room);
+  for (const sock of connectedSockets) {
+    sock.join(code);
+    sock.data.roomCode = code;
+    sock.emit('matchmaking:matched', {
+      roomCode: code,
+      mode,
+      isRanked,
+      humanCount: connectedSockets.length,
+    });
+  }
+
+  await startRoomMatch(room);
+}
+
+setInterval(() => {
+  const now = Date.now();
+  for (const mode of ['casual', 'ranked']) {
+    const q = matchmakingQueues[mode];
+    if (q.length === 0) continue;
+
+    // Loại bỏ socket đã ngắt kết nối
+    for (let i = q.length - 1; i >= 0; i--) {
+      if (!io.sockets.sockets.get(q[i].socketId)) {
+        q.splice(i, 1);
+      }
+    }
+    if (q.length === 0) continue;
+
+    if (q.length >= 4) {
+      const batch = q.splice(0, 4);
+      launchMatchmakingRoom(mode, batch).catch((err) =>
+        console.error('[Matchmaking] launch error:', err)
+      );
+      continue;
+    }
+
+    if (now - q[0].joinedAt >= MATCHMAKING_TIMEOUT_MS) {
+      const batch = q.splice(0, Math.min(4, q.length));
+      launchMatchmakingRoom(mode, batch).catch((err) =>
+        console.error('[Matchmaking] timeout launch error:', err)
+      );
+      continue;
+    }
+
+    notifyQueueStatus(mode);
+  }
+}, 1000);
 
 function generateRoomCode() {
   for (let attempt = 0; attempt < 50; attempt++) {
@@ -168,6 +421,8 @@ function serializeRoom(room) {
   return {
     code: room.code,
     hostId: room.hostId,
+    isPublic: room.isPublic !== false,
+    isRanked: Boolean(room.isRanked),
     balancedMode: Boolean(room.balancedMode),
     status: room.status,
     roundNumber: room.roundNumber || 1,
@@ -187,6 +442,10 @@ function serializeRoom(room) {
       id: p.id,
       playerId: p.playerId || null,
       accountLevel: p.accountLevel || 1,
+      rankPoints: p.rankPoints || 0,
+      rankTier: getRankTier(p.rankPoints || 0),
+      equippedDice: p.equippedDice || 'classic',
+      equippedTrail: p.equippedTrail || 'none',
       name: p.name,
       factionId: p.factionId,
       factionName: FACTIONS[p.factionId]?.name || p.factionId,
@@ -316,6 +575,7 @@ function performRoll(room, player) {
     playerId: player.id,
     playerName: player.name,
     factionId: player.factionId,
+    equippedDice: player.equippedDice || 'classic',
     isBot: Boolean(player.isBot),
     ...roll,
     validMoves,
@@ -410,6 +670,7 @@ function performMove(room, player, move) {
       playerId: player.id,
       playerName: player.name,
       factionId: player.factionId,
+      equippedTrail: player.equippedTrail || 'none',
       move,
       movedPiece: result.movedPiece,
       kicked: null,
@@ -441,6 +702,7 @@ function performMove(room, player, move) {
       playerId: player.id,
       playerName: player.name,
       factionId: player.factionId,
+      equippedTrail: player.equippedTrail || 'none',
       move,
       movedPiece: result.movedPiece,
       kicked: kickPayload,
@@ -458,6 +720,7 @@ function performMove(room, player, move) {
       playerId: player.id,
       playerName: player.name,
       factionId: player.factionId,
+      equippedTrail: player.equippedTrail || 'none',
       move,
       movedPiece: result.movedPiece,
       kicked: null,
@@ -492,11 +755,16 @@ function performMove(room, player, move) {
       factionName: FACTIONS[player.factionId]?.name || player.factionId,
     };
 
+    const standings = computeMatchStandings(room.gameState, room.players, result.winnerFactionId);
+    const placementBySocketId = new Map(standings.map((s) => [s.playerId, s.placement]));
+
     scheduleRoomTimer(
       room,
       async () => {
         io.to(room.code).emit('game:finished', {
           winner: room.winner,
+          standings,
+          isRanked: Boolean(room.isRanked),
           room: serializeRoom(room),
         });
         broadcastRoom(room);
@@ -517,6 +785,16 @@ function performMove(room, player, move) {
                 friendId: pA.playerId,
                 ...streak,
               });
+              if (streak.streakFrozen) {
+                emitToPlayer(io, pA.playerId, 'social:streak_frozen', {
+                  friendId: pB.playerId,
+                  ...streak.streakFrozen,
+                });
+                emitToPlayer(io, pB.playerId, 'social:streak_frozen', {
+                  friendId: pA.playerId,
+                  ...streak.streakFrozen,
+                });
+              }
             }
           }
         }
@@ -528,17 +806,20 @@ function performMove(room, player, move) {
           }
         }
 
-        // Cộng EXP, lên cấp & cập nhật tiến độ Nhiệm Vụ + Thống kê trọn đời cho người chơi đã đăng nhập
+        // Cộng EXP, Vàng, Điểm Rank, lên cấp & cập nhật tiến độ Nhiệm Vụ + Thống kê trọn đời cho người chơi đã đăng nhập
         for (const p of room.players) {
           if (p.isBot) continue;
           const isWinner = p.factionId === result.winnerFactionId;
+          const placement = placementBySocketId.get(p.id) || (isWinner ? 1 : 4);
           const kicksCount = p.kicksCount || 0;
           const skillsCastCount = p.skillsCastCount || 0;
 
           if (p.playerId) {
             const prog = await awardPlayerMatchProgression(p.playerId, {
               isWinner,
+              placement,
               kicksCount,
+              isRanked: Boolean(room.isRanked),
             });
             const missionSummary = await recordMatchMissions(p.playerId, {
               isWinner,
@@ -554,13 +835,18 @@ function performMove(room, player, move) {
             }
           } else {
             const potential = calculateMatchExp({ isWinner, kicksCount });
+            const potentialGold = calculateMatchGold({ placement, kicksCount });
             io.to(p.id).emit('progression:updated', {
               isGuest: true,
               isWinner,
+              placement,
               kicksCount,
               baseExp: potential.baseExp,
               kickBonus: potential.kickBonus,
               gainedExp: potential.totalGained,
+              gainedGold: potentialGold.totalGold,
+              isRanked: Boolean(room.isRanked),
+              rankDelta: 0,
               levelUp: false,
             });
           }
@@ -639,6 +925,7 @@ function leaveCurrentRoom(socket, reason = 'left') {
     clearRoomTimers(room);
     rooms.delete(roomCode);
     console.log(`[Room ${roomCode}] Đã đóng phòng do không còn người chơi thật.`);
+    broadcastPublicRooms();
     return;
   }
 
@@ -691,6 +978,7 @@ function leaveCurrentRoom(socket, reason = 'left') {
   }
 
   broadcastRoom(room);
+  broadcastPublicRooms();
 }
 
 app.get('/health', (_req, res) => {
@@ -748,23 +1036,36 @@ io.on('connection', (socket) => {
 
   socket.on('room:create', async (payload = {}, callback) => {
     const reply = typeof callback === 'function' ? callback : () => {};
-    const { playerName, factionId, balancedMode = false } = payload;
+    const {
+      playerName,
+      factionId,
+      balancedMode = false,
+      isPublic = true,
+      isRanked = false,
+    } = payload;
 
     if (!FACTION_IDS.includes(factionId)) {
       return reply({ ok: false, error: 'Phe đã chọn không hợp lệ.' });
     }
 
+    removeSocketFromMatchmaking(socket.id);
     leaveCurrentRoom(socket);
 
     const skillData = socket.data.playerId
       ? await loadPlayerSkillData(socket.data.playerId)
-      : { level: 1, skillLevels: { [factionId]: { 1: 1, 2: 1 } } };
+      : { level: 1, skillLevels: { [factionId]: { 1: 1, 2: 1 } }, profile: null };
 
     const code = generateRoomCode();
+    const rankedFlag = Boolean(isRanked);
+    const effectiveBalanced = rankedFlag ? true : Boolean(balancedMode);
+
     const player = {
       id: socket.id,
       playerId: socket.data.playerId || null,
       accountLevel: skillData.level || 1,
+      rankPoints: skillData.profile?.rankPoints || 0,
+      equippedDice: skillData.profile?.equippedDice || 'classic',
+      equippedTrail: skillData.profile?.equippedTrail || 'none',
       skillLevels: skillData.skillLevels?.[factionId] || { 1: 1, 2: 1 },
       name: sanitizeName(playerName),
       factionId,
@@ -777,7 +1078,9 @@ io.on('connection', (socket) => {
     const room = {
       code,
       hostId: socket.id,
-      balancedMode: Boolean(balancedMode),
+      isPublic: isPublic !== false,
+      isRanked: rankedFlag,
+      balancedMode: effectiveBalanced,
       status: 'waiting',
       roundNumber: 1,
       activeEvent: null,
@@ -799,17 +1102,19 @@ io.on('connection', (socket) => {
     const serialized = serializeRoom(room);
     console.log(
       `[Room ${code}] ${player.name} (${factionId}, Lv.${player.accountLevel}) tạo phòng${
-        room.balancedMode ? ' [Chế độ Cân Bằng]' : ''
-      }.`
+        room.isRanked ? ' [Đấu Hạng]' : room.balancedMode ? ' [Chế độ Cân Bằng]' : ''
+      }${room.isPublic ? ' [Công Khai]' : ' [Riêng Tư]'}.`
     );
     io.to(code).emit('room:update', serialized);
+    broadcastPublicRooms();
     reply({ ok: true, room: serialized });
   });
 
   socket.on('room:join', async (payload = {}, callback) => {
     const reply = typeof callback === 'function' ? callback : () => {};
     const roomCode = String(payload.roomCode || '').trim().toUpperCase();
-    const { playerName, factionId } = payload;
+    const { playerName, autoPickFaction = false } = payload;
+    let factionId = payload.factionId;
 
     if (!roomCode || roomCode.length !== 5) {
       return reply({ ok: false, error: 'Mã phòng phải gồm đúng 5 ký tự.' });
@@ -829,28 +1134,40 @@ io.on('connection', (socket) => {
     }
 
     if (!FACTION_IDS.includes(factionId)) {
-      return reply({ ok: false, error: 'Phe đã chọn không hợp lệ.' });
+      factionId = FACTION_IDS[0];
     }
 
     const factionTaken = room.players.some((p) => p.factionId === factionId);
     if (factionTaken) {
-      const takenName = FACTIONS[factionId]?.name || factionId;
-      return reply({
-        ok: false,
-        error: `Phe "${takenName}" đã có người chọn trong phòng. Vui lòng chọn phe khác!`,
-      });
+      if (autoPickFaction) {
+        const freeFaction = FACTION_IDS.find((id) => !room.players.some((p) => p.factionId === id));
+        if (!freeFaction) {
+          return reply({ ok: false, error: 'Phòng đã đủ tối đa 4 người chơi.' });
+        }
+        factionId = freeFaction;
+      } else {
+        const takenName = FACTIONS[factionId]?.name || factionId;
+        return reply({
+          ok: false,
+          error: `Phe "${takenName}" đã có người chọn trong phòng. Vui lòng chọn phe khác!`,
+        });
+      }
     }
 
+    removeSocketFromMatchmaking(socket.id);
     leaveCurrentRoom(socket);
 
     const skillData = socket.data.playerId
       ? await loadPlayerSkillData(socket.data.playerId)
-      : { level: 1, skillLevels: { [factionId]: { 1: 1, 2: 1 } } };
+      : { level: 1, skillLevels: { [factionId]: { 1: 1, 2: 1 } }, profile: null };
 
     const player = {
       id: socket.id,
       playerId: socket.data.playerId || null,
       accountLevel: skillData.level || 1,
+      rankPoints: skillData.profile?.rankPoints || 0,
+      equippedDice: skillData.profile?.equippedDice || 'classic',
+      equippedTrail: skillData.profile?.equippedTrail || 'none',
       skillLevels: skillData.skillLevels?.[factionId] || { 1: 1, 2: 1 },
       name: sanitizeName(playerName),
       factionId,
@@ -870,7 +1187,68 @@ io.on('connection', (socket) => {
     io.to(roomCode).emit('room:notice', {
       message: `${player.name} (${FACTIONS[factionId].shortName}) đã tham gia phòng!`,
     });
+    broadcastPublicRooms();
     reply({ ok: true, room: serialized });
+  });
+
+  socket.on('rooms:list', (_payload, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    reply({ ok: true, rooms: getPublicRoomsList() });
+  });
+
+  socket.on('matchmaking:join', (payload = {}, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    const mode = payload.mode === 'ranked' ? 'ranked' : 'casual';
+    const playerName = sanitizeName(payload.playerName);
+    const factionId = FACTION_IDS.includes(payload.factionId) ? payload.factionId : FACTION_IDS[0];
+
+    const existingRoomCode = socket.data.roomCode;
+    const existingRoom = existingRoomCode ? rooms.get(existingRoomCode) : null;
+    if (existingRoom && existingRoom.status === 'playing') {
+      return reply({ ok: false, error: 'Bạn đang ở trong một trận đấu!' });
+    }
+
+    leaveCurrentRoom(socket, 'matchmaking');
+    removeSocketFromMatchmaking(socket.id);
+
+    const queue = matchmakingQueues[mode];
+    queue.push({
+      socketId: socket.id,
+      playerId: socket.data.playerId || null,
+      playerName,
+      factionId,
+      mode,
+      joinedAt: Date.now(),
+    });
+
+    console.log(
+      `[Matchmaking] ${playerName} vào hàng chờ ${mode === 'ranked' ? 'Đấu Hạng' : 'Đấu Thường'} (${queue.length}/4)`
+    );
+
+    if (queue.length >= 4) {
+      const batch = queue.splice(0, 4);
+      launchMatchmakingRoom(mode, batch).catch((err) =>
+        console.error('[Matchmaking] instant launch error:', err)
+      );
+      return reply({ ok: true, matchedImmediately: true, mode });
+    }
+
+    notifyQueueStatus(mode);
+    return reply({
+      ok: true,
+      inQueue: true,
+      mode,
+      count: queue.length,
+      maxPlayers: 4,
+      remainingSeconds: Math.ceil(MATCHMAKING_TIMEOUT_MS / 1000),
+    });
+  });
+
+  socket.on('matchmaking:cancel', (_payload, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    removeSocketFromMatchmaking(socket.id);
+    socket.emit('matchmaking:status', { inQueue: false });
+    reply({ ok: true });
   });
 
   socket.on('room:fill_bots', (_payload, callback) => {
@@ -896,7 +1274,10 @@ io.on('connection', (socket) => {
       room.players.push({
         id: `bot_${factionId}`,
         playerId: null,
-        accountLevel: 5,
+        accountLevel: room.isRanked ? 10 : 5,
+        rankPoints: room.isRanked ? 300 : 0,
+        equippedDice: 'classic',
+        equippedTrail: 'none',
         skillLevels: { 1: 1, 2: 1 },
         name: `Bot ${FACTIONS[factionId].shortName}`,
         factionId,
@@ -913,6 +1294,7 @@ io.on('connection', (socket) => {
       message: `🤖 Chủ phòng đã thêm ${missingFactions.length} Bot lấp đầy Tứ Giới!`,
     });
     io.to(roomCode).emit('room:update', serialized);
+    broadcastPublicRooms();
     reply({ ok: true, room: serialized });
   });
 
@@ -938,45 +1320,7 @@ io.on('connection', (socket) => {
       return reply({ ok: false, error: 'Cần ít nhất 2 người chơi (hoặc bấm Lấp đầy Bot).' });
     }
 
-    // Nạp lại cấp độ kỹ năng mới nhất từ Supabase trước khi bắt đầu trận (nếu không phải balancedMode)
-    for (const p of room.players) {
-      if (!p.isBot && p.playerId) {
-        const fresh = await loadPlayerSkillData(p.playerId);
-        p.accountLevel = fresh.level;
-        p.skillLevels = fresh.skillLevels?.[p.factionId] || { 1: 1, 2: 1 };
-      }
-    }
-
-    clearRoomTimers(room);
-    room.status = 'playing';
-    room.roundNumber = 1;
-    room.activeEvent = null;
-    room.boardTraps = [];
-    room.turnIndex = 0;
-    room.turnPhase = 'waiting_roll';
-    room.lastRoll = null;
-    room.validMoves = [];
-    room.winner = null;
-    for (const p of room.players) {
-      p.rage = 0;
-      p.silencedTurns = 0;
-      p.kicksCount = 0;
-      p.skillsCastCount = 0;
-    }
-    room.gameState = createInitialGameState(room.players);
-
-    for (const p of room.players) {
-      if (!p.isBot && p.playerId) {
-        setPlayerPresenceState(p.playerId, 'in_match', room.code);
-        broadcastFriendPresence(io, p.playerId);
-      }
-    }
-
-    const serialized = serializeRoom(room);
-    console.log(`[Room ${roomCode}] Trận đấu bắt đầu với ${room.players.length} phe.`);
-    io.to(roomCode).emit('game:started', serialized);
-    io.to(roomCode).emit('room:update', serialized);
-    maybeScheduleBotTurn(room);
+    const serialized = await startRoomMatch(room);
     reply({ ok: true, room: serialized });
   });
 
@@ -1157,6 +1501,16 @@ io.on('connection', (socket) => {
         friendId: senderId,
         ...saved.streak,
       });
+      if (saved.streak.streakFrozen) {
+        emitToPlayer(io, senderId, 'social:streak_frozen', {
+          friendId: receiverId,
+          ...saved.streak.streakFrozen,
+        });
+        emitToPlayer(io, receiverId, 'social:streak_frozen', {
+          friendId: senderId,
+          ...saved.streak.streakFrozen,
+        });
+      }
     }
 
     return reply({ ok: true, ...dmPayload });
@@ -1244,6 +1598,7 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => {
     console.log(`[Socket] Ngắt kết nối: ${socket.id}`);
     const pid = socket.data.playerId;
+    removeSocketFromMatchmaking(socket.id);
     leaveCurrentRoom(socket, 'disconnect');
     if (pid) {
       unregisterPlayerSocket(pid, socket.id);
