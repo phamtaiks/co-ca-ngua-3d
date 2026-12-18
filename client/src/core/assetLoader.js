@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { FACTION_LIST } from '../../../shared/factions.js';
 
 class AssetLoader {
   constructor() {
@@ -13,10 +14,12 @@ class AssetLoader {
 
     /** @type {Map<string, Promise<THREE.Object3D>>} */
     this.templateCache = new Map();
+    /** @type {Map<string, 'glb' | 'fallback'>} */
+    this.statusReport = new Map();
   }
 
   /**
-   * Chuẩn hóa model về chiều cao targetHeight và đặt đáy chạm chính xác y = 0.
+   * Chuẩn hóa chiều cao model về targetHeight và đặt đáy chạm chính xác y = 0.
    */
   normalizeModel(object, targetHeight = 1.45) {
     const wrapper = new THREE.Group();
@@ -53,123 +56,273 @@ class AssetLoader {
   }
 
   /**
-   * Tạo mô hình chiến mã tạm thời mang phong cách riêng theo từng phe khi chưa có file .glb.
+   * Thử nạp file GLB thật với Draco; trả về null nếu chưa có file.
+   */
+  async tryLoadGLB(modelPath) {
+    const response = await fetch(modelPath, { method: 'HEAD' });
+    const contentType = response.headers.get('content-type') || '';
+    if (!response.ok || contentType.includes('text/html')) {
+      return null;
+    }
+    return await this.gltfLoader.loadAsync(modelPath);
+  }
+
+  logAssetStatus(modelPath, mode, label) {
+    this.statusReport.set(modelPath, mode);
+    if (mode === 'glb') {
+      console.info(`[AssetLoader] ✅ Đã nạp GLB thật: ${modelPath} (${label})`);
+    } else {
+      console.info(
+        `[AssetLoader] 🗿 Dùng tượng fallback: ${modelPath} (${label}) — đặt file .glb vào client/public${modelPath} để thay thế.`
+      );
+    }
+  }
+
+  /**
+   * Tượng chiến mã dự phòng có bệ điêu khắc, giáp ngực, bờm chiến và điểm nhấn từng giới.
    */
   createFallbackPiece(faction) {
     const root = new THREE.Group();
-    root.name = `fallback_${faction.id}`;
+    root.name = `statue_${faction.id}`;
 
-    const primaryMat = new THREE.MeshStandardMaterial({
+    const bodyMat = new THREE.MeshStandardMaterial({
       color: faction.color,
-      roughness: 0.32,
-      metalness: 0.35,
+      roughness: 0.28,
+      metalness: 0.48,
     });
 
-    const accentMat = new THREE.MeshStandardMaterial({
+    const armorMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.34,
+      metalness: 0.78,
+    });
+
+    const trimMat = new THREE.MeshStandardMaterial({
       color: faction.accentColor,
-      roughness: 0.22,
-      metalness: 0.72,
+      roughness: 0.2,
+      metalness: 0.85,
       emissive: new THREE.Color(faction.accentColor),
-      emissiveIntensity: 0.22,
+      emissiveIntensity: 0.32,
     });
 
-    const darkMat = new THREE.MeshStandardMaterial({
-      color: 0x182032,
-      roughness: 0.45,
-      metalness: 0.5,
+    const eyeMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: new THREE.Color(faction.accentColor),
+      emissiveIntensity: 1.4,
+      roughness: 0.1,
     });
 
-    // Đế quân cờ 2 tầng
-    const baseBottom = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.14, 24), darkMat);
-    baseBottom.position.y = 0.07;
-    root.add(baseBottom);
+    // 1. Đế tượng chiến mã 3 tầng dạng bát giác viền kim loại
+    const plinthLower = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.1, 8), armorMat);
+    plinthLower.position.y = 0.05;
+    root.add(plinthLower);
 
-    const baseRing = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.032, 10, 28), accentMat);
-    baseRing.rotation.x = Math.PI / 2;
-    baseRing.position.y = 0.14;
-    root.add(baseRing);
+    const plinthRing = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.028, 10, 24), trimMat);
+    plinthRing.rotation.x = Math.PI / 2;
+    plinthRing.position.y = 0.11;
+    root.add(plinthRing);
 
-    const baseTop = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.4, 0.14, 24), primaryMat);
-    baseTop.position.y = 0.21;
-    root.add(baseTop);
+    const plinthMid = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.4, 0.12, 16), bodyMat);
+    plinthMid.position.y = 0.17;
+    root.add(plinthMid);
 
-    // Thân chiến mã cách điệu
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.31, 0.46, 16), primaryMat);
-    torso.position.y = 0.51;
-    root.add(torso);
+    const plinthCap = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.06, 16), armorMat);
+    plinthCap.position.y = 0.25;
+    root.add(plinthCap);
 
-    // Cổ ngựa vươn chéo về phía trước (+Z)
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.46, 14), primaryMat);
-    neck.position.set(0, 0.86, 0.06);
-    neck.rotation.x = 0.28;
-    root.add(neck);
+    // 2. Thân và giáp ngực chiến mã
+    const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 0.36, 12), armorMat);
+    chest.scale.set(0.92, 1, 1.15);
+    chest.position.set(0, 0.45, 0.02);
+    root.add(chest);
 
-    // Đầu & mõm ngựa
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.38), primaryMat);
-    head.position.set(0, 1.07, 0.2);
-    head.rotation.x = 0.35;
-    root.add(head);
+    const breastplate = new THREE.Mesh(new THREE.SphereGeometry(0.23, 14, 12), bodyMat);
+    breastplate.scale.set(0.95, 1.15, 0.85);
+    breastplate.position.set(0, 0.56, 0.12);
+    root.add(breastplate);
 
-    const muzzle = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.18), accentMat);
-    muzzle.position.set(0, 0.99, 0.39);
-    muzzle.rotation.x = 0.35;
-    root.add(muzzle);
+    // Giáp vai 2 bên (pauldrons)
+    const pauldronGeo = new THREE.SphereGeometry(0.14, 12, 10);
+    const leftPauldron = new THREE.Mesh(pauldronGeo, trimMat);
+    leftPauldron.scale.set(0.75, 1.05, 1.25);
+    leftPauldron.position.set(-0.21, 0.57, 0.05);
+    leftPauldron.rotation.z = 0.3;
+    root.add(leftPauldron);
 
-    // Bờm phát sáng chạy dọc cổ
-    const mane = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.48, 0.14), accentMat);
-    mane.position.set(0, 0.92, -0.06);
-    mane.rotation.x = 0.22;
-    root.add(mane);
+    const rightPauldron = leftPauldron.clone();
+    rightPauldron.position.x = 0.21;
+    rightPauldron.rotation.z = -0.3;
+    root.add(rightPauldron);
 
-    // Đôi tai nhọn
-    const earGeo = new THREE.ConeGeometry(0.055, 0.17, 6);
-    const leftEar = new THREE.Mesh(earGeo, accentMat);
-    leftEar.position.set(-0.08, 1.24, 0.11);
-    leftEar.rotation.z = 0.16;
-    root.add(leftEar);
+    // Huy hiệu năng lượng trước ngực
+    const chestGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), trimMat);
+    chestGem.position.set(0, 0.58, 0.29);
+    root.add(chestGem);
 
-    const rightEar = new THREE.Mesh(earGeo, accentMat);
-    rightEar.position.set(0.08, 1.24, 0.11);
-    rightEar.rotation.z = -0.16;
-    root.add(rightEar);
+    // 3. Cổ ngựa uốn cong 2 đoạn uyển chuyển
+    const lowerNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.21, 0.32, 12), bodyMat);
+    lowerNeck.position.set(0, 0.78, 0.06);
+    lowerNeck.rotation.x = 0.18;
+    root.add(lowerNeck);
 
-    // Điểm nhấn biểu trưng theo từng phe
+    const upperNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.16, 0.28, 12), bodyMat);
+    upperNeck.position.set(0, 0.99, 0.12);
+    upperNeck.rotation.x = 0.42;
+    root.add(upperNeck);
+
+    // 4. Đầu ngựa đội giáp mặt (chamfron) + mõm chiseled
+    const cranium = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0), bodyMat);
+    cranium.scale.set(0.85, 0.95, 1.25);
+    cranium.position.set(0, 1.13, 0.2);
+    root.add(cranium);
+
+    const snout = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.115, 0.28, 8), armorMat);
+    snout.rotation.x = Math.PI * 0.58;
+    snout.position.set(0, 1.03, 0.36);
+    root.add(snout);
+
+    const chamfron = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.04, 0.26), trimMat);
+    chamfron.rotation.x = 0.32;
+    chamfron.position.set(0, 1.13, 0.31);
+    root.add(chamfron);
+
+    // Đôi mắt phát sáng
+    const eyeGeo = new THREE.SphereGeometry(0.028, 8, 8);
+    const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
+    eyeL.position.set(-0.11, 1.14, 0.26);
+    const eyeR = eyeL.clone();
+    eyeR.position.x = 0.11;
+    root.add(eyeL, eyeR);
+
+    // Bờm chiến xếp lớp dọc sau cổ
+    for (let i = 0; i < 4; i++) {
+      const crestFin = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.22, 5), trimMat);
+      crestFin.position.set(0, 1.12 - i * 0.13, 0.04 - i * 0.055);
+      crestFin.rotation.x = -0.85;
+      root.add(crestFin);
+    }
+
+    // Đôi tai nhọn hướng lên
+    const earGeo = new THREE.ConeGeometry(0.045, 0.17, 6);
+    const earL = new THREE.Mesh(earGeo, bodyMat);
+    earL.position.set(-0.08, 1.29, 0.15);
+    earL.rotation.set(-0.15, 0, 0.18);
+    const earR = earL.clone();
+    earR.position.x = 0.08;
+    earR.rotation.z = -0.18;
+    root.add(earL, earR);
+
+    // 5. Trang bị đặc trưng 4 Thế Giới
     if (faction.id === 'tutien') {
-      // Huy hiệu phi kiếm phía sau lưng
-      const sword = new THREE.Mesh(new THREE.OctahedronGeometry(0.15, 0), accentMat);
-      sword.scale.set(0.35, 1.8, 0.25);
-      sword.position.set(0, 0.95, -0.2);
-      root.add(sword);
-    } else if (faction.id === 'suthi') {
-      // Cặp sừng Hỏa Ngục cong lên
-      const hornGeo = new THREE.ConeGeometry(0.045, 0.24, 8);
-      const hornL = new THREE.Mesh(hornGeo, accentMat);
-      hornL.position.set(-0.14, 1.24, 0.16);
-      hornL.rotation.set(0.2, 0, 0.48);
-      root.add(hornL);
+      // Cặp phi kiếm lơ lửng sau lưng + vầng hào quang kiếm đạo
+      const bladeGeo = new THREE.OctahedronGeometry(0.08, 0);
+      const bladeL = new THREE.Mesh(bladeGeo, trimMat);
+      bladeL.scale.set(0.32, 2.7, 0.22);
+      bladeL.position.set(-0.18, 0.94, -0.18);
+      bladeL.rotation.z = 0.22;
 
-      const hornR = new THREE.Mesh(hornGeo, accentMat);
-      hornR.position.set(0.14, 1.24, 0.16);
-      hornR.rotation.set(0.2, 0, -0.48);
-      root.add(hornR);
+      const bladeR = bladeL.clone();
+      bladeR.position.x = 0.18;
+      bladeR.rotation.z = -0.22;
+      root.add(bladeL, bladeR);
+    } else if (faction.id === 'suthi') {
+      // Cặp sừng Chiến Thần Hỏa Ngục + gai giáp lưng
+      const hornGeo = new THREE.ConeGeometry(0.042, 0.28, 7);
+      const hornL = new THREE.Mesh(hornGeo, trimMat);
+      hornL.position.set(-0.15, 1.3, 0.21);
+      hornL.rotation.set(0.35, 0, 0.58);
+
+      const hornR = hornL.clone();
+      hornR.position.x = 0.15;
+      hornR.rotation.z = -0.58;
+      root.add(hornL, hornR);
     } else if (faction.id === 'robot') {
-      // Kính ngắm Sci-Fi trước trán
-      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.12), accentMat);
-      visor.position.set(0, 1.11, 0.34);
+      // Kính ngắm hologram + cặp ăng-ten Sci-Fi + động cơ phản lực sau lưng
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.07, 0.14), eyeMat);
+      visor.position.set(0, 1.13, 0.31);
       root.add(visor);
+
+      const thruster = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.12), armorMat);
+      thruster.position.set(0, 0.66, -0.2);
+      root.add(thruster);
     } else if (faction.id === 'vutru') {
-      // Vòng tinh vân bao quanh chiến mã
-      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.024, 8, 28), accentMat);
-      halo.position.set(0, 0.85, 0);
-      halo.rotation.set(Math.PI * 0.38, 0.25, 0);
-      root.add(halo);
+      // Vòng quỹ đạo tinh vân nghiêng bao quanh chiến mã
+      const orbitRing = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.02, 8, 32), trimMat);
+      orbitRing.position.set(0, 0.86, 0.04);
+      orbitRing.rotation.set(Math.PI * 0.36, 0.3, 0);
+      root.add(orbitRing);
     }
 
     return this.normalizeModel(root, faction.targetHeight || 1.45);
   }
 
   /**
-   * Nạp template GLB (có cache theo faction.id) hoặc fallback nếu file chưa tồn tại.
+   * Thánh vật trung tâm fallback khi chưa có /models/center_nexus.glb.
+   */
+  createFallbackCenterNexus() {
+    const group = new THREE.Group();
+    group.name = 'fallback_center_nexus';
+
+    const coreMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      emissive: 0x6366f1,
+      emissiveIntensity: 0.75,
+      roughness: 0.12,
+      metalness: 0.88,
+    });
+
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), coreMat);
+    core.scale.set(0.85, 1.5, 0.85);
+    core.position.y = 0.95;
+    core.name = 'nexus_core';
+    group.add(core);
+
+    const ringMat = new THREE.MeshStandardMaterial({
+      color: 0xf5d061,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.45,
+      roughness: 0.2,
+      metalness: 0.9,
+    });
+
+    const ringA = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 10, 36), ringMat);
+    ringA.position.y = 0.95;
+    ringA.name = 'nexus_ring_a';
+    group.add(ringA);
+
+    const ringB = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.028, 10, 32), ringMat);
+    ringB.position.y = 0.95;
+    ringB.rotation.x = Math.PI / 2;
+    ringB.name = 'nexus_ring_b';
+    group.add(ringB);
+
+    // 4 viên nguyên tố bay quanh lõi
+    const orbitals = new THREE.Group();
+    orbitals.position.y = 0.95;
+    orbitals.name = 'nexus_orbitals';
+
+    FACTION_LIST.forEach((f, idx) => {
+      const angle = (idx / 4) * Math.PI * 2;
+      const shard = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.14, 0),
+        new THREE.MeshStandardMaterial({
+          color: f.color,
+          emissive: new THREE.Color(f.color),
+          emissiveIntensity: 0.9,
+          roughness: 0.18,
+          metalness: 0.5,
+        })
+      );
+      shard.position.set(Math.cos(angle) * 0.72, 0, Math.sin(angle) * 0.72);
+      orbitals.add(shard);
+    });
+    group.add(orbitals);
+
+    return this.normalizeModel(group, 1.55);
+  }
+
+  /**
+   * Nạp và cache template quân cờ theo phe.
    */
   async getFactionTemplate(faction) {
     const cacheKey = `${faction.id}:${faction.modelPath}`;
@@ -177,24 +330,19 @@ class AssetLoader {
     if (!this.templateCache.has(cacheKey)) {
       const loadPromise = (async () => {
         try {
-          const response = await fetch(faction.modelPath, { method: 'HEAD' });
-          const contentType = response.headers.get('content-type') || '';
-          if (!response.ok || contentType.includes('text/html')) {
-            throw new Error(`Model chưa có sẵn (${response.status})`);
-          }
+          const gltf = await this.tryLoadGLB(faction.modelPath);
+          if (!gltf) throw new Error('Not found');
 
-          const gltf = await this.gltfLoader.loadAsync(faction.modelPath);
           const normalized = this.normalizeModel(gltf.scene, faction.targetHeight || 1.45);
           normalized.userData.isFallback = false;
           normalized.userData.animations = gltf.animations || [];
+          this.logAssetStatus(faction.modelPath, 'glb', faction.name);
           return normalized;
         } catch {
-          console.info(
-            `[AssetLoader] Chưa tìm thấy ${faction.modelPath}, sử dụng mô hình tạm cho phe "${faction.name}".`
-          );
           const fallback = this.createFallbackPiece(faction);
           fallback.userData.isFallback = true;
           fallback.userData.animations = [];
+          this.logAssetStatus(faction.modelPath, 'fallback', faction.name);
           return fallback;
         }
       })();
@@ -206,8 +354,37 @@ class AssetLoader {
   }
 
   /**
-   * Nhân bản 1 quân cờ bằng SkeletonUtils.clone để hỗ trợ cả SkinnedMesh.
+   * Nạp /models/center_nexus.glb hoặc dùng Thánh Vật 4 nguyên tố fallback.
    */
+  async loadCenterNexus(targetHeight = 1.55) {
+    const modelPath = '/models/center_nexus.glb';
+    const cacheKey = `nexus:${modelPath}`;
+
+    if (!this.templateCache.has(cacheKey)) {
+      const loadPromise = (async () => {
+        try {
+          const gltf = await this.tryLoadGLB(modelPath);
+          if (!gltf) throw new Error('Not found');
+
+          const normalized = this.normalizeModel(gltf.scene, targetHeight);
+          normalized.userData.isFallback = false;
+          this.logAssetStatus(modelPath, 'glb', 'Thánh Điện Trung Tâm');
+          return normalized;
+        } catch {
+          const fallback = this.createFallbackCenterNexus();
+          fallback.userData.isFallback = true;
+          this.logAssetStatus(modelPath, 'fallback', 'Thánh Điện Trung Tâm');
+          return fallback;
+        }
+      })();
+
+      this.templateCache.set(cacheKey, loadPromise);
+    }
+
+    const template = await this.templateCache.get(cacheKey);
+    return SkeletonUtils.clone(template);
+  }
+
   async cloneFactionPiece(faction) {
     const template = await this.getFactionTemplate(faction);
     const clone = SkeletonUtils.clone(template);
@@ -216,6 +393,10 @@ class AssetLoader {
       factionId: faction.id,
     };
     return clone;
+  }
+
+  getStatusSummary() {
+    return Object.fromEntries(this.statusReport.entries());
   }
 
   dispose() {

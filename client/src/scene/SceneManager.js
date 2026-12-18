@@ -2,9 +2,17 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { FACTION_LIST } from '../../../shared/factions.js';
-import { getDefaultGraphicsLevel, getGraphicsPreset, saveGraphicsLevel } from '../core/graphicsConfig.js';
+import {
+  getDefaultGraphicsLevel,
+  getGraphicsPreset,
+  saveGraphicsLevel,
+} from '../core/graphicsConfig.js';
 import { BoardBuilder } from './BoardBuilder.js';
 import { PieceManager } from './PieceManager.js';
+import { DiceRoller3D } from './DiceRoller3D.js';
+
+const DEFAULT_CAM_POS = new THREE.Vector3(0, 17.2, 18.8);
+const DEFAULT_CAM_TARGET = new THREE.Vector3(0, 0.2, 0.5);
 
 export class SceneManager {
   constructor(container) {
@@ -23,7 +31,9 @@ export class SceneManager {
     this.shakeIntensity = 0;
     this.lastShakeOffset = new THREE.Vector3();
 
-    // Theo dõi kéo chuột để phân biệt Click quân cờ vs xoay OrbitControls
+    // Chuyển góc camera mượt khi bấm "Đặt lại góc nhìn"
+    this.cameraResetAnim = null;
+
     this.pointerDownPos = { x: 0, y: 0 };
 
     this.initRenderer();
@@ -31,8 +41,9 @@ export class SceneManager {
     this.initCameraAndControls();
     this.initLights();
 
-    this.boardBuilder = new BoardBuilder(this.scene);
+    this.boardBuilder = new BoardBuilder(this.scene, this.preset);
     this.pieceManager = new PieceManager(this.scene, this.boardBuilder);
+    this.diceRoller = new DiceRoller3D(this.scene);
 
     this.rebuildParticles();
     this.bindEvents();
@@ -61,8 +72,8 @@ export class SceneManager {
 
   initScene() {
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0b1020);
-    this.scene.fog = new THREE.FogExp2(0x0b1020, 0.013);
+    this.scene.background = new THREE.Color(0x060a16);
+    this.scene.fog = new THREE.FogExp2(0x060a16, 0.011);
 
     this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     this.envRT = this.pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
@@ -74,15 +85,15 @@ export class SceneManager {
     const width = this.container.clientWidth || window.innerWidth;
     const height = this.container.clientHeight || window.innerHeight;
 
-    this.camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 150);
-    this.camera.position.set(0, 16.5, 17);
+    this.camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 160);
+    this.camera.position.copy(DEFAULT_CAM_POS);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.07;
-    this.controls.target.set(0, 0.25, 0);
-    this.controls.minDistance = 8.5;
-    this.controls.maxDistance = 33;
+    this.controls.target.copy(DEFAULT_CAM_TARGET);
+    this.controls.minDistance = 9;
+    this.controls.maxDistance = 36;
     this.controls.minPolarAngle = 0.18;
     this.controls.maxPolarAngle = Math.PI * 0.45;
     this.controls.update();
@@ -92,13 +103,13 @@ export class SceneManager {
     this.hemiLight = new THREE.HemisphereLight(0xcbd5f5, 0x1e293b, 0.72);
     this.scene.add(this.hemiLight);
 
-    this.dirLight = new THREE.DirectionalLight(0xfff6e5, 1.85);
-    this.dirLight.position.set(10, 20, 11);
+    this.dirLight = new THREE.DirectionalLight(0xfff6e5, 1.9);
+    this.dirLight.position.set(11, 22, 13);
     this.dirLight.castShadow = this.preset.shadows;
     this.dirLight.shadow.mapSize.set(this.preset.shadowMapSize, this.preset.shadowMapSize);
     this.dirLight.shadow.camera.near = 2;
-    this.dirLight.shadow.camera.far = 50;
-    const d = 12;
+    this.dirLight.shadow.camera.far = 55;
+    const d = 13.5;
     this.dirLight.shadow.camera.left = -d;
     this.dirLight.shadow.camera.right = d;
     this.dirLight.shadow.camera.top = d;
@@ -106,8 +117,8 @@ export class SceneManager {
     this.dirLight.shadow.bias = -0.0005;
     this.scene.add(this.dirLight);
 
-    this.rimLight = new THREE.DirectionalLight(0x60a5fa, 0.58);
-    this.rimLight.position.set(-12, 9, -12);
+    this.rimLight = new THREE.DirectionalLight(0x60a5fa, 0.55);
+    this.rimLight.position.set(-14, 10, -14);
     this.scene.add(this.rimLight);
   }
 
@@ -121,6 +132,7 @@ export class SceneManager {
     };
     this.onPointerDown = (e) => {
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
+      this.cameraResetAnim = null;
     };
     this.onPointerUp = (e) => {
       const dist = Math.hypot(
@@ -135,6 +147,15 @@ export class SceneManager {
     dom.addEventListener('pointermove', this.onPointerMove);
     dom.addEventListener('pointerdown', this.onPointerDown);
     dom.addEventListener('pointerup', this.onPointerUp);
+  }
+
+  resetCamera() {
+    this.cameraResetAnim = {
+      elapsed: 0,
+      duration: 0.65,
+      startPos: this.camera.position.clone(),
+      startTarget: this.controls.target.clone(),
+    };
   }
 
   setMoveSelectionHandler(callback) {
@@ -157,6 +178,11 @@ export class SceneManager {
     return this.pieceManager.playKickAnimation(kickData, (intensity, duration) => {
       this.triggerCameraShake(intensity, duration);
     });
+  }
+
+  playDiceRoll(d1, d2, factionId) {
+    this.boardBuilder.pulseCenterCrystal(factionId);
+    this.diceRoller.roll(d1, d2, factionId);
   }
 
   triggerCameraShake(intensity = 0.3, duration = 0.35) {
@@ -183,9 +209,9 @@ export class SceneManager {
     const palette = FACTION_LIST.map((f) => new THREE.Color(f.accentColor));
 
     for (let i = 0; i < count; i++) {
-      positions[i * 3] = (Math.random() - 0.5) * 21;
-      positions[i * 3 + 1] = 0.7 + Math.random() * 6.5;
-      positions[i * 3 + 2] = (Math.random() - 0.5) * 21;
+      positions[i * 3] = (Math.random() - 0.5) * 24;
+      positions[i * 3 + 1] = 0.8 + Math.random() * 6.8;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 24;
 
       const c = palette[i % palette.length];
       colors[i * 3] = c.r;
@@ -201,7 +227,7 @@ export class SceneManager {
       size: 0.14,
       vertexColors: true,
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.6,
       depthWrite: false,
     });
 
@@ -230,6 +256,7 @@ export class SceneManager {
     this.renderer.shadowMap.needsUpdate = true;
 
     this.scene.environmentIntensity = preset.envMapIntensity;
+    this.boardBuilder.applyGraphicsPreset(preset);
     this.rebuildParticles();
 
     return preset;
@@ -259,10 +286,22 @@ export class SceneManager {
     const dt = Math.min(0.05, this.clock.getDelta());
     const elapsed = this.clock.elapsedTime;
 
-    // Trả lại vị trí camera trước khi OrbitControls cập nhật (tránh trôi camera do shake)
     if (this.lastShakeOffset.lengthSq() > 0) {
       this.camera.position.sub(this.lastShakeOffset);
       this.lastShakeOffset.set(0, 0, 0);
+    }
+
+    if (this.cameraResetAnim) {
+      this.cameraResetAnim.elapsed += dt;
+      const t = Math.min(1, this.cameraResetAnim.elapsed / this.cameraResetAnim.duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      this.camera.position.lerpVectors(this.cameraResetAnim.startPos, DEFAULT_CAM_POS, eased);
+      this.controls.target.lerpVectors(
+        this.cameraResetAnim.startTarget,
+        DEFAULT_CAM_TARGET,
+        eased
+      );
+      if (t >= 1) this.cameraResetAnim = null;
     }
 
     this.controls.update();
@@ -279,11 +318,12 @@ export class SceneManager {
       this.camera.position.add(this.lastShakeOffset);
     }
 
-    this.boardBuilder.update(elapsed);
+    this.boardBuilder.update(dt, elapsed);
     this.pieceManager.update(dt, elapsed);
+    this.diceRoller.update(dt);
 
     if (this.particles) {
-      this.particles.rotation.y = elapsed * 0.04;
+      this.particles.rotation.y = elapsed * 0.035 * (this.preset.envAnimSpeed ?? 1);
     }
 
     this.renderer.render(this.scene, this.camera);
