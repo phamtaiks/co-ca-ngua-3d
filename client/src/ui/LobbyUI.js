@@ -31,6 +31,11 @@ export class LobbyUI {
           </div>
         </div>
 
+        <div id="lobby-wakeup-banner" class="lobby-wakeup-banner">
+          <span class="wakeup-spinner"></span>
+          <span>Đang đánh thức máy chủ (có thể mất 30–50 giây lần đầu)...</span>
+        </div>
+
         <!-- Bước 1: Chọn phe & Tạo/Vào phòng -->
         <div id="lobby-setup-section" style="display:flex; flex-direction:column; gap:14px;">
           <div id="lobby-faction-grid" class="faction-cards-grid"></div>
@@ -90,6 +95,7 @@ export class LobbyUI {
     `;
 
     this.connBadge = this.rootEl.querySelector('#lobby-conn-badge');
+    this.wakeupBanner = this.rootEl.querySelector('#lobby-wakeup-banner');
     this.graphicsSwitcher = this.rootEl.querySelector('#lobby-graphics-switcher');
     this.setupSection = this.rootEl.querySelector('#lobby-setup-section');
     this.waitingSection = this.rootEl.querySelector('#lobby-waiting-section');
@@ -182,6 +188,9 @@ export class LobbyUI {
   setConnectionState(status, text) {
     this.connBadge.textContent = text;
     this.connBadge.className = `conn-badge ${status}`;
+    if (this.wakeupBanner) {
+      this.wakeupBanner.classList.toggle('hidden', status === 'online');
+    }
   }
 
   syncGraphicsButtons(level) {

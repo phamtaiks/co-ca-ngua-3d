@@ -207,6 +207,35 @@ body {
   flex-wrap: wrap;
 }
 
+.lobby-wakeup-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: rgba(14, 165, 233, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #bae6fd;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.wakeup-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(56, 189, 248, 0.3);
+  border-top-color: #38bdf8;
+  animation: wakeupSpin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes wakeupSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* 4 Lá bài chọn phe nguyên vẹn tỷ lệ 3/4 */
 .faction-cards-grid {
   display: grid;

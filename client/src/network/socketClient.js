@@ -1,14 +1,17 @@
 import { io } from 'socket.io-client';
 
-const DEFAULT_SERVER_URL =
-  import.meta.env.VITE_SERVER_URL ||
-  `http://${typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'localhost'}:3001`;
+const RAW_SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:3001';
+export const SERVER_URL = String(RAW_SERVER_URL).trim().replace(/\/+$/, '');
 
 class SocketClient {
   constructor() {
-    this.socket = io(DEFAULT_SERVER_URL, {
+    this.socket = io(SERVER_URL, {
       autoConnect: true,
-      transports: ['websocket', 'polling'],
+      transports: ['polling', 'websocket'],
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1500,
+      reconnectionDelayMax: 5000,
     });
   }
 

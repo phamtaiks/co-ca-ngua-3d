@@ -68,7 +68,7 @@ export class HudUI {
           <button id="hud-btn-reset-cam" type="button" class="btn btn-ghost" style="width:100%;">
             🎥 Đặt lại góc camera
           </button>
-          <button id="hud-btn-test-rage" type="button" class="btn btn-gold" style="width:100%;">
+          <button id="hud-btn-test-rage" type="button" class="btn btn-gold hidden" style="width:100%;">
             ⚡ Test Nộ 100%
           </button>
         </div>
@@ -131,6 +131,10 @@ export class HudUI {
     this.graphicsSwitcher = this.rootEl.querySelector('#hud-graphics-switcher');
     this.btnResetCam = this.rootEl.querySelector('#hud-btn-reset-cam');
     this.btnTestRage = this.rootEl.querySelector('#hud-btn-test-rage');
+    const isDevMode =
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('dev') === '1';
+    this.btnTestRage.classList.toggle('hidden', !isDevMode);
     this.statusStrip = this.rootEl.querySelector('#hud-status-strip');
     this.movesBar = this.rootEl.querySelector('#hud-moves-bar');
     this.btnRoll = this.rootEl.querySelector('#hud-btn-roll');

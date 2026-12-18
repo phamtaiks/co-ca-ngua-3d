@@ -250,7 +250,7 @@ socketClient.on('disconnect', () => {
 });
 
 socketClient.on('connect_error', () => {
-  lobbyUI.setConnectionState('offline', 'Chưa mở Server :3001');
+  lobbyUI.setConnectionState('offline', 'Đang đánh thức máy chủ...');
 });
 
 socketClient.on('room:update', (room) => {
@@ -343,4 +343,7 @@ socketClient.on('chat:emoji', (data) => {
   hudUI.appendLog(`${data.playerName} thả ${data.emoji}`);
 });
 
+if (socketClient.connected) {
+  lobbyUI.setConnectionState('online', 'Đã kết nối Server');
+}
 hudUI.appendLog(`Mức đồ họa khởi động: ${sceneManager.preset.label}`);

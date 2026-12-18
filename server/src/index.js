@@ -25,15 +25,42 @@ const PORT = Number(process.env.PORT) || 3001;
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ALLOWED_EMOJIS = new Set(['😂', '🔥', '👏', '😡', '😎', '💀', '🎉', '🐴']);
 
+function parseAllowedOrigins(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed || trimmed === '*') {
+    return '*';
+  }
+  const list = trimmed
+    .split(',')
+    .map((item) => item.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  return list.length > 0 ? list : '*';
+}
+
+const allowedOrigins = parseAllowedOrigins(process.env.CLIENT_URL);
+
+const corsOriginHandler =
+  allowedOrigins === '*'
+    ? '*'
+    : (origin, callback) => {
+        if (!origin) return callback(null, true);
+        const normalized = origin.trim().replace(/\/+$/, '');
+        if (allowedOrigins.includes(normalized)) {
+          return callback(null, true);
+        }
+        return callback(new Error(`Origin không được phép bởi CORS: ${origin}`));
+      };
+
 const app = express();
-app.use(cors());
+app.use(cors({ origin: corsOriginHandler, credentials: true }));
 app.use(express.json());
 
 const httpServer = http.createServer(app);
 const io = new Server(httpServer, {
   cors: {
-    origin: '*',
+    origin: corsOriginHandler,
     methods: ['GET', 'POST'],
+    credentials: true,
   },
 });
 
