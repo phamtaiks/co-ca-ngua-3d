@@ -27,10 +27,12 @@ import {
 import { chooseBestMove, chooseBotSkillAction } from './botAI.js';
 import authRoutes, { verifyAuthToken } from './authRoutes.js';
 import skillRoutes, { loadPlayerSkillData } from './skillRoutes.js';
+import missionRoutes from './missionRoutes.js';
 import {
   awardPlayerMatchProgression,
   calculateMatchExp,
 } from './progressionEngine.js';
+import { recordMatchMissions } from './missionEngine.js';
 
 const PORT = Number(process.env.PORT) || 3001;
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -67,6 +69,7 @@ app.use(cors({ origin: corsOriginHandler, credentials: true }));
 app.use(express.json());
 app.use('/api', authRoutes);
 app.use('/api', skillRoutes);
+app.use('/api', missionRoutes);
 
 const httpServer = http.createServer(app);
 const io = new Server(httpServer, {
@@ -240,6 +243,7 @@ function performSkillCast(room, player, payload = {}) {
   const res = castFactionSkill(room, player, payload);
   if (!res.ok) return res;
 
+  player.skillsCastCount = (player.skillsCastCount || 0) + 1;
   room.turnPhase = 'animating';
   const serialized = serializeRoom(room);
 
@@ -482,21 +486,28 @@ function performMove(room, player, move) {
         });
         broadcastRoom(room);
 
-        // Cộng EXP & lên cấp cho từng người chơi thật đã đăng nhập (kể cả đấu với Bot hay Online)
+        // Cộng EXP, lên cấp & cập nhật tiến độ Nhiệm Vụ + Thống kê trọn đời cho người chơi đã đăng nhập
         for (const p of room.players) {
           if (p.isBot) continue;
           const isWinner = p.factionId === result.winnerFactionId;
           const kicksCount = p.kicksCount || 0;
+          const skillsCastCount = p.skillsCastCount || 0;
 
           if (p.playerId) {
             const prog = await awardPlayerMatchProgression(p.playerId, {
               isWinner,
               kicksCount,
             });
+            const missionSummary = await recordMatchMissions(p.playerId, {
+              isWinner,
+              kicksCount,
+              skillsCastCount,
+            });
             if (prog) {
               io.to(p.id).emit('progression:updated', {
                 isGuest: false,
                 ...prog,
+                unclaimedMissions: missionSummary?.unclaimedCount ?? 0,
               });
             }
           } else {
@@ -886,6 +897,7 @@ io.on('connection', (socket) => {
       p.rage = 0;
       p.silencedTurns = 0;
       p.kicksCount = 0;
+      p.skillsCastCount = 0;
     }
     room.gameState = createInitialGameState(room.players);
 

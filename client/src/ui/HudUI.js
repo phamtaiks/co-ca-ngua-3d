@@ -1,5 +1,6 @@
 import { FACTIONS } from '../../../shared/factions.js';
 import { getSkillDef, SKILL_SLOT_2_UNLOCK_LEVEL } from '../../../shared/skills.js';
+import { getCosmeticTierByLevel } from '../../../shared/cosmetics.js';
 
 export class HudUI {
   constructor(rootEl, toastStageEl, handlers) {
@@ -76,6 +77,11 @@ export class HudUI {
           <button id="hud-btn-dev-grant" type="button" class="btn btn-bot hidden" style="width:100%;">
             ⚡ +500 EXP & +10 Điểm KN
           </button>
+          <div id="hud-dev-levels" class="hidden" style="display:grid; grid-template-columns:repeat(3,1fr); gap:4px;">
+            <button type="button" class="btn btn-ghost hud-dev-lv" data-lv="10" style="padding:6px 4px; font-size:11px;">⚡ Lv 10</button>
+            <button type="button" class="btn btn-ghost hud-dev-lv" data-lv="20" style="padding:6px 4px; font-size:11px;">⚡ Lv 20</button>
+            <button type="button" class="btn btn-ghost hud-dev-lv" data-lv="30" style="padding:6px 4px; font-size:11px;">⚡ Lv 30</button>
+          </div>
         </div>
       </div>
 
@@ -164,12 +170,14 @@ export class HudUI {
     this.btnResetCam = this.rootEl.querySelector('#hud-btn-reset-cam');
     this.btnTestRage = this.rootEl.querySelector('#hud-btn-test-rage');
     this.btnDevGrant = this.rootEl.querySelector('#hud-btn-dev-grant');
+    this.devLevelsBox = this.rootEl.querySelector('#hud-dev-levels');
 
     const isDevMode =
       typeof window !== 'undefined' &&
       new URLSearchParams(window.location.search).get('dev') === '1';
     this.btnTestRage.classList.toggle('hidden', !isDevMode);
     this.btnDevGrant.classList.toggle('hidden', !isDevMode);
+    this.devLevelsBox.classList.toggle('hidden', !isDevMode);
 
     this.statusStrip = this.rootEl.querySelector('#hud-status-strip');
     this.movesBar = this.rootEl.querySelector('#hud-moves-bar');
@@ -267,6 +275,13 @@ export class HudUI {
       this.handlers.onDevGrantProgress?.();
       this.settingsPopover.classList.add('hidden');
     });
+
+    this.devLevelsBox.querySelectorAll('.hud-dev-lv').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.handlers.onDevSetLevel?.(Number(btn.dataset.lv));
+        this.settingsPopover.classList.add('hidden');
+      });
+    });
   }
 
   syncGraphicsButtons(level) {
@@ -336,10 +351,17 @@ export class HudUI {
 
     const p = data.profile;
     const pct = Math.min(100, Math.round((p.exp / Math.max(1, p.nextLevelExp)) * 100));
-    const unlocksHtml =
+    const unlocksBgHtml =
       data.newlyUnlockedBackgrounds?.length > 0
-        ? `<div class="exp-unlock-note">🌌 Mở khóa không gian mới: ${data.newlyUnlockedBackgrounds
+        ? `<div class="exp-unlock-note">🌌 Mở khóa Background: ${data.newlyUnlockedBackgrounds
             .map((b) => `${b.icon} <strong>${b.name}</strong>`)
+            .join(', ')}</div>`
+        : '';
+
+    const unlocksTierHtml =
+      data.newlyUnlockedTiers?.length > 0
+        ? `<div class="exp-unlock-note" style="color:#fde047;">🎖️ Mở khóa Khung & Danh hiệu: ${data.newlyUnlockedTiers
+            .map((t) => `${t.icon} <strong>${t.frameName}</strong> ("${t.title}")`)
             .join(', ')}</div>`
         : '';
 
@@ -357,7 +379,8 @@ export class HudUI {
           ? `<div class="levelup-banner">🎉 CHÚC MỪNG LÊN CẤP! Lv.${data.prevLevel} → Lv.${data.newLevel} (+${data.levelsGained} Điểm Kỹ Năng)</div>`
           : ''
       }
-      ${unlocksHtml}
+      ${unlocksTierHtml}
+      ${unlocksBgHtml}
       <div class="profile-exp-row" style="margin-top:4px;">
         <span class="level-badge" style="font-size:11px; padding:2px 8px;">Lv.${p.level}</span>
         <div class="profile-exp-track">
@@ -469,10 +492,11 @@ export class HudUI {
     const isMyTurn = isPlaying && room.currentTurnPlayerId === mySocketId;
     const isMyRollPhase = isMyTurn && room.turnPhase === 'waiting_roll';
 
-    // Thanh 4 người chơi trên cùng
+    // Thanh 4 người chơi trên cùng (kèm Khung Avatar & Huy hiệu cấp độ)
     this.playersStrip.innerHTML = '';
     for (const p of room.players) {
       const f = FACTIONS[p.factionId];
+      const tier = getCosmeticTierByLevel(p.accountLevel || 1);
       const homeCount = (room.pieces || []).filter(
         (pc) => pc.factionId === p.factionId && pc.state === 'home'
       ).length;
@@ -488,8 +512,11 @@ export class HudUI {
 
       const tag = `${p.id === mySocketId ? ' (Bạn)' : ''}${p.isBot ? ' 🤖' : ''}`;
       chip.innerHTML = `
+        <div class="avatar-frame avatar-frame-xs ${tier.cssClass}" title="${tier.frameName} • ${tier.title}">
+          <span class="avatar-frame-icon">${p.isBot ? '🤖' : tier.icon}</span>
+        </div>
         <div class="hud-player-meta" style="flex:1; min-width:0;">
-          <span class="hud-player-name">${p.name}${tag}</span>
+          <span class="hud-player-name">${p.name}${tag} <small style="color:${tier.accentHex};">Lv.${p.accountLevel || 1}</small></span>
           <span class="hud-player-faction" style="color:${f?.hexColor || '#fff'}">
             ${f?.icon || ''} ${f?.shortName || p.factionId} • Nộ ${rageVal}%${silencedTag}
           </span>

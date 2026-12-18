@@ -1,4 +1,5 @@
 import { BACKGROUND_LIST, getExpForNextLevel } from '../../shared/backgrounds.js';
+import { getCosmeticTierByLevel, getNewlyUnlockedTiers } from '../../shared/cosmetics.js';
 import { isSupabaseConfigured, supabase } from './db/supabase.js';
 
 export const MATCH_EXP = {
@@ -44,6 +45,8 @@ export function applyExpGain(profile, gainedExp) {
     unlockLevel: bg.unlockLevel,
   }));
 
+  const newlyUnlockedTiers = getNewlyUnlockedTiers(prevLevel, level);
+
   return {
     prevLevel,
     newLevel: level,
@@ -53,6 +56,7 @@ export function applyExpGain(profile, gainedExp) {
     nextLevelExp: getExpForNextLevel(level),
     newSkillPoints: skillPoints,
     newlyUnlockedBackgrounds,
+    newlyUnlockedTiers,
   };
 }
 
@@ -70,6 +74,7 @@ export function formatPublicProfile(row) {
     wins: Math.max(0, Number(row.wins) || 0),
     matches: Math.max(0, Number(row.matches) || 0),
     selectedBg: row.selected_bg || 'default_four_realms',
+    cosmetic: getCosmeticTierByLevel(level),
     createdAt: row.created_at,
   };
 }
@@ -129,6 +134,7 @@ export async function awardPlayerMatchProgression(playerId, { isWinner = false, 
     levelUp: levelCalc.levelUp,
     levelsGained: levelCalc.levelsGained,
     newlyUnlockedBackgrounds: levelCalc.newlyUnlockedBackgrounds,
+    newlyUnlockedTiers: levelCalc.newlyUnlockedTiers,
     profile: formatPublicProfile(updated),
   };
 }

@@ -51,7 +51,7 @@ export const BACKGROUNDS = {
     id: 'celestial_clouds',
     name: 'Tiên Cảnh Mây Ngàn',
     icon: '☁️',
-    unlockLevel: 5,
+    unlockLevel: 10,
     description: 'Biển mây ngọc bích ngập tràn linh khí và ánh ráng vàng tiên giới.',
     previewGradient: 'linear-gradient(135deg, #062a35 0%, #0d9488 55%, #fde68a 100%)',
     lobbyOverlayBg:
@@ -75,7 +75,7 @@ export const BACKGROUNDS = {
     id: 'inferno_volcano',
     name: 'Hỏa Ngục Dung Nham',
     icon: '🌋',
-    unlockLevel: 10,
+    unlockLevel: 20,
     description: 'Bầu trời rực lửa dung nham cùng tro tàn và tia lửa bốc cao ngút trời.',
     previewGradient: 'linear-gradient(135deg, #180305 0%, #7f1d1d 55%, #f97316 100%)',
     lobbyOverlayBg:
@@ -99,7 +99,7 @@ export const BACKGROUNDS = {
     id: 'cosmic_nebula',
     name: 'Tinh Vân Hắc Động',
     icon: '🪐',
-    unlockLevel: 20,
+    unlockLevel: 30,
     description: 'Không gian tinh vân tím rực rỡ xoay quanh hố đen và tinh cầu xa xăm.',
     previewGradient: 'linear-gradient(135deg, #060212 0%, #581c87 52%, #ec4899 100%)',
     lobbyOverlayBg:

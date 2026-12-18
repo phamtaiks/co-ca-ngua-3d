@@ -127,6 +127,35 @@ class AuthClient {
       body: {},
     });
   }
+
+  async fetchMissions() {
+    if (!this.getToken()) return { ok: false, unauthenticated: true };
+    return this.request('/api/missions', { method: 'GET', auth: true });
+  }
+
+  async claimMission(missionKey) {
+    return this.request('/api/missions/claim', {
+      method: 'POST',
+      auth: true,
+      body: { mission_key: missionKey },
+    });
+  }
+
+  async claimAllMissions() {
+    return this.request('/api/missions/claim-all', {
+      method: 'POST',
+      auth: true,
+      body: {},
+    });
+  }
+
+  async devSetLevel(targetLevel) {
+    return this.request('/api/dev/set-level', {
+      method: 'POST',
+      auth: true,
+      body: { targetLevel },
+    });
+  }
 }
 
 export const authClient = new AuthClient();

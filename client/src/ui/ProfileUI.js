@@ -3,6 +3,7 @@ import {
   getExpForNextLevel,
   isBackgroundUnlocked,
 } from '../../../shared/backgrounds.js';
+import { getCosmeticTierByLevel } from '../../../shared/cosmetics.js';
 
 export class ProfileUI {
   constructor(barContainerEl, handlers) {
@@ -10,6 +11,7 @@ export class ProfileUI {
     this.handlers = handlers;
     this.profile = null;
     this.selectedBgId = 'default_four_realms';
+    this.unclaimedMissions = 0;
 
     this.createBgModal();
     this.renderProfileBar();
@@ -54,6 +56,11 @@ export class ProfileUI {
     }
   }
 
+  setUnclaimedMissions(count = 0) {
+    this.unclaimedMissions = Math.max(0, Number(count) || 0);
+    this.renderProfileBar();
+  }
+
   setSelectedBackground(bgId) {
     this.selectedBgId = bgId;
     if (!this.bgModalEl.classList.contains('hidden')) {
@@ -64,25 +71,37 @@ export class ProfileUI {
   renderProfileBar() {
     if (!this.barContainerEl) return;
 
+    const isDevMode =
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('dev') === '1';
+
     if (!this.profile) {
+      const tier = getCosmeticTierByLevel(1);
       this.barContainerEl.innerHTML = `
         <div class="profile-bar guest">
           <div class="profile-bar-left">
-            <span class="level-badge">Lv.1</span>
+            <div class="avatar-frame ${tier.cssClass}" title="${tier.frameName} — ${tier.title}">
+              <span class="avatar-frame-icon">${tier.icon}</span>
+            </div>
             <div class="profile-meta">
               <div class="profile-name-row">
+                <span class="level-badge">Lv.1</span>
                 <strong>Chế độ Khách</strong>
+                <span class="title-pill" style="color:${tier.accentHex}">${tier.title}</span>
                 <span class="profile-guest-tag">Không lưu EXP</span>
               </div>
-              <div class="profile-sub-note">Đăng nhập để tích EXP, lên cấp và mở khóa 5 không gian 3D</div>
+              <div class="profile-sub-note">Đăng nhập để làm Nhiệm Vụ, mở Khung Avatar & 5 không gian 3D</div>
             </div>
           </div>
           <div class="profile-bar-actions">
+            <button id="prof-btn-missions" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
+              📜 Nhiệm Vụ
+            </button>
             <button id="prof-btn-skills" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
               ⚡ Kỹ Năng
             </button>
             <button id="prof-btn-bg" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
-              🌌 Đổi Background
+              🌌 Background
             </button>
             <button id="prof-btn-login" type="button" class="btn btn-primary" style="padding:7px 12px; font-size:12px;">
               🔑 Đăng nhập / Đăng ký
@@ -91,6 +110,9 @@ export class ProfileUI {
         </div>
       `;
 
+      this.barContainerEl
+        .querySelector('#prof-btn-missions')
+        .addEventListener('click', () => this.handlers.onOpenMissions?.());
       this.barContainerEl
         .querySelector('#prof-btn-skills')
         .addEventListener('click', () => this.handlers.onOpenSkills?.());
@@ -104,18 +126,37 @@ export class ProfileUI {
     }
 
     const p = this.profile;
+    const tier = p.cosmetic || getCosmeticTierByLevel(p.level);
     const nextExp = p.nextLevelExp || getExpForNextLevel(p.level);
     const pct = Math.min(100, Math.round((p.exp / Math.max(1, nextExp)) * 100));
 
+    const devQuickBar = isDevMode
+      ? `
+        <div class="dev-lv-strip">
+          <span style="font-size:10px; color:#94a3b8; font-weight:700;">DEV TEST:</span>
+          <button type="button" class="btn btn-bot dev-lv-btn" data-lv="10">⚡ Đạt Lv 10</button>
+          <button type="button" class="btn btn-bot dev-lv-btn" data-lv="20">⚡ Đạt Lv 20</button>
+          <button type="button" class="btn btn-bot dev-lv-btn" data-lv="30">⚡ Đạt Lv 30</button>
+        </div>
+      `
+      : '';
+
     this.barContainerEl.innerHTML = `
-      <div class="profile-bar">
+      <div class="profile-bar" style="border-color:${tier.accentHex}77;">
         <div class="profile-bar-left">
-          <span class="level-badge">Lv.${p.level}</span>
+          <div class="avatar-frame ${tier.cssClass}" title="${tier.frameName} — ${tier.title}">
+            <span class="avatar-frame-icon">${tier.icon}</span>
+            <span class="avatar-frame-badge">${tier.badgeIcon}</span>
+          </div>
           <div class="profile-meta">
             <div class="profile-name-row">
+              <span class="level-badge" style="border:1px solid ${tier.accentHex};">Lv.${p.level}</span>
               <strong>${p.displayName}</strong>
-              <span class="skill-pts-badge" title="Điểm Kỹ Năng (dùng cho Giai đoạn 8)">✦ ${p.skillPoints} ĐKN</span>
-              <span class="profile-record">🏆 ${p.wins}/${p.matches} trận</span>
+              <span class="title-pill" style="color:${tier.accentHex}; border-color:${tier.accentHex}55;">
+                ${tier.icon} ${tier.title}
+              </span>
+              <span class="skill-pts-badge" title="Điểm Kỹ Năng">✦ ${p.skillPoints} ĐKN</span>
+              <span class="profile-record">🏆 ${p.wins}/${p.matches}</span>
             </div>
             <div class="profile-exp-row">
               <div class="profile-exp-track">
@@ -126,20 +167,28 @@ export class ProfileUI {
           </div>
         </div>
         <div class="profile-bar-actions">
+          <button id="prof-btn-missions" type="button" class="btn btn-ghost prof-skill-btn" style="padding:7px 11px; font-size:12px;">
+            📜 Nhiệm Vụ
+            ${this.unclaimedMissions > 0 ? `<span class="notif-dot">${this.unclaimedMissions}</span>` : ''}
+          </button>
           <button id="prof-btn-skills" type="button" class="btn btn-ghost prof-skill-btn" style="padding:7px 11px; font-size:12px;">
             ⚡ Kỹ Năng
             ${p.skillPoints > 0 ? `<span class="notif-dot">${p.skillPoints}</span>` : ''}
           </button>
           <button id="prof-btn-bg" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
-            🌌 Đổi Background
+            🌌 Background
           </button>
           <button id="prof-btn-logout" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
             🚪 Đăng xuất
           </button>
         </div>
+        ${devQuickBar}
       </div>
     `;
 
+    this.barContainerEl
+      .querySelector('#prof-btn-missions')
+      .addEventListener('click', () => this.handlers.onOpenMissions?.());
     this.barContainerEl
       .querySelector('#prof-btn-skills')
       .addEventListener('click', () => this.handlers.onOpenSkills?.());
@@ -149,6 +198,14 @@ export class ProfileUI {
     this.barContainerEl
       .querySelector('#prof-btn-logout')
       .addEventListener('click', () => this.handlers.onLogout?.());
+
+    if (isDevMode) {
+      this.barContainerEl.querySelectorAll('.dev-lv-btn').forEach((btn) => {
+        btn.addEventListener('click', () =>
+          this.handlers.onDevSetLevel?.(Number(btn.dataset.lv))
+        );
+      });
+    }
   }
 
   openBgModal() {

@@ -12,6 +12,7 @@ import { SkillCutIn } from './ui/SkillCutIn.js';
 import { AuthUI } from './ui/AuthUI.js';
 import { ProfileUI } from './ui/ProfileUI.js';
 import { SkillUpgradeUI } from './ui/SkillUpgradeUI.js';
+import { MissionUI } from './ui/MissionUI.js';
 
 const canvasContainer = document.getElementById('canvas-container');
 const toastStageEl = document.getElementById('toast-stage');
@@ -24,7 +25,65 @@ const skillCutIn = new SkillCutIn();
 let currentRoom = null;
 let currentProfile = null;
 let currentSkillLevels = createDefaultSkillLevels();
+let currentMissions = null;
 let targetingSlot = null; // null | 1 | 2
+
+function showLevelUpCelebration({
+  prevLevel,
+  newLevel,
+  levelsGained = 1,
+  newlyUnlockedTiers = [],
+  newlyUnlockedBackgrounds = [],
+}) {
+  const existing = document.getElementById('levelup-celebration-modal');
+  if (existing) existing.remove();
+
+  const modal = document.createElement('div');
+  modal.id = 'levelup-celebration-modal';
+  modal.className = 'levelup-celebration-modal';
+
+  const latestTier = newlyUnlockedTiers[newlyUnlockedTiers.length - 1] || null;
+  const rows = [
+    `<div>✦ Điểm Kỹ Năng thưởng: <strong style="color:#7dd3fc;">+${levelsGained} ĐKN</strong></div>`,
+  ];
+
+  for (const tier of newlyUnlockedTiers) {
+    rows.push(
+      `<div>${tier.icon} Mở khóa Khung Avatar mới: <strong style="color:${tier.accentHex};">${tier.frameName}</strong> & Danh hiệu <strong>"${tier.title}"</strong></div>`
+    );
+  }
+  for (const bg of newlyUnlockedBackgrounds) {
+    rows.push(
+      `<div>${bg.icon} Mở khóa Background 3D: <strong style="color:#fde047;">${bg.name}</strong></div>`
+    );
+  }
+
+  modal.innerHTML = `
+    <div class="glass levelup-celebration-box">
+      <div style="font-size:44px;">🎉</div>
+      <h2 style="font-size:22px; color:#fde047; font-weight:900;">CHÚC MỪNG THĂNG CẤP!</h2>
+      <div style="font-size:18px; font-weight:800; color:#f8fafc;">
+        Lv.${prevLevel} <span style="color:#f59e0b;">→</span> <span style="color:#fde047;">Lv.${newLevel}</span>
+      </div>
+      ${
+        latestTier
+          ? `<div class="avatar-frame ${latestTier.cssClass}" style="width:62px; height:62px;"><span class="avatar-frame-icon" style="font-size:30px;">${latestTier.icon}</span></div>`
+          : ''
+      }
+      <div class="levelup-reward-list">${rows.join('')}</div>
+      <button id="btn-close-levelup" type="button" class="btn btn-gold" style="width:100%;">
+        ✨ Tuyệt vời!
+      </button>
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+  audioManager.play('victory');
+  modal.querySelector('#btn-close-levelup').addEventListener('click', () => modal.remove());
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) modal.remove();
+  });
+}
 
 function applyGraphicsChange(level) {
   const preset = sceneManager.setGraphicsLevel(level);
@@ -54,6 +113,53 @@ async function refreshSkillLevels() {
   const res = await authClient.fetchSkills();
   if (res.ok) {
     applyProfileState(res.profile || currentProfile, res.skillLevels);
+  }
+}
+
+async function refreshMissions() {
+  if (!authClient.getToken()) {
+    currentMissions = null;
+    profileUI.setUnclaimedMissions(0);
+    missionUI.setState({ isLoggedIn: false, missions: null });
+    return;
+  }
+  const res = await authClient.fetchMissions();
+  if (res.ok) {
+    currentMissions = {
+      daily: res.daily,
+      achievements: res.achievements,
+      unclaimedCount: res.unclaimedCount,
+    };
+    profileUI.setUnclaimedMissions(res.unclaimedCount);
+    missionUI.setState({ isLoggedIn: true, missions: currentMissions });
+    if (res.profile) {
+      applyProfileState(res.profile);
+    }
+  }
+}
+
+async function handleDevSetLevel(targetLevel) {
+  if (!authClient.getToken()) {
+    hudUI.showFloatingToast('⚠️ Hãy đăng nhập tài khoản trước để test mốc Level!');
+    return;
+  }
+  const res = await authClient.devSetLevel(targetLevel);
+  if (!res.ok) {
+    hudUI.showFloatingToast(res.error || 'Không thể đặt cấp độ test.');
+    return;
+  }
+  applyProfileState(res.profile, res.skillLevels);
+  if (res.missions) {
+    currentMissions = res.missions;
+    profileUI.setUnclaimedMissions(res.missions.unclaimedCount);
+    missionUI.setState({ isLoggedIn: true, missions: currentMissions });
+  }
+  if (res.levelUp) {
+    showLevelUpCelebration(res);
+  } else {
+    hudUI.showFloatingToast(`⚡ [DEV] Đã chuyển tài khoản sang Lv.${res.newLevel}!`, {
+      extraClass: 'skill-toast',
+    });
   }
 }
 
@@ -206,7 +312,7 @@ const authUI = new AuthUI({
     const res = await authClient.login({ username, password });
     if (res.ok && res.profile) {
       applyProfileState(res.profile);
-      await refreshSkillLevels();
+      await Promise.all([refreshSkillLevels(), refreshMissions()]);
       await socketClient.syncAuth(authClient.getToken());
       hudUI.showFloatingToast(`👋 Chào mừng trở lại, ${res.profile.displayName}!`);
     }
@@ -216,6 +322,7 @@ const authUI = new AuthUI({
     const res = await authClient.register({ username, password, displayName });
     if (res.ok && res.profile) {
       applyProfileState(res.profile, createDefaultSkillLevels());
+      await refreshMissions();
       await socketClient.syncAuth(authClient.getToken());
       hudUI.showFloatingToast(`🎉 Đăng ký thành công! Chào ${res.profile.displayName}!`);
     }
@@ -255,17 +362,60 @@ const skillUpgradeUI = new SkillUpgradeUI({
     return res;
   },
   onDevGrantProgress: handleDevGrantProgress,
+  onDevSetLevel: handleDevSetLevel,
+});
+
+const missionUI = new MissionUI({
+  onClaimOne: async (missionKey) => {
+    const res = await authClient.claimMission(missionKey);
+    if (res.ok) {
+      applyProfileState(res.profile);
+      currentMissions = res.missions;
+      profileUI.setUnclaimedMissions(res.missions.unclaimedCount);
+      missionUI.setState({ isLoggedIn: true, missions: currentMissions });
+      audioManager.play('event');
+      hudUI.showFloatingToast(
+        `🎁 Nhận thưởng: +${res.totalRewardExp} EXP & +${res.totalRewardSkillPoints} ĐKN!`,
+        { extraClass: 'skill-toast' }
+      );
+      if (res.levelUp) showLevelUpCelebration(res);
+    }
+    return res;
+  },
+  onClaimAll: async () => {
+    const res = await authClient.claimAllMissions();
+    if (res.ok) {
+      applyProfileState(res.profile);
+      currentMissions = res.missions;
+      profileUI.setUnclaimedMissions(res.missions.unclaimedCount);
+      missionUI.setState({ isLoggedIn: true, missions: currentMissions });
+      audioManager.play('event');
+      hudUI.showFloatingToast(
+        `🎁 Nhận ${res.claimedCount} nhiệm vụ: +${res.totalRewardExp} EXP & +${res.totalRewardSkillPoints} ĐKN!`,
+        { extraClass: 'skill-toast' }
+      );
+      if (res.levelUp) showLevelUpCelebration(res);
+    }
+    return res;
+  },
 });
 
 const profileUI = new ProfileUI(lobbyUI.getProfileSlot(), {
   onOpenAuth: (mode) => authUI.open(mode),
+  onOpenMissions: async () => {
+    await refreshMissions();
+    missionUI.open();
+  },
   onOpenSkills: async () => {
     await refreshSkillLevels();
     skillUpgradeUI.open();
   },
+  onDevSetLevel: handleDevSetLevel,
   onLogout: async () => {
     authClient.clearToken();
     applyProfileState(null);
+    profileUI.setUnclaimedMissions(0);
+    missionUI.setState({ isLoggedIn: false, missions: null });
     await socketClient.syncAuth('');
     hudUI.showFloatingToast('🚪 Đã đăng xuất (chuyển về Chế độ Khách).');
   },
@@ -311,6 +461,7 @@ const hudUI = new HudUI(arenaHudEl, toastStageEl, {
     if (res.room) syncAllUI(res.room);
   },
   onDevGrantProgress: handleDevGrantProgress,
+  onDevSetLevel: handleDevSetLevel,
   onLeaveRoom: async () => {
     targetingSlot = null;
     hudUI.setProgressionSummary(null);
@@ -420,6 +571,7 @@ async function restoreSavedSession() {
   const res = await authClient.fetchSkills();
   if (res.ok && res.profile) {
     applyProfileState(res.profile, res.skillLevels);
+    await refreshMissions();
     if (socketClient.connected) {
       socketClient.syncAuth(authClient.getToken());
     }
@@ -554,12 +706,11 @@ socketClient.on('progression:updated', (data) => {
   hudUI.setProgressionSummary(data);
   if (!data.isGuest && data.profile) {
     applyProfileState(data.profile);
+    if (typeof data.unclaimedMissions === 'number') {
+      profileUI.setUnclaimedMissions(data.unclaimedMissions);
+    }
     if (data.levelUp) {
-      audioManager.play('event');
-      hudUI.showFloatingToast(
-        `🎉 LÊN CẤP Lv.${data.newLevel}! (+${data.levelsGained} Điểm Kỹ Năng)`,
-        { extraClass: 'skill-toast' }
-      );
+      showLevelUpCelebration(data);
     }
   }
 });

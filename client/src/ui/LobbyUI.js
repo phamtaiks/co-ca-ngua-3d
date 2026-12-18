@@ -1,4 +1,5 @@
 import { FACTIONS, FACTION_LIST } from '../../../shared/factions.js';
+import { getCosmeticTierByLevel } from '../../../shared/cosmetics.js';
 
 export class LobbyUI {
   constructor(rootEl, handlers) {
@@ -259,22 +260,30 @@ export class LobbyUI {
         slot.textContent = `Ô trống #${i + 1}`;
       } else {
         const f = FACTIONS[p.factionId];
+        const tier = getCosmeticTierByLevel(p.accountLevel || 1);
         slot.className = 'waiting-slot';
         slot.style.borderColor = f?.hexColor || '';
         const tags = [
           p.id === mySocketId ? '(Bạn)' : '',
           p.isHost ? '👑 Chủ phòng' : '',
-          p.isBot ? '🤖 Bot AI' : '',
+          p.isBot ? '🤖 Bot AI' : tier.title,
         ]
           .filter(Boolean)
           .join(' • ');
 
         slot.innerHTML = `
-          <div style="font-size:13px; font-weight:800;">${p.name}</div>
-          <div style="font-size:12px; font-weight:700; color:${f?.hexColor || '#fff'}">
-            ${f?.icon || ''} ${f?.name || p.factionId}
+          <div style="display:flex; align-items:center; gap:8px;">
+            <div class="avatar-frame avatar-frame-sm ${tier.cssClass}" title="${tier.frameName}">
+              <span class="avatar-frame-icon">${p.isBot ? '🤖' : tier.icon}</span>
+            </div>
+            <div>
+              <div style="font-size:13px; font-weight:800;">${p.name} <span style="font-size:10px; color:${tier.accentHex};">Lv.${p.accountLevel || 1}</span></div>
+              <div style="font-size:11px; font-weight:700; color:${f?.hexColor || '#fff'}">
+                ${f?.icon || ''} ${f?.name || p.factionId}
+              </div>
+            </div>
           </div>
-          <div style="font-size:11px; color:#94a3b8;">${tags || 'Người chơi'}</div>
+          <div style="font-size:11px; color:#94a3b8;">${tags}</div>
         `;
       }
       this.waitingSlotsGrid.appendChild(slot);
