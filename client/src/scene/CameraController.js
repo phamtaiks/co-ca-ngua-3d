@@ -172,6 +172,44 @@ export class CameraController {
   }
 
   /**
+   * Kick Cam điện ảnh khi xảy ra Đá Ngựa:
+   * Zoom-in nhanh và hơi nghiêng góc về đúng điểm va chạm trong ~0.85s, kèm rung lực,
+   * sau đó lia mượt về góc nhìn hiện tại của người chơi.
+   */
+  focusKick(worldPos, { duration = 0.86, shakeIntensity = 0.28, shakeDelay = 0.08 } = {}) {
+    if (!this.actionCamEnabled || !worldPos) return;
+
+    this.transitionAnim = null;
+    const impactVec = new THREE.Vector3(worldPos.x || 0, (worldPos.y || 0) + 0.45, worldPos.z || 0);
+
+    const savedPos = this.focusAnim ? this.focusAnim.returnPos.clone() : this.camera.position.clone();
+    const savedTarget = this.focusAnim
+      ? this.focusAnim.returnTarget.clone()
+      : this.controls.target.clone();
+
+    // Tính góc nghiêng kịch tính (xoay ngang ~18° + hạ thấp độ cao hơn 3D bình thường)
+    const offset = savedPos.clone().sub(impactVec);
+    offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.32);
+    offset.multiplyScalar(this.viewMode === '2.5d' ? 0.62 : 0.52);
+    offset.y = Math.max(5.8, offset.y * 0.72);
+    const kickClosePos = impactVec.clone().add(offset);
+
+    this.focusAnim = {
+      elapsed: 0,
+      duration,
+      startPos: this.camera.position.clone(),
+      startTarget: this.controls.target.clone(),
+      closePos: kickClosePos,
+      closeTarget: impactVec,
+      returnPos: savedPos,
+      returnTarget: savedTarget,
+      shakeTriggered: false,
+      shakeDelay,
+      shakeIntensity,
+    };
+  }
+
+  /**
    * Rung camera ngắn (0.25s–0.4s) khi Đá Ngựa hoặc tung Tuyệt Kỹ.
    */
   triggerShake(intensity = 0.24, duration = 0.32) {

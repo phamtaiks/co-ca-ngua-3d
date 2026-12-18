@@ -3628,3 +3628,43 @@ body {
   border-color: rgba(56, 189, 248, 0.85) !important;
   color: #bae6fd !important;
 }
+
+
+/* ================= PHASE 13C: HUD TOP PADDING & AUDIO SLIDERS ================= */
+#arena-hud {
+  padding-top: calc(16px + env(safe-area-inset-top, 0px)) !important;
+}
+
+.hud-top-row {
+  padding-top: 2px;
+  align-items: flex-start;
+}
+
+.audio-slider-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 2px;
+}
+
+.audio-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.audio-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.audio-range {
+  width: 100%;
+  accent-color: #38bdf8;
+  cursor: pointer;
+  height: 5px;
+}

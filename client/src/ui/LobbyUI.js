@@ -24,6 +24,9 @@ export class LobbyUI {
           </div>
           <div class="lobby-header-right">
             <span id="lobby-conn-badge" class="conn-badge">Đang kết nối...</span>
+            <button id="lobby-btn-audio" type="button" class="btn btn-ghost" style="padding:6px 10px; font-size:13px;" title="Bật / Tắt âm thanh">
+              🔊
+            </button>
             <div class="seg-group" id="lobby-graphics-switcher" title="Mức đồ họa 3D">
               <button type="button" class="seg-btn" data-level="low">Thấp</button>
               <button type="button" class="seg-btn" data-level="medium">Trung bình</button>
@@ -177,6 +180,7 @@ export class LobbyUI {
     `;
 
     this.connBadge = this.rootEl.querySelector('#lobby-conn-badge');
+    this.btnAudio = this.rootEl.querySelector('#lobby-btn-audio');
     this.wakeupBanner = this.rootEl.querySelector('#lobby-wakeup-banner');
     this.reconnectBanner = this.rootEl.querySelector('#lobby-reconnect-banner');
     this.reconnectTextEl = this.rootEl.querySelector('#lobby-reconnect-text');
@@ -219,6 +223,10 @@ export class LobbyUI {
   }
 
   bindEvents() {
+    this.btnAudio?.addEventListener('click', () => {
+      this.handlers.onToggleAudio?.();
+    });
+
     this.graphicsSwitcher.addEventListener('click', (e) => {
       const btn = e.target.closest('.seg-btn');
       if (!btn) return;
@@ -351,6 +359,12 @@ export class LobbyUI {
     this.graphicsSwitcher.querySelectorAll('.seg-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.level === level);
     });
+  }
+
+  syncAudioButton(muted) {
+    if (!this.btnAudio) return;
+    this.btnAudio.textContent = muted ? '🔇' : '🔊';
+    this.btnAudio.title = muted ? 'Âm thanh đang tắt (Bấm để bật)' : 'Âm thanh đang bật (Bấm để tắt)';
   }
 
   getProfileSlot() {

@@ -31,6 +31,7 @@ export class SceneManager {
 
     this.particles = null;
     this.clock = new THREE.Clock();
+    this.hitStopLeft = 0;
     this.animationFrameId = null;
     this.disposed = false;
     this.pointerDownPos = { x: 0, y: 0 };
@@ -260,6 +261,12 @@ export class SceneManager {
   }
 
   playMoveAnimation(move, trailKey = null) {
+    if (move && (move.type === 'enter_home' || move.type === 'climb_home')) {
+      const lastNode = move.path?.[move.path.length - 1];
+      if (lastNode) {
+        this.cameraController.focusOn({ x: 0, y: 0.6, z: 0 }, { duration: 0.78, shakeIntensity: 0 });
+      }
+    }
     return this.pieceManager.playMoveAnimation(move, trailKey);
   }
 
@@ -275,11 +282,15 @@ export class SceneManager {
     if (typeof kickData.atTrackIndex === 'number') {
       const impactPos = getTrackCoord(kickData.atTrackIndex);
       this.vfxManager.playKickVFX(kickData);
+      // Khựng nhẹ hit-stop ~0.08s cho cảm giác va chạm "đã lực"
+      if (this.cameraController.isActionCamEnabled()) {
+        this.hitStopLeft = 0.08;
+      }
       if (!kickData.fromSkill) {
-        this.cameraController.focusOn(impactPos, {
-          duration: 0.78,
+        this.cameraController.focusKick(impactPos, {
+          duration: 0.86,
           shakeIntensity: 0.28,
-          shakeDelay: 0.14,
+          shakeDelay: 0.06,
         });
       }
     }
@@ -468,9 +479,14 @@ export class SceneManager {
     this.cameraController.update(dt);
     this.backgroundManager.update(dt, elapsed);
     this.boardBuilder.update(dt, elapsed);
-    this.pieceManager.update(dt, elapsed);
-    this.diceRoller.update(dt);
-    this.vfxManager.update(dt);
+
+    if (this.hitStopLeft > 0) {
+      this.hitStopLeft = Math.max(0, this.hitStopLeft - dt);
+    } else {
+      this.pieceManager.update(dt, elapsed);
+      this.diceRoller.update(dt);
+      this.vfxManager.update(dt);
+    }
 
     if (this.preset.enableBloom && this.composer) {
       this.composer.render();

@@ -6,7 +6,7 @@ export const GRAPHICS_PRESETS = {
     antialias: false,
     shadows: false,
     shadowMapSize: 512,
-    envMapIntensity: 0.58,
+    envMapIntensity: 0.35,
     enableBloom: false,
     enableParticles: false,
     particleCount: 0,
@@ -15,7 +15,7 @@ export const GRAPHICS_PRESETS = {
     envAnimSpeed: 0.45,
     enableZoneLights: false,
     starCount: 160,
-    toneMappingExposure: 1.05,
+    toneMappingExposure: 0.85,
   },
   medium: {
     id: 'medium',
@@ -24,7 +24,7 @@ export const GRAPHICS_PRESETS = {
     antialias: true,
     shadows: true,
     shadowMapSize: 1024,
-    envMapIntensity: 0.72,
+    envMapIntensity: 0.4,
     enableBloom: true,
     enableParticles: true,
     particleCount: 45,
@@ -33,7 +33,7 @@ export const GRAPHICS_PRESETS = {
     envAnimSpeed: 0.85,
     enableZoneLights: true,
     starCount: 380,
-    toneMappingExposure: 1.1,
+    toneMappingExposure: 0.88,
   },
   high: {
     id: 'high',
@@ -42,7 +42,7 @@ export const GRAPHICS_PRESETS = {
     antialias: true,
     shadows: true,
     shadowMapSize: 2048,
-    envMapIntensity: 0.8,
+    envMapIntensity: 0.45,
     enableBloom: true,
     enableParticles: true,
     particleCount: 110,
@@ -51,7 +51,7 @@ export const GRAPHICS_PRESETS = {
     envAnimSpeed: 1.0,
     enableZoneLights: true,
     starCount: 720,
-    toneMappingExposure: 1.12,
+    toneMappingExposure: 0.9,
   },
 };
 

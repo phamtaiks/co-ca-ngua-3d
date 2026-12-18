@@ -397,19 +397,19 @@ export class BackgroundManager {
     this.scene.background = new THREE.Color(bg.fogColor);
     this.scene.fog = new THREE.FogExp2(bg.fogColor, bg.fogDensity);
 
-    // 3. Cập nhật ánh sáng môi trường
+    // 3. Cập nhật ánh sáng môi trường (hạ cường độ có kiểm soát để không cháy sáng vùng trắng)
     if (this.lights.hemiLight) {
       this.lights.hemiLight.color.setHex(bg.hemiSkyColor);
       this.lights.hemiLight.groundColor.setHex(bg.hemiGroundColor);
-      this.lights.hemiLight.intensity = bg.hemiIntensity;
+      this.lights.hemiLight.intensity = Math.min(0.54, (bg.hemiIntensity || 0.7) * 0.65);
     }
     if (this.lights.dirLight) {
       this.lights.dirLight.color.setHex(bg.dirColor);
-      this.lights.dirLight.intensity = bg.dirIntensity;
+      this.lights.dirLight.intensity = Math.min(1.32, (bg.dirIntensity || 1.9) * 0.64);
     }
     if (this.lights.rimLight) {
       this.lights.rimLight.color.setHex(bg.rimColor);
-      this.lights.rimLight.intensity = bg.rimIntensity;
+      this.lights.rimLight.intensity = Math.min(0.58, (bg.rimIntensity || 0.6) * 0.72);
     }
 
     // 4. Cập nhật tông nền Sảnh chờ

@@ -79,6 +79,22 @@ export class HudUI {
             <input id="hud-action-cam-toggle" type="checkbox" checked />
             <span>🎬 Camera Điện Ảnh (Rung/Lia)</span>
           </label>
+          <div class="audio-slider-group">
+            <div class="audio-slider-row">
+              <div class="audio-slider-head">
+                <span>🎵 Nhạc Nền (BGM)</span>
+                <span id="hud-bgm-pct">22%</span>
+              </div>
+              <input id="hud-bgm-slider" class="audio-range" type="range" min="0" max="100" value="22" />
+            </div>
+            <div class="audio-slider-row">
+              <div class="audio-slider-head">
+                <span>🔊 Hiệu Ứng (SFX)</span>
+                <span id="hud-sfx-pct">65%</span>
+              </div>
+              <input id="hud-sfx-slider" class="audio-range" type="range" min="0" max="100" value="65" />
+            </div>
+          </div>
           <button id="hud-btn-test-rage" type="button" class="btn btn-gold hidden" style="width:100%;">
             ⚡ Test Nộ 100%
           </button>
@@ -195,6 +211,10 @@ export class HudUI {
     this.graphicsSwitcher = this.rootEl.querySelector('#hud-graphics-switcher');
     this.btnResetCam = this.rootEl.querySelector('#hud-btn-reset-cam');
     this.actionCamToggle = this.rootEl.querySelector('#hud-action-cam-toggle');
+    this.bgmSlider = this.rootEl.querySelector('#hud-bgm-slider');
+    this.bgmPctEl = this.rootEl.querySelector('#hud-bgm-pct');
+    this.sfxSlider = this.rootEl.querySelector('#hud-sfx-slider');
+    this.sfxPctEl = this.rootEl.querySelector('#hud-sfx-pct');
     this.btnTestRage = this.rootEl.querySelector('#hud-btn-test-rage');
     this.btnDevGrant = this.rootEl.querySelector('#hud-btn-dev-grant');
     this.btnDevGoldRank = this.rootEl.querySelector('#hud-btn-dev-gold-rank');
@@ -301,6 +321,18 @@ export class HudUI {
       this.handlers.onToggleActionCam?.(Boolean(this.actionCamToggle.checked));
     });
 
+    this.bgmSlider?.addEventListener('input', () => {
+      const pct = Number(this.bgmSlider.value);
+      if (this.bgmPctEl) this.bgmPctEl.textContent = `${pct}%`;
+      this.handlers.onChangeBgmVolume?.(pct / 100);
+    });
+
+    this.sfxSlider?.addEventListener('input', () => {
+      const pct = Number(this.sfxSlider.value);
+      if (this.sfxPctEl) this.sfxPctEl.textContent = `${pct}%`;
+      this.handlers.onChangeSfxVolume?.(pct / 100);
+    });
+
     this.btnTestRage.addEventListener('click', () => {
       this.handlers.onTestFillRage?.();
       this.settingsPopover.classList.add('hidden');
@@ -331,12 +363,22 @@ export class HudUI {
     });
   }
 
-  syncAudioButton(muted) {
+  syncAudioButton(muted, bgmVol = null, sfxVol = null) {
     this.isMuted = Boolean(muted);
     this.btnAudio.textContent = this.isMuted ? '🔇' : '🔊';
     this.btnAudio.title = this.isMuted
       ? 'Âm thanh đang tắt (Bấm để bật)'
       : 'Âm thanh đang bật (Bấm để tắt)';
+    if (bgmVol !== null && this.bgmSlider) {
+      const pct = Math.round(bgmVol * 100);
+      this.bgmSlider.value = String(pct);
+      if (this.bgmPctEl) this.bgmPctEl.textContent = `${pct}%`;
+    }
+    if (sfxVol !== null && this.sfxSlider) {
+      const pct = Math.round(sfxVol * 100);
+      this.sfxSlider.value = String(pct);
+      if (this.sfxPctEl) this.sfxPctEl.textContent = `${pct}%`;
+    }
   }
 
   syncCameraControls(viewMode = '3d', actionCamEnabled = true) {

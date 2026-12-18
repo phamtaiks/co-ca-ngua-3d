@@ -9,29 +9,29 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
  * mà không làm lóa mặt bàn cờ đá cẩm thạch.
  */
 export const BLOOM_CONFIG = {
-  threshold: 0.85,
-  strength: 0.45,
-  radius: 0.35,
+  threshold: 1.02,
+  strength: 0.22,
+  radius: 0.25,
 };
 
 const BG_FILL_TINTS = {
-  default_four_realms: { color: 0x38bdf8, intensity: 0.52 },
-  moonlit_citadel: { color: 0x93c5fd, intensity: 0.58 },
-  celestial_clouds: { color: 0x6ee7b7, intensity: 0.62 },
-  inferno_volcano: { color: 0xfb923c, intensity: 0.68 },
-  cosmic_nebula: { color: 0xc084fc, intensity: 0.64 },
+  default_four_realms: { color: 0x38bdf8, intensity: 0.34 },
+  moonlit_citadel: { color: 0x93c5fd, intensity: 0.36 },
+  celestial_clouds: { color: 0x6ee7b7, intensity: 0.36 },
+  inferno_volcano: { color: 0xfb923c, intensity: 0.4 },
+  cosmic_nebula: { color: 0xc084fc, intensity: 0.38 },
 };
 
 /**
- * Thiết lập hệ thống đèn 3 điểm (Key Light + Fill Light ấm/lạnh theo Background + Rim Light)
- * giúp nổi khối Chiến Mã 3D và phản xạ đẹp trên vật liệu PBR kim loại.
+ * Thiết lập hệ thống đèn 3 điểm cân bằng (không cháy sáng vùng trắng)
+ * giúp nổi khối Chiến Mã 3D và giữ rõ từng đường vát PBR.
  */
 export function createThreePointLighting(scene, preset) {
-  const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.68);
+  const hemiLight = new THREE.HemisphereLight(0xcbd5e1, 0x1e293b, 0.46);
   scene.add(hemiLight);
 
-  // 1. Key Light (Đèn chính chiếu xiên tạo bóng đổ sắc nét)
-  const dirLight = new THREE.DirectionalLight(0xfff5e4, 1.95);
+  // 1. Key Light (Đèn chính chiếu xiên tạo bóng đổ mềm vừa phải)
+  const dirLight = new THREE.DirectionalLight(0xfff5e4, 1.22);
   dirLight.position.set(11, 22, 13);
   dirLight.castShadow = Boolean(preset.shadows);
   dirLight.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
@@ -46,12 +46,12 @@ export function createThreePointLighting(scene, preset) {
   scene.add(dirLight);
 
   // 2. Fill Light (Đèn phụ ấm/lạnh tự đổi sắc thái theo Background 3D hiện tại)
-  const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.52);
+  const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.34);
   fillLight.position.set(-14, 11, 10);
   scene.add(fillLight);
 
   // 3. Rim Light (Đèn viền phía sau tách nổi khối Chiến Mã khỏi nền bàn cờ tối)
-  const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.85);
+  const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.52);
   rimLight.position.set(-10, 12, -16);
   scene.add(rimLight);
 

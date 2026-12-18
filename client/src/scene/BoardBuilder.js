@@ -79,7 +79,7 @@ function createStepNumberTexture(stepNumber, bgHex, accentHex) {
   return texture;
 }
 
-function createTrackTileTexture(baseHex = '#dbe4f0', innerHex = '#f8fafc', rimHex = '#94a3b8') {
+function createTrackTileTexture(baseHex = '#cfd8e3', innerHex = '#d8dee9', rimHex = '#9aa8ba') {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 128;
@@ -92,11 +92,11 @@ function createTrackTileTexture(baseHex = '#dbe4f0', innerHex = '#f8fafc', rimHe
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 128);
 
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+  ctx.lineWidth = 3;
   ctx.strokeRect(8, 8, 112, 112);
 
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.26)';
   ctx.lineWidth = 2;
   ctx.strokeRect(15, 15, 98, 98);
 
@@ -250,9 +250,10 @@ export class BoardBuilder {
     });
 
     const goldTrimMat = new THREE.MeshStandardMaterial({
-      color: 0xd9a84e,
-      roughness: 0.24,
-      metalness: 0.88,
+      color: 0xb88b3d,
+      roughness: 0.44,
+      metalness: 0.62,
+      emissiveIntensity: 0,
     });
 
     // Khối bệ đá cẩm thạch tối màu vát cạnh 2 tầng
@@ -334,9 +335,9 @@ export class BoardBuilder {
       const glowMat = new THREE.MeshStandardMaterial({
         color: faction.accentColor,
         emissive: new THREE.Color(faction.accentColor),
-        emissiveIntensity: 0.62,
-        roughness: 0.22,
-        metalness: 0.72,
+        emissiveIntensity: 0.28,
+        roughness: 0.42,
+        metalness: 0.55,
       });
 
       const outerPad = new THREE.Mesh(new THREE.BoxGeometry(5.36, 0.055, 5.36), zoneMat);
@@ -428,25 +429,27 @@ export class BoardBuilder {
     const frameGeo = new THREE.BoxGeometry(0.92, 0.03, 0.92);
 
     const neutralMat = new THREE.MeshStandardMaterial({
-      map: createTrackTileTexture('#d8e2ef', '#f8fafc', '#94a3b8'),
-      roughness: 0.34,
-      metalness: 0.2,
+      map: createTrackTileTexture('#cfd8e3', '#d8dee9', '#9aa8ba'),
+      roughness: 0.82,
+      metalness: 0.05,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
     });
 
     const neutralGlowFrameMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x1d4ed8,
-      emissiveIntensity: 0.45,
-      roughness: 0.35,
-      metalness: 0.5,
+      color: 0x3b82f6,
+      emissive: 0x1e3a8a,
+      emissiveIntensity: 0.2,
+      roughness: 0.62,
+      metalness: 0.35,
     });
 
     const elbowFrameMat = new THREE.MeshStandardMaterial({
-      color: 0xfde047,
-      emissive: 0xca8a04,
-      emissiveIntensity: 0.6,
-      roughness: 0.28,
-      metalness: 0.65,
+      color: 0xc2983b,
+      emissive: 0x713f12,
+      emissiveIntensity: 0.22,
+      roughness: 0.52,
+      metalness: 0.48,
     });
 
     const factionTileMats = {};
@@ -454,15 +457,16 @@ export class BoardBuilder {
     for (const f of FACTION_LIST) {
       factionTileMats[f.id] = new THREE.MeshStandardMaterial({
         color: f.color,
-        roughness: 0.34,
-        metalness: 0.28,
+        roughness: 0.68,
+        metalness: 0.16,
+        emissiveIntensity: 0,
       });
       factionGlowMats[f.id] = new THREE.MeshStandardMaterial({
         color: f.accentColor,
         emissive: new THREE.Color(f.accentColor),
-        emissiveIntensity: 0.7,
-        roughness: 0.24,
-        metalness: 0.68,
+        emissiveIntensity: 0.3,
+        roughness: 0.45,
+        metalness: 0.5,
       });
     }
 
@@ -546,10 +550,10 @@ export class BoardBuilder {
         const topTexture = createStepNumberTexture(rung.step, faction.hexColor, faction.accentHex);
         const topMat = new THREE.MeshStandardMaterial({
           map: topTexture,
-          roughness: 0.3,
-          metalness: 0.22,
+          roughness: 0.68,
+          metalness: 0.12,
           emissive: new THREE.Color(faction.color),
-          emissiveIntensity: 0.16,
+          emissiveIntensity: 0.08,
         });
 
         const materials = [sideMat, sideMat, topMat, sideMat, sideMat, sideMat];
@@ -559,15 +563,15 @@ export class BoardBuilder {
         stepMesh.receiveShadow = true;
         this.root.add(stepMesh);
 
-        // Viền phát sáng chân bậc thang tạo chiều sâu sang trọng
+        // Viền phát sáng dịu chân bậc thang
         const stepRim = new THREE.Mesh(
           new THREE.BoxGeometry(0.88, 0.03, 0.88),
           new THREE.MeshStandardMaterial({
             color: faction.accentColor,
             emissive: new THREE.Color(faction.accentColor),
-            emissiveIntensity: 0.45,
-            roughness: 0.25,
-            metalness: 0.8,
+            emissiveIntensity: 0.2,
+            roughness: 0.48,
+            metalness: 0.55,
           })
         );
         stepRim.position.set(rung.x, rung.y - 0.018, rung.z);
@@ -809,7 +813,7 @@ export class BoardBuilder {
     // 4 cột nguyên tố Thánh Điện phát sáng luân phiên
     for (const p of this.sanctuaryPillars) {
       const wave = Math.sin(elapsed * 2.4 - p.index * (Math.PI / 2)) * 0.5 + 0.5;
-      p.mat.emissiveIntensity = 0.28 + wave * 1.15;
+      p.mat.emissiveIntensity = 0.2 + wave * 0.55;
       p.crystal.rotation.y = elapsed * 1.6 + p.index;
       p.crystal.position.y = CENTER_DAIS_HEIGHT + 0.6 + wave * 0.08;
     }

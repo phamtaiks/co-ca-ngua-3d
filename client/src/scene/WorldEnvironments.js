@@ -255,15 +255,104 @@ export class WorldEnvironments {
     this.vortexDisc = null;
     this.asteroidOrbiters = [];
     this.galaxyRings = [];
+    this.outerIslets = [];
+    this.outerDustPoints = null;
+    this.outerDustTotalCount = 90;
 
     this.buildZoneLights();
     this.buildTutienCorner();
     this.buildSuthiCorner();
     this.buildRobotCorner();
     this.buildVutruCorner();
+    this.buildOuterIsletsAndDust();
 
     this.scene.add(this.root);
     this.applyGraphicsPreset(preset);
+  }
+
+  buildOuterIsletsAndDust() {
+    // Các cụm đá nổi phụ nhỏ tạo chiều sâu không gian ở xa bàn cờ (radius 15–19)
+    const isletGeo = new THREE.DodecahedronGeometry(0.65, 0);
+    const rockColors = [0x1e3a3a, 0x3b1b18, 0x1e293b, 0x2e1065];
+    const accents = [0x34d399, 0xf97316, 0x38bdf8, 0xc084fc];
+
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + 0.28;
+      const dist = 15.2 + (i % 3) * 1.9;
+      const baseY = -1.6 + (i % 4) * 1.05;
+      const group = new THREE.Group();
+      group.position.set(Math.cos(a) * dist, baseY, Math.sin(a) * dist);
+
+      const mat = new THREE.MeshStandardMaterial({
+        color: rockColors[i % 4],
+        roughness: 0.85,
+        metalness: 0.15,
+      });
+      const rock = new THREE.Mesh(isletGeo, mat);
+      rock.scale.set(0.75 + (i % 3) * 0.35, 1.15 + (i % 2) * 0.45, 0.75 + ((i + 1) % 3) * 0.25);
+      group.add(rock);
+
+      // Tinh thể nhỏ lấp lánh dịu trên chóp đá nổi
+      const crystal = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.18, 0),
+        new THREE.MeshStandardMaterial({
+          color: accents[i % 4],
+          emissive: new THREE.Color(accents[i % 4]),
+          emissiveIntensity: 0.55,
+          roughness: 0.3,
+        })
+      );
+      crystal.position.y = 0.85;
+      group.add(crystal);
+
+      this.root.add(group);
+      this.outerIslets.push({
+        group,
+        baseY,
+        phase: i * 0.8,
+        rotSpeed: 0.12 + (i % 3) * 0.05,
+      });
+    }
+
+    // Bụi sao / hạt ánh sáng môi trường lơ lửng chậm tạo chiều sâu không rối bàn cờ
+    const count = this.outerDustTotalCount;
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const palette = [
+      new THREE.Color(0x6ee7b7),
+      new THREE.Color(0xfdba74),
+      new THREE.Color(0x7dd3fc),
+      new THREE.Color(0xe879f9),
+    ];
+
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 12.5 + Math.random() * 10.5;
+      positions[i * 3] = Math.cos(a) * r;
+      positions[i * 3 + 1] = -1.2 + Math.random() * 7.8;
+      positions[i * 3 + 2] = Math.sin(a) * r;
+
+      const c = palette[i % palette.length];
+      colors[i * 3] = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    this.outerDustPoints = new THREE.Points(
+      geo,
+      new THREE.PointsMaterial({
+        size: 0.16,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.52,
+        depthWrite: false,
+      })
+    );
+    this.root.add(this.outerDustPoints);
   }
 
   buildZoneLights() {
@@ -673,6 +762,10 @@ export class WorldEnvironments {
       const emberCount = Math.max(8, Math.floor(this.emberTotalCount * (preset.envParticleFactor ?? 0.65)));
       this.emberPoints.geometry.setDrawRange(0, emberCount);
     }
+    if (this.outerDustPoints) {
+      const dustCount = Math.floor(this.outerDustTotalCount * (preset.envParticleFactor ?? 0.65));
+      this.outerDustPoints.geometry.setDrawRange(0, dustCount);
+    }
   }
 
   update(dt, elapsed) {
@@ -706,7 +799,7 @@ export class WorldEnvironments {
       this.lavaTexture.offset.y = (t * 0.05) % 1;
     }
     if (this.lavaMesh) {
-      this.lavaMesh.material.emissiveIntensity = 1.2 + Math.sin(t * 3.2) * 0.35;
+      this.lavaMesh.material.emissiveIntensity = 0.72 + Math.sin(t * 2.8) * 0.22;
     }
     if (this.emberPoints && this.emberBasePositions) {
       const posAttr = this.emberPoints.geometry.getAttribute('position');
@@ -726,7 +819,7 @@ export class WorldEnvironments {
 
     // Robot: xung PCB + hologram + bánh răng quay ăn khớp
     if (this.pcbMat) {
-      this.pcbMat.emissiveIntensity = 0.65 + (Math.sin(t * 3.6) * 0.5 + 0.5) * 0.65;
+      this.pcbMat.emissiveIntensity = 0.42 + (Math.sin(t * 3.0) * 0.5 + 0.5) * 0.32;
     }
     for (const hr of this.holoRings) {
       hr.mesh.position.y = hr.baseY + Math.sin(t * 2.5 + hr.phase) * 0.15;
@@ -755,6 +848,15 @@ export class WorldEnvironments {
       ast.mesh.position.y = ast.baseY + Math.sin(t * 1.8 + ast.baseAngle) * 0.16;
       ast.mesh.rotation.x += dt * 1.1 * speed;
       ast.mesh.rotation.y += dt * 0.9 * speed;
+    }
+
+    // Các cụm đá nổi phụ & bụi sao không gian trôi chậm
+    for (const isl of this.outerIslets) {
+      isl.group.position.y = isl.baseY + Math.sin(t * 0.75 + isl.phase) * 0.24;
+      isl.group.rotation.y += dt * isl.rotSpeed * speed;
+    }
+    if (this.outerDustPoints) {
+      this.outerDustPoints.rotation.y = t * 0.028;
     }
   }
 }

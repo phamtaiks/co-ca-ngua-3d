@@ -419,9 +419,17 @@ function handleClickSkillCard(slot) {
   syncAllUI(currentRoom);
 }
 
+function handleToggleAudio() {
+  const muted = audioManager.toggleMute();
+  hudUI.syncAudioButton(muted, audioManager.getBgmVolume(), audioManager.getSfxVolume());
+  lobbyUI.syncAudioButton(muted);
+  hudUI.showFloatingToast(muted ? '🔇 Đã tắt âm thanh' : '🔊 Đã bật âm thanh');
+}
+
 const lobbyUI = new LobbyUI(lobbyOverlayEl, {
   initialGraphicsLevel: sceneManager.graphicsLevel,
   onChangeGraphics: applyGraphicsChange,
+  onToggleAudio: handleToggleAudio,
   onCreateRoom: async ({ playerName, factionId, balancedMode, isPublic = true, isRanked = false }) => {
     const finalName = playerName?.trim() || currentProfile?.displayName || '';
     const res = await socketClient.createRoom({
@@ -820,10 +828,13 @@ const hudUI = new HudUI(arenaHudEl, toastStageEl, {
   initialGraphicsLevel: sceneManager.graphicsLevel,
   initialMuted: audioManager.isMuted(),
   onChangeGraphics: applyGraphicsChange,
-  onToggleAudio: () => {
-    const muted = audioManager.toggleMute();
-    hudUI.syncAudioButton(muted);
-    hudUI.showFloatingToast(muted ? '🔇 Đã tắt âm thanh' : '🔊 Đã bật âm thanh');
+  onToggleAudio: handleToggleAudio,
+  onChangeBgmVolume: (vol) => {
+    audioManager.setBgmVolume(vol);
+  },
+  onChangeSfxVolume: (vol) => {
+    audioManager.setSfxVolume(vol);
+    audioManager.play('click');
   },
   onResetCamera: () => {
     sceneManager.resetCamera();
@@ -953,6 +964,7 @@ function syncAllUI(room) {
   hudUI.update(room, myId, { targetingSlot, isSpectator });
   socialUI.setContext({ currentRoom: room });
   worldChatUI.setVisible(!room || room.status === 'waiting');
+  audioManager.setBgmMode(room && room.status === 'playing' ? 'match' : 'lobby');
 
   if (!room || room.status === 'waiting') {
     sceneManager.setActiveFaction(null);
@@ -1094,6 +1106,9 @@ socketClient.on('game:started', (room) => {
 socketClient.on('game:rolled', (data) => {
   const [d1, d2] = data.dice;
   audioManager.play('dice');
+  if (d1 === 6 || d2 === 6 || data.bonusTurn) {
+    setTimeout(() => audioManager.play('dice_six'), 420);
+  }
   sceneManager.playDiceRoll(d1, d2, data.factionId, data.equippedDice || 'classic');
 
   const extra = data.bonusTurn ? ' (ĐÔI / 1-6 - Thưởng lượt!)' : '';
@@ -1158,6 +1173,9 @@ socketClient.on('event:triggered', (data) => {
 socketClient.on('piece:moved', (data) => {
   sceneManager.setValidMoves([]);
   sceneManager.playMoveAnimation(data.move, data.equippedTrail || null);
+  if (data.move?.type === 'enter_home' || data.move?.type === 'climb_home') {
+    setTimeout(() => audioManager.play('home_enter'), Math.min(700, (data.move.path?.length || 1) * 150));
+  }
   hudUI.appendLog(`🐴 ${data.playerName}: ${data.move.description}`);
 });
 
@@ -1266,4 +1284,6 @@ if (socketClient.connected) {
 }
 restoreSavedSession();
 hudUI.syncCameraControls(sceneManager.getCameraViewMode(), sceneManager.isActionCamEnabled());
+hudUI.syncAudioButton(audioManager.isMuted(), audioManager.getBgmVolume(), audioManager.getSfxVolume());
+lobbyUI.syncAudioButton(audioManager.isMuted());
 hudUI.appendLog(`Mức đồ họa khởi động: ${sceneManager.preset.label}`);
