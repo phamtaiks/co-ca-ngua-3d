@@ -948,12 +948,27 @@ sceneManager.setTileTargetHandler((trackIndex) => {
 });
 
 function syncAllUI(room) {
+  if (
+    room &&
+    currentRoom &&
+    room.code === currentRoom.code &&
+    typeof room.stateVersion === 'number' &&
+    typeof currentRoom.stateVersion === 'number' &&
+    room.stateVersion < currentRoom.stateVersion
+  ) {
+    return;
+  }
+
   currentRoom = room;
   const myId = socketClient.id;
   const amPlayerInRoom = Boolean(room && room.players.some((p) => p.id === myId));
   const isSpectator = Boolean(room && (isSpectatorMode || !amPlayerInRoom));
   if (amPlayerInRoom) {
     isSpectatorMode = false;
+    const meInRoom = room.players.find((p) => p.id === myId);
+    if (meInRoom?.factionId) {
+      skillCutIn.preloadFaction(meInRoom.factionId);
+    }
   }
 
   if (room && room.status === 'playing' && !isSpectator) {
@@ -1133,22 +1148,20 @@ socketClient.on('skill:cast', (data) => {
   sceneManager.setSkillTargets([]);
   sceneManager.setTileTargets([]);
 
+  // Luôn đồng bộ trạng thái phòng NGAY LẬP TỨC (tránh ghi đè state cũ sau khi video kết thúc gây đứng lượt!)
+  if (data.room) {
+    syncAllUI(data.room);
+  }
+
   const launchBoardVfx = () => {
     audioManager.play(data.skillId);
     sceneManager.playSkillCast(data);
-    if (data.room) {
-      syncAllUI(data.room);
-    }
   };
 
-  const { isVideo } = skillCutIn.play(data.casterFactionId, data.skillSlot || 1, {
+  skillCutIn.play(data.casterFactionId, data.skillSlot || 1, {
     skillId: data.skillId,
     onComplete: launchBoardVfx,
   });
-
-  if (!isVideo && data.room) {
-    syncAllUI(data.room);
-  }
 
   hudUI.appendLog(data.summary, 'win');
   hudUI.showFloatingToast(data.summary, { extraClass: 'skill-toast' });

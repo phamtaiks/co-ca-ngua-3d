@@ -1,14 +1,11 @@
 import { FACTIONS } from '../../../shared/factions.js';
-import { getSkillDef } from '../../../shared/skills.js';
+import { getFactionSkills, getSkillDef } from '../../../shared/skills.js';
 import { audioManager } from '../core/audioManager.js';
 
 const VIDEO_PREF_KEY = 'ccn3d_skill_video_enabled';
 
 /**
  * Bản đồ chính xác 8 tuyệt kỹ -> file video & khung thời gian cao trào (giây).
- * - Các clip đọc tên chiêu 2 lần (Vạn Kiếm Quy Tông, Xung Điện Plasma) được cắt gọn đúng lần cao trào đầu tiên.
- * - Các clip đọc tên chiêu 1 lần trọn vẹn (~9.5s) phát đủ cả đoạn cao trào.
- * - File 20s `thien_thach_and_emp.mp4` chứa 2 kỹ năng: Thiên Thạch Phần Thiên (0 -> 9.35s) & Xung Nhiễu EMP (9.75 -> 19.3s).
  */
 const SKILL_VIDEO_MAP = {
   van_kiem: {
@@ -69,6 +66,8 @@ export class SkillCutIn {
     this.safetyTimer = null;
     this.videoEnabled = loadVideoPref();
     this.onDoneCallback = null;
+    this.preloadedUrls = new Set();
+    this.preloadHolders = [];
   }
 
   isVideoEnabled() {
@@ -84,8 +83,29 @@ export class SkillCutIn {
   }
 
   /**
+   * Nạp trước metadata & frame đầu của 2 video thuộc phe hiện tại để mở tức thì không bị trễ/đen khung.
+   */
+  preloadFaction(factionId) {
+    if (!this.videoEnabled || typeof document === 'undefined') return;
+    const skills = getFactionSkills(factionId);
+    for (const sk of skills) {
+      const cfg = SKILL_VIDEO_MAP[sk.id];
+      if (!cfg || this.preloadedUrls.has(cfg.src)) continue;
+      this.preloadedUrls.add(cfg.src);
+      try {
+        const v = document.createElement('video');
+        v.muted = true;
+        v.playsInline = true;
+        v.preload = 'auto';
+        v.src = cfg.src;
+        v.load();
+        this.preloadHolders.push(v);
+      } catch {}
+    }
+  }
+
+  /**
    * Hiển thị Cut-in Video điện ảnh (nếu bật & có video) hoặc Cut-in Thẻ Bài động 0.85s.
-   * Trả về { isVideo: boolean } để caller biết có giữ VFX 3D đợi kết thúc video không.
    */
   play(factionId, skillSlot = 1, { onComplete = null, skillId = null } = {}) {
     const faction = FACTIONS[factionId];
@@ -113,14 +133,23 @@ export class SkillCutIn {
     const startSec = Math.max(0, Number(videoCfg.start) || 0);
     const endSec = Math.max(startSec + 1.5, Number(videoCfg.end) || startSec + 9.5);
     const clipDuration = endSec - startSec;
+    const cardImage = skillDef?.cardImage || faction.cardImage;
 
     const overlay = document.createElement('div');
     overlay.className = 'skill-video-overlay';
     overlay.style.setProperty('--cutin-color', faction.hexColor);
 
+    // Lớp Poster là ảnh thẻ bài rực sáng đặt ngay dưới <video>;
+    // <video> giữ opacity: 0 cho tới khi frame thật đầu tiên đã giải mã & vẽ xong -> TRIỆT TIÊU 100% MÀN HÌNH ĐEN!
     overlay.innerHTML = `
       <div class="skill-video-aura"></div>
-      <div class="skill-video-frame">
+      <div class="skill-video-frame" style="background: radial-gradient(circle at center, ${faction.hexColor}55, #0b1224 85%);">
+        <img
+          class="skill-video-poster"
+          src="${cardImage}"
+          alt="${skillDef?.name || faction.ultimateName}"
+          onerror="this.style.display='none'"
+        />
         <video
           class="skill-video-el"
           playsinline
@@ -144,6 +173,7 @@ export class SkillCutIn {
     this.activeEl = overlay;
 
     const video = overlay.querySelector('video');
+    const posterImg = overlay.querySelector('.skill-video-poster');
     const progressFill = overlay.querySelector('.skill-video-progress-fill');
     const skipBtn = overlay.querySelector('.skill-video-skip-btn');
     this.activeVideo = video;
@@ -157,6 +187,27 @@ export class SkillCutIn {
     video.src = videoCfg.src;
 
     let finished = false;
+    let videoRevealed = false;
+    let seekReady = startSec <= 0.05;
+
+    const revealVideoFrame = () => {
+      if (finished || videoRevealed || !seekReady) return;
+      if (video.readyState < 2) return;
+      videoRevealed = true;
+
+      const doShow = () => {
+        if (finished) return;
+        video.classList.add('is-ready');
+        if (posterImg) posterImg.classList.add('is-hidden');
+      };
+
+      if (typeof video.requestVideoFrameCallback === 'function') {
+        video.requestVideoFrameCallback(() => doShow());
+      } else {
+        requestAnimationFrame(() => requestAnimationFrame(doShow));
+      }
+    };
+
     const finishVideo = () => {
       if (finished) return;
       finished = true;
@@ -169,20 +220,14 @@ export class SkillCutIn {
       this.cleanupTimer = setTimeout(() => {
         this.clear(false);
         cb?.();
-      }, 240);
+      }, 220);
     };
 
     const startPlayback = () => {
       if (finished) return;
-      if (startSec > 0 && Math.abs(video.currentTime - startSec) > 0.25) {
-        try {
-          video.currentTime = startSec;
-        } catch {}
-      }
       const p = video.play();
       if (p && typeof p.catch === 'function') {
         p.catch(() => {
-          // Nếu trình duyệt chặn autoplay có tiếng, tự động phát dạng muted để không bao giờ đứng hình
           if (finished) return;
           video.muted = true;
           video.play().catch(() => {
@@ -196,18 +241,40 @@ export class SkillCutIn {
     video.addEventListener(
       'loadedmetadata',
       () => {
-        if (startSec > 0) {
+        if (startSec > 0.05) {
           try {
             video.currentTime = startSec;
-          } catch {}
+          } catch {
+            seekReady = true;
+          }
         }
         startPlayback();
       },
       { once: true }
     );
 
+    if (startSec > 0.05) {
+      video.addEventListener(
+        'seeked',
+        () => {
+          if (video.currentTime >= startSec - 0.25) {
+            seekReady = true;
+            revealVideoFrame();
+          }
+        },
+        { once: false }
+      );
+    }
+
+    video.addEventListener('loadeddata', () => revealVideoFrame());
+    video.addEventListener('playing', () => revealVideoFrame());
+
     video.addEventListener('timeupdate', () => {
       if (finished) return;
+      if (!videoRevealed && video.currentTime >= startSec - 0.15 && video.readyState >= 2) {
+        seekReady = true;
+        revealVideoFrame();
+      }
       const elapsed = Math.max(0, video.currentTime - startSec);
       const pct = Math.max(0, Math.min(100, (elapsed / clipDuration) * 100));
       if (progressFill) progressFill.style.width = `${pct.toFixed(1)}%`;
@@ -245,7 +312,7 @@ export class SkillCutIn {
     // Cơ chế an toàn tuyệt đối (không bao giờ kẹt overlay nếu mạng yếu)
     this.safetyTimer = setTimeout(() => {
       finishVideo();
-    }, Math.round((clipDuration + 2.6) * 1000));
+    }, Math.round((clipDuration + 2.8) * 1000));
   }
 
   playCardCutIn(faction, skillDef) {

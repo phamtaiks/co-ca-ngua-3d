@@ -489,8 +489,11 @@ function serializeRoom(room) {
         : [],
   };
 
+  room.stateVersion = (room.stateVersion || 0) + 1;
+
   return {
     code: room.code,
+    stateVersion: room.stateVersion,
     hostId: room.hostId,
     isPublic: room.isPublic !== false,
     isRanked: Boolean(room.isRanked),

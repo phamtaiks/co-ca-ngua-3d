@@ -6,6 +6,18 @@ import {
 import { getCosmeticTierByLevel } from '../../../shared/cosmetics.js';
 import { getRankTier } from '../../../shared/rank.js';
 
+const RPG_ICONS = {
+  checkin: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5" stroke="currentColor" stroke-width="1.9"/><path d="M3 9.5h18M8 2.5v3.5M16 2.5v3.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M8.5 14.8l2.3 2.3 4.8-4.8" stroke="#fde047" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  shop: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><path d="M3 4.5h2.4l2.2 10.2a1.5 1.5 0 001.5 1.2h8.6a1.5 1.5 0 001.4-1.1L21 8H6.3" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.8" cy="19.5" r="1.5" fill="#fde047"/><circle cx="17.5" cy="19.5" r="1.5" fill="#fde047"/></svg>`,
+  rank: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><path d="M4 7.5l3.6 3.2L12 5l4.4 5.7L20 7.5l-1.8 9.2H5.8L4 7.5z" fill="rgba(253,224,71,0.22)" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M6.2 19.5h11.6" stroke="#fde047" stroke-width="2" stroke-linecap="round"/></svg>`,
+  friends: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><circle cx="9" cy="8.5" r="3.2" stroke="currentColor" stroke-width="1.9"/><path d="M3.5 19c.6-3.1 2.9-4.8 5.5-4.8s4.9 1.7 5.5 4.8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="16.4" cy="9.5" r="2.4" stroke="#7dd3fc" stroke-width="1.7"/><path d="M15.8 14.4c2.1.2 3.9 1.6 4.5 4.1" stroke="#7dd3fc" stroke-width="1.7" stroke-linecap="round"/></svg>`,
+  missions: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><path d="M6.5 4.5h11a2 2 0 012 2v11.5a2 2 0 01-2 2h-11a2 2 0 01-2-2V6.5a2 2 0 012-2z" fill="rgba(245,158,11,0.16)" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 9.2h7M8.5 12.6h7M8.5 16h4.5" stroke="#fde047" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+  skills: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><path d="M13.5 2.8L5.6 13h5.5l-.8 8.2L18.4 11h-5.5l.6-8.2z" fill="rgba(56,189,248,0.3)" stroke="#7dd3fc" stroke-width="1.9" stroke-linejoin="round"/></svg>`,
+  bg: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><rect x="3" y="4.5" width="18" height="15" rx="2.4" stroke="currentColor" stroke-width="1.9"/><circle cx="8.5" cy="9.5" r="1.6" fill="#fde047"/><path d="M4.5 17.2l4.8-4.6 3.4 3.1 2.8-2.6 4 4.1" stroke="#7dd3fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  logout: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><path d="M10 4.5H6a2 2 0 00-2 2v11a2 2 0 002 2h4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M14.5 8l4.5 4-4.5 4M19 12H9.5" stroke="#fca5a5" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  login: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><circle cx="8.5" cy="12" r="3.6" stroke="#fde047" stroke-width="1.9"/><path d="M12.1 12H20M17 12v3M19.8 12v2.4" stroke="#fde047" stroke-width="1.9" stroke-linecap="round"/></svg>`,
+};
+
 export class ProfileUI {
   constructor(barContainerEl, handlers) {
     this.barContainerEl = barContainerEl;
@@ -91,7 +103,9 @@ export class ProfileUI {
     if (!this.profile) {
       const tier = getCosmeticTierByLevel(1);
       this.barContainerEl.innerHTML = `
-        <div class="profile-bar guest">
+        <div class="profile-bar guest rpg-ornate-panel">
+          <span class="rpg-corner tl"></span><span class="rpg-corner tr"></span>
+          <span class="rpg-corner bl"></span><span class="rpg-corner br"></span>
           <div class="profile-bar-left">
             <div class="avatar-frame ${tier.cssClass}" title="${tier.frameName} — ${tier.title}">
               <span class="avatar-frame-icon">${tier.icon}</span>
@@ -106,30 +120,30 @@ export class ProfileUI {
               <div class="profile-sub-note">Đăng nhập để làm Nhiệm Vụ, mở Khung Avatar & 5 không gian 3D</div>
             </div>
           </div>
-          <div class="profile-bar-actions">
-            <button id="prof-btn-checkin" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
-              📅 Điểm Danh
+          <div class="profile-bar-actions rpg-tab-bar">
+            <button id="prof-btn-checkin" type="button" class="rpg-btn rpg-btn-bronze">
+              ${RPG_ICONS.checkin}<span>Điểm Danh</span>
             </button>
-            <button id="prof-btn-shop" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
-              🛒 Cửa Hàng
+            <button id="prof-btn-shop" type="button" class="rpg-btn rpg-btn-amber">
+              ${RPG_ICONS.shop}<span>Cửa Hàng</span>
             </button>
-            <button id="prof-btn-lb" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
-              🏆 Xếp Hạng
+            <button id="prof-btn-lb" type="button" class="rpg-btn rpg-btn-royal">
+              ${RPG_ICONS.rank}<span>Xếp Hạng</span>
             </button>
-            <button id="prof-btn-social" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
-              👥 Bạn Bè
+            <button id="prof-btn-social" type="button" class="rpg-btn rpg-btn-azure">
+              ${RPG_ICONS.friends}<span>Bạn Bè</span>
             </button>
-            <button id="prof-btn-missions" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
-              📜 Nhiệm Vụ
+            <button id="prof-btn-missions" type="button" class="rpg-btn rpg-btn-bronze">
+              ${RPG_ICONS.missions}<span>Nhiệm Vụ</span>
             </button>
-            <button id="prof-btn-skills" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
-              ⚡ Kỹ Năng
+            <button id="prof-btn-skills" type="button" class="rpg-btn rpg-btn-electric">
+              ${RPG_ICONS.skills}<span>Kỹ Năng</span>
             </button>
-            <button id="prof-btn-bg" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
-              🌌 Background
+            <button id="prof-btn-bg" type="button" class="rpg-btn rpg-btn-steel">
+              ${RPG_ICONS.bg}<span>Background</span>
             </button>
-            <button id="prof-btn-login" type="button" class="btn btn-primary" style="padding:7px 12px; font-size:12px;">
-              🔑 Đăng nhập / Đăng ký
+            <button id="prof-btn-login" type="button" class="rpg-btn rpg-btn-gold-cta">
+              ${RPG_ICONS.login}<span>Đăng nhập / Đăng ký</span>
             </button>
           </div>
         </div>
@@ -182,7 +196,9 @@ export class ProfileUI {
       : '';
 
     this.barContainerEl.innerHTML = `
-      <div class="profile-bar" style="border-color:${tier.accentHex}77;">
+      <div class="profile-bar rpg-ornate-panel">
+        <span class="rpg-corner tl"></span><span class="rpg-corner tr"></span>
+        <span class="rpg-corner bl"></span><span class="rpg-corner br"></span>
         <div class="profile-bar-left profile-inspect-trigger" id="prof-self-inspect" title="Bấm để xem Hồ Sơ & Lịch Sử Đấu của bạn">
           <div class="avatar-frame ${tier.cssClass}" title="${tier.frameName} — ${tier.title}">
             <span class="avatar-frame-icon">${tier.icon}</span>
@@ -191,8 +207,8 @@ export class ProfileUI {
           <div class="profile-meta">
             <div class="profile-name-row">
               <span class="level-badge" style="border:1px solid ${tier.accentHex};">Lv.${p.level}</span>
-              <strong style="text-decoration:underline dotted rgba(255,255,255,0.35);">${p.displayName}</strong>
-              <span class="rank-badge-pill" style="color:${rankTier.colorHex}; border-color:${rankTier.colorHex}66;" title="Bậc Đấu Hạng (${p.rankPoints || 0} điểm)">
+              <strong class="profile-display-name">${p.displayName}</strong>
+              <span class="rank-badge-pill" style="color:${rankTier.colorHex}; border-color:${rankTier.colorHex}77;" title="Bậc Đấu Hạng (${p.rankPoints || 0} điểm)">
                 ${rankTier.icon} ${rankTier.name} (${p.rankPoints || 0})
               </span>
               <span class="gold-pill-sm" title="Số Vàng hiện có">💰 ${goldVal}</span>
@@ -207,34 +223,34 @@ export class ProfileUI {
             </div>
           </div>
         </div>
-        <div class="profile-bar-actions">
-          <button id="prof-btn-checkin" type="button" class="btn btn-ghost prof-skill-btn" style="padding:7px 11px; font-size:12px;">
-            📅 Điểm Danh
-            ${this.canClaimCheckin ? `<span class="notif-dot">!</span>` : ''}
+        <div class="profile-bar-actions rpg-tab-bar">
+          <button id="prof-btn-checkin" type="button" class="rpg-btn rpg-btn-bronze">
+            ${RPG_ICONS.checkin}<span>Điểm Danh</span>
+            ${this.canClaimCheckin ? `<span class="rpg-notif-badge">!</span>` : ''}
           </button>
-          <button id="prof-btn-shop" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
-            🛒 Cửa Hàng
+          <button id="prof-btn-shop" type="button" class="rpg-btn rpg-btn-amber">
+            ${RPG_ICONS.shop}<span>Cửa Hàng</span>
           </button>
-          <button id="prof-btn-lb" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
-            🏆 Xếp Hạng
+          <button id="prof-btn-lb" type="button" class="rpg-btn rpg-btn-royal">
+            ${RPG_ICONS.rank}<span>Xếp Hạng</span>
           </button>
-          <button id="prof-btn-social" type="button" class="btn btn-ghost prof-skill-btn" style="padding:7px 11px; font-size:12px;">
-            👥 Bạn Bè
-            ${this.socialBadgeCount > 0 ? `<span class="notif-dot">${this.socialBadgeCount}</span>` : ''}
+          <button id="prof-btn-social" type="button" class="rpg-btn rpg-btn-azure">
+            ${RPG_ICONS.friends}<span>Bạn Bè</span>
+            ${this.socialBadgeCount > 0 ? `<span class="rpg-notif-badge">${this.socialBadgeCount}</span>` : ''}
           </button>
-          <button id="prof-btn-missions" type="button" class="btn btn-ghost prof-skill-btn" style="padding:7px 11px; font-size:12px;">
-            📜 Nhiệm Vụ
-            ${this.unclaimedMissions > 0 ? `<span class="notif-dot">${this.unclaimedMissions}</span>` : ''}
+          <button id="prof-btn-missions" type="button" class="rpg-btn rpg-btn-bronze">
+            ${RPG_ICONS.missions}<span>Nhiệm Vụ</span>
+            ${this.unclaimedMissions > 0 ? `<span class="rpg-notif-badge">${this.unclaimedMissions}</span>` : ''}
           </button>
-          <button id="prof-btn-skills" type="button" class="btn btn-ghost prof-skill-btn" style="padding:7px 11px; font-size:12px;">
-            ⚡ Kỹ Năng
-            ${p.skillPoints > 0 ? `<span class="notif-dot">${p.skillPoints}</span>` : ''}
+          <button id="prof-btn-skills" type="button" class="rpg-btn rpg-btn-electric">
+            ${RPG_ICONS.skills}<span>Kỹ Năng</span>
+            ${p.skillPoints > 0 ? `<span class="rpg-notif-badge">${p.skillPoints}</span>` : ''}
           </button>
-          <button id="prof-btn-bg" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
-            🌌 Background
+          <button id="prof-btn-bg" type="button" class="rpg-btn rpg-btn-steel">
+            ${RPG_ICONS.bg}<span>Background</span>
           </button>
-          <button id="prof-btn-logout" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
-            🚪 Đăng xuất
+          <button id="prof-btn-logout" type="button" class="rpg-btn rpg-btn-crimson">
+            ${RPG_ICONS.logout}<span>Đăng xuất</span>
           </button>
         </div>
         ${devQuickBar}

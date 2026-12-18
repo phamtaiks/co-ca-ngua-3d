@@ -4182,10 +4182,36 @@ input,
 }
 
 .skill-video-el {
+  position: relative;
+  z-index: 2;
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
+  opacity: 0;
+  transition: opacity 0.16s ease-out;
+}
+
+.skill-video-el.is-ready {
+  opacity: 1;
+}
+
+.skill-video-poster {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.03);
+  filter: brightness(1.08) saturate(1.15);
+  transition: opacity 0.22s ease-out, transform 0.6s ease-out;
+  pointer-events: none;
+}
+
+.skill-video-poster.is-hidden {
+  opacity: 0;
+  transform: scale(1.09);
 }
 
 .skill-video-top-badge {
@@ -4239,4 +4265,369 @@ input,
 
 .skill-video-skip-btn:hover {
   background: rgba(30, 41, 59, 0.96) !important;
+}
+
+/* =====================================================================
+ * ROYAL FANTASY GOLD & BEVELED METALLIC UI SKIN (OVERHAUL TOÀN GAME)
+ * Đồng bộ Khung Hồ Sơ, 8 Nút Huy Chương, 8 Modal Tính Năng, Sảnh & HUD
+ * ===================================================================== */
+
+/* 1. Khung Hồ Sơ Vàng Kim chạm hoa văn 4 góc (Ornate Gold Panel) */
+.rpg-ornate-panel {
+  position: relative;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 11px !important;
+  padding: 13px 16px !important;
+  border-radius: 14px !important;
+  background:
+    radial-gradient(ellipse at 20% 0%, rgba(245, 208, 97, 0.09), transparent 55%),
+    linear-gradient(180deg, rgba(16, 26, 48, 0.94) 0%, rgba(9, 15, 30, 0.96) 100%) !important;
+  border: 1.5px solid rgba(212, 162, 76, 0.72) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(254, 240, 138, 0.14),
+    inset 0 1px 0 rgba(254, 240, 138, 0.35),
+    0 10px 28px rgba(0, 0, 0, 0.55),
+    0 0 18px rgba(212, 162, 76, 0.12) !important;
+}
+
+.rpg-corner {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.rpg-corner.tl {
+  top: -1px;
+  left: -1px;
+  border-top: 2.5px solid #fde047;
+  border-left: 2.5px solid #fde047;
+  border-top-left-radius: 12px;
+  box-shadow: -1px -1px 8px rgba(253, 224, 71, 0.35);
+}
+
+.rpg-corner.tr {
+  top: -1px;
+  right: -1px;
+  border-top: 2.5px solid #fde047;
+  border-right: 2.5px solid #fde047;
+  border-top-right-radius: 12px;
+  box-shadow: 1px -1px 8px rgba(253, 224, 71, 0.35);
+}
+
+.rpg-corner.bl {
+  bottom: -1px;
+  left: -1px;
+  border-bottom: 2.5px solid #d4a24c;
+  border-left: 2.5px solid #d4a24c;
+  border-bottom-left-radius: 12px;
+}
+
+.rpg-corner.br {
+  bottom: -1px;
+  right: -1px;
+  border-bottom: 2.5px solid #d4a24c;
+  border-right: 2.5px solid #d4a24c;
+  border-bottom-right-radius: 12px;
+}
+
+.profile-display-name {
+  font-size: 14px;
+  color: #fef9c3;
+  letter-spacing: 0.2px;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
+}
+
+/* 2. Dãy 8 Nút Huy Chương Vát Góc Viền Vàng Kim (chuẩn Mockup) */
+.rpg-tab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.rpg-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.25px;
+  color: #fef3c7;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.78);
+  cursor: pointer;
+  overflow: visible;
+  transition: transform 0.14s ease, box-shadow 0.2s ease, filter 0.18s ease, border-color 0.2s ease;
+  border: 1.5px solid #c99a45;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 195, 0.42),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.42),
+    0 3px 10px rgba(0, 0, 0, 0.45);
+}
+
+.rpg-btn::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 7px;
+  border: 1px solid rgba(253, 224, 71, 0.22);
+  pointer-events: none;
+}
+
+.rpg-btn:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.13);
+  border-color: #fde047;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 251, 219, 0.65),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.35),
+    0 6px 18px rgba(0, 0, 0, 0.55),
+    0 0 14px rgba(245, 208, 97, 0.32);
+}
+
+.rpg-btn:active {
+  transform: translateY(0) scale(0.97);
+}
+
+.rpg-svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: #f8d26b;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.65));
+}
+
+/* Phối màu từng nút y hệt mockup */
+.rpg-btn-bronze {
+  background: linear-gradient(180deg, #5c4022 0%, #3a2614 55%, #2a1a0d 100%);
+  border-color: #d4a24c;
+}
+
+.rpg-btn-amber {
+  background: linear-gradient(180deg, #6e4e20 0%, #483113 55%, #30200b 100%);
+  border-color: #e5b856;
+}
+
+.rpg-btn-royal {
+  background: linear-gradient(180deg, #6b5324 0%, #443316 55%, #2b200d 100%);
+  border-color: #f3c864;
+}
+
+.rpg-btn-azure {
+  background: linear-gradient(180deg, #254e77 0%, #163251 55%, #0e2238 100%);
+  border-color: #cfa659;
+  color: #e0f2fe;
+}
+
+.rpg-btn-electric {
+  background: linear-gradient(180deg, #1d64a8 0%, #124278 55%, #0b2b52 100%);
+  border-color: #e0b861;
+  color: #f0f9ff;
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.55),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.45),
+    0 3px 12px rgba(14, 165, 233, 0.28);
+}
+
+.rpg-btn-steel {
+  background: linear-gradient(180deg, #274463 0%, #182b42 55%, #101d2e 100%);
+  border-color: #c89d50;
+  color: #e2e8f0;
+}
+
+.rpg-btn-crimson {
+  background: linear-gradient(180deg, #74252d 0%, #4f161d 55%, #360e13 100%);
+  border-color: #cf8a55;
+  color: #fee2e2;
+}
+
+.rpg-btn-gold-cta {
+  background: linear-gradient(180deg, #d9911a 0%, #a8640e 55%, #7c4508 100%);
+  border-color: #fde047;
+  color: #fffbeb;
+  box-shadow:
+    inset 0 1px 0 rgba(254, 249, 195, 0.65),
+    0 4px 16px rgba(245, 158, 11, 0.35);
+}
+
+/* Chấm đỏ thông báo nổi bật trên góc nút (! / số điểm kỹ năng / nhiệm vụ) */
+.rpg-notif-badge {
+  position: absolute;
+  top: -7px;
+  right: -6px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ff4d4f 0%, #dc2626 100%);
+  border: 1.5px solid #fef08a;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 900;
+  line-height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.65);
+  z-index: 4;
+}
+
+/* 3. Đồng bộ toàn bộ 8 Modal Tính Năng & Hộp Chiến Thắng theo chất liệu Vàng Kim */
+.bg-modal-box,
+.skill-modal-box,
+.mission-modal-box,
+.social-modal-box,
+.shop-modal-box,
+.lb-modal-box,
+.checkin-modal-box,
+.profile-modal-box,
+.auth-modal-box,
+.victory-modal-box,
+.levelup-celebration-box {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(245, 208, 97, 0.1), transparent 52%),
+    linear-gradient(180deg, rgba(14, 23, 44, 0.96) 0%, rgba(7, 12, 25, 0.98) 100%) !important;
+  border: 1.5px solid rgba(212, 162, 76, 0.72) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(254, 240, 138, 0.35),
+    inset 0 0 0 1px rgba(254, 240, 138, 0.1),
+    0 24px 64px rgba(0, 0, 0, 0.75),
+    0 0 32px rgba(212, 162, 76, 0.16) !important;
+}
+
+.modal-header-row {
+  border-bottom: 1px solid rgba(212, 162, 76, 0.28);
+  padding-bottom: 10px;
+}
+
+.modal-header-row h2 {
+  background: linear-gradient(180deg, #fef9c3 0%, #f5d061 55%, #d9911a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  text-shadow: none;
+  letter-spacing: 0.3px;
+}
+
+.modal-close-btn {
+  background: linear-gradient(180deg, rgba(55, 24, 30, 0.9), rgba(32, 13, 18, 0.95)) !important;
+  border: 1.5px solid rgba(212, 162, 76, 0.65) !important;
+  color: #fde047 !important;
+  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.3);
+}
+
+.modal-close-btn:hover {
+  border-color: #fde047 !important;
+  filter: brightness(1.18);
+}
+
+/* Thanh chuyển Tab bên trong tất cả các Modal (Kho Kỹ Năng, Nhiệm Vụ, Shop, BXH, Bạn Bè, Đăng Nhập) */
+.skill-tab-btn,
+.mission-tab-btn,
+.social-tab-btn,
+.shop-tab-btn,
+.lb-tab-btn,
+.auth-tab-btn,
+.qm-mode-btn {
+  border-radius: 9px !important;
+  border: 1.5px solid rgba(201, 154, 69, 0.45) !important;
+  background: linear-gradient(180deg, rgba(24, 36, 62, 0.92), rgba(13, 21, 38, 0.96)) !important;
+  color: #cbd5e1 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  transition: all 0.16s ease;
+}
+
+.skill-tab-btn:hover,
+.mission-tab-btn:hover,
+.social-tab-btn:hover,
+.shop-tab-btn:hover,
+.lb-tab-btn:hover,
+.auth-tab-btn:hover,
+.qm-mode-btn:hover {
+  border-color: rgba(253, 224, 71, 0.78) !important;
+  color: #fef9c3 !important;
+}
+
+.skill-tab-btn.active,
+.mission-tab-btn.active,
+.social-tab-btn.active,
+.shop-tab-btn.active,
+.lb-tab-btn.active,
+.auth-tab-btn.active,
+.qm-mode-btn.active {
+  background: linear-gradient(180deg, #255d99 0%, #143966 60%, #0d2647 100%) !important;
+  border-color: #fde047 !important;
+  color: #fef9c3 !important;
+  box-shadow:
+    inset 0 1px 0 rgba(254, 249, 195, 0.45),
+    0 0 14px rgba(56, 189, 248, 0.32) !important;
+}
+
+/* 4. Đồng bộ Sảnh Chờ, Khu vực Phòng & HUD Trong Trận */
+.lobby-shell {
+  border: 1.5px solid rgba(212, 162, 76, 0.62) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(254, 240, 138, 0.25),
+    0 20px 60px rgba(0, 0, 0, 0.65) !important;
+}
+
+.quickmatch-panel,
+.public-rooms-panel {
+  border: 1px solid rgba(212, 162, 76, 0.35) !important;
+  background: linear-gradient(180deg, rgba(13, 21, 39, 0.88), rgba(8, 14, 28, 0.92)) !important;
+}
+
+.btn-gold {
+  border: 1.5px solid #fef08a !important;
+  background: linear-gradient(180deg, #fbbf24 0%, #d97706 100%) !important;
+  color: #1c1004 !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 251, 235, 0.65),
+    0 4px 18px rgba(245, 158, 11, 0.38) !important;
+}
+
+.roll-btn-hero {
+  border: 2px solid #fde047 !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 251, 235, 0.6),
+    0 8px 26px rgba(245, 158, 11, 0.42) !important;
+}
+
+.hud-status-strip,
+.hud-room-pill,
+.hud-rail-box,
+.settings-popover,
+.log-popover {
+  border-color: rgba(212, 162, 76, 0.45) !important;
+}
+
+/* Responsive nút huy chương gọn gàng trên Mobile */
+@media (max-width: 768px) {
+  .rpg-ornate-panel {
+    padding: 10px !important;
+    gap: 8px !important;
+  }
+
+  .rpg-tab-bar {
+    gap: 6px;
+  }
+
+  .rpg-btn {
+    padding: 6px 10px;
+    font-size: 11px;
+    gap: 5px;
+    border-radius: 8px;
+  }
+
+  .rpg-svg {
+    width: 14px;
+    height: 14px;
+  }
 }
