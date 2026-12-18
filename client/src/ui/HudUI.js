@@ -548,6 +548,11 @@ export class HudUI {
         <span>${data.isWinner ? '🏆 Về Nhất' : '⚔️ Hoàn thành'}: +${data.baseExp} EXP</span>
         <span>💥 Đá ngựa (${data.kicksCount}): +${data.kickBonus} EXP</span>
         ${data.gainedGold ? `<span style="color:#fde047;">💰 Vàng: +${data.baseGold}${data.kickGold ? ` (+${data.kickGold} đá)` : ''}</span>` : ''}
+        ${
+          data.rewardNote
+            ? `<span style="color:${(data.rewardDelta || 0) >= 0 ? '#34d399' : '#f87171'}; font-weight:800;">${data.rewardNote}</span>`
+            : ''
+        }
       </div>
       ${rankRowHtml}
       ${

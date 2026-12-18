@@ -21,7 +21,10 @@ import { ShopUI } from './ui/ShopUI.js';
 import { LeaderboardUI } from './ui/LeaderboardUI.js';
 import { ProfileModalUI } from './ui/ProfileModalUI.js';
 import { CheckinUI } from './ui/CheckinUI.js';
+import { RewardsUI } from './ui/RewardsUI.js';
+import { FeedbackUI } from './ui/FeedbackUI.js';
 import { PreloaderUI } from './ui/PreloaderUI.js';
+import { formatVnd } from '../../shared/rewards.js';
 
 const preloaderUI = new PreloaderUI();
 preloaderUI.setProgress(22, 'Đang dựng bàn cờ & 4 Thế Giới 3D...');
@@ -123,9 +126,15 @@ function applyProfileState(profile, skillLevels = null) {
   socialUI.setContext({ profile: currentProfile });
   matchEmoteUI.setAccountLevel(currentProfile?.level || 1);
   profileModalUI.setLoggedIn(Boolean(currentProfile));
+  feedbackUI.setContext({
+    isLoggedIn: Boolean(currentProfile),
+    playerName: currentProfile?.displayName || 'Khách',
+  });
   if (!currentProfile) {
     profileUI.setCheckinAvailable(false);
+    profileUI.setStreakRewardAvailable(false);
     checkinUI.setState({ isLoggedIn: false, status: null });
+    rewardsUI.setState({ isLoggedIn: false, overview: null });
   }
   shopUI.setState({
     isLoggedIn: Boolean(currentProfile),
@@ -187,6 +196,19 @@ async function refreshCheckinState() {
   if (res.ok) {
     profileUI.setCheckinAvailable(Boolean(res.canClaimToday));
     checkinUI.setState({ isLoggedIn: true, status: res });
+  }
+}
+
+async function refreshRewardsOverview() {
+  if (!authClient.getToken()) {
+    profileUI.setStreakRewardAvailable(false);
+    rewardsUI.setState({ isLoggedIn: false, overview: null });
+    return;
+  }
+  const res = await authClient.fetchRewardsOverview();
+  if (res.ok) {
+    profileUI.setStreakRewardAvailable(Boolean(res.streak?.canClaim));
+    rewardsUI.setState({ isLoggedIn: true, overview: res });
   }
 }
 
@@ -530,6 +552,7 @@ const lobbyUI = new LobbyUI(lobbyOverlayEl, {
 });
 
 const authUI = new AuthUI({
+  getPendingRefCode: () => authClient.getPendingRefCode(),
   onLogin: async ({ username, password }) => {
     const res = await authClient.login({ username, password });
     if (res.ok && res.profile) {
@@ -540,14 +563,15 @@ const authUI = new AuthUI({
         refreshSocialOverview(),
         refreshShopState(),
         refreshCheckinState(),
+        refreshRewardsOverview(),
       ]);
       await socketClient.syncAuth(authClient.getToken());
       hudUI.showFloatingToast(`👋 Chào mừng trở lại, ${res.profile.displayName}!`);
     }
     return res;
   },
-  onRegister: async ({ username, password, displayName }) => {
-    const res = await authClient.register({ username, password, displayName });
+  onRegister: async ({ username, password, displayName, referralCode }) => {
+    const res = await authClient.register({ username, password, displayName, referralCode });
     if (res.ok && res.profile) {
       applyProfileState(res.profile, createDefaultSkillLevels());
       await Promise.all([
@@ -555,6 +579,7 @@ const authUI = new AuthUI({
         refreshSocialOverview(),
         refreshShopState(),
         refreshCheckinState(),
+        refreshRewardsOverview(),
       ]);
       await socketClient.syncAuth(authClient.getToken());
       hudUI.showFloatingToast(`🎉 Đăng ký thành công! Chào ${res.profile.displayName}!`);
@@ -611,9 +636,10 @@ const missionUI = new MissionUI({
       hudUI.showFloatingToast(
         `🎁 Nhận thưởng: +${res.totalRewardExp} EXP, +${res.totalRewardSkillPoints} ĐKN${
           res.totalRewardGold ? `, +${res.totalRewardGold} 💰` : ''
-        }!`,
+        }${res.totalRewardPoints ? `, +${formatVnd(res.totalRewardPoints)} 💵` : ''}!`,
         { extraClass: 'skill-toast' }
       );
+      if (res.totalRewardPoints) refreshRewardsOverview();
       if (res.levelUp) showLevelUpCelebration(res);
     }
     return res;
@@ -629,9 +655,10 @@ const missionUI = new MissionUI({
       hudUI.showFloatingToast(
         `🎁 Nhận ${res.claimedCount} nhiệm vụ: +${res.totalRewardExp} EXP, +${res.totalRewardSkillPoints} ĐKN${
           res.totalRewardGold ? `, +${res.totalRewardGold} 💰` : ''
-        }!`,
+        }${res.totalRewardPoints ? `, +${formatVnd(res.totalRewardPoints)} 💵` : ''}!`,
         { extraClass: 'skill-toast' }
       );
+      if (res.totalRewardPoints) refreshRewardsOverview();
       if (res.levelUp) showLevelUpCelebration(res);
     }
     return res;
@@ -783,10 +810,71 @@ const checkinUI = new CheckinUI({
   },
 });
 
+const rewardsUI = new RewardsUI({
+  onRefresh: () => refreshRewardsOverview(),
+  onRequireLogin: () => authUI.open('login'),
+  onClaimStreak: async () => {
+    const res = await authClient.claimStreakReward();
+    if (res.ok) {
+      if (res.profile) applyProfileState(res.profile);
+      if (res.overview) {
+        profileUI.setStreakRewardAvailable(Boolean(res.overview.streak?.canClaim));
+        rewardsUI.setState({ isLoggedIn: true, overview: res.overview });
+      }
+      audioManager.play('event');
+    }
+    return res;
+  },
+  onUnlockAdMatch: async () => {
+    const res = await authClient.unlockAdMatchSlot();
+    if (res.ok) {
+      if (res.profile) applyProfileState(res.profile);
+      audioManager.play('event');
+      hudUI.showFloatingToast(res.message || '📺 Đã cộng +1 lượt chơi nhận thưởng!', {
+        extraClass: 'skill-toast',
+      });
+      refreshRewardsOverview();
+    } else if (res?.error) {
+      hudUI.showFloatingToast(res.error);
+    }
+    return res;
+  },
+  onSubmitRedemption: async (payload) => {
+    const res = await authClient.submitRedemption(payload);
+    if (res.ok) {
+      if (res.profile) applyProfileState(res.profile);
+      if (res.overview) {
+        rewardsUI.setState({ isLoggedIn: true, overview: res.overview });
+      }
+      audioManager.play('victory');
+    }
+    return res;
+  },
+  onDevAddRewardPoints: async (amount) => {
+    const res = await authClient.devAddRewardPoints(amount);
+    if (res.ok) {
+      if (res.profile) applyProfileState(res.profile);
+      if (res.overview) {
+        rewardsUI.setState({ isLoggedIn: true, overview: res.overview });
+      }
+      audioManager.play('event');
+    }
+    return res;
+  },
+});
+
+const feedbackUI = new FeedbackUI({
+  onSubmit: (payload) => authClient.submitFeedback(payload),
+  onFetchMine: () => authClient.fetchMyFeedback(),
+});
+
 const profileUI = new ProfileUI(lobbyUI.getProfileSlot(), {
   onOpenAuth: (mode) => authUI.open(mode),
   onInspectProfile: (playerId) => profileModalUI.openPlayer(playerId),
   onOpenCheckin: () => checkinUI.open(),
+  onOpenRewards: (tab = 'streak') => rewardsUI.open(tab),
+  onOpenWatchAd: () => rewardsUI.openWatchAdModal(),
+  onOpenFeedback: () => feedbackUI.open(),
   onOpenShop: () => shopUI.open(),
   onOpenLeaderboard: () => leaderboardUI.open('rank'),
   onOpenSocial: async () => {
@@ -1054,6 +1142,7 @@ async function restoreSavedSession() {
       refreshSocialOverview(),
       refreshShopState(),
       refreshCheckinState(),
+      refreshRewardsOverview(),
     ]);
     if (socketClient.connected) {
       socketClient.syncAuth(authClient.getToken());
@@ -1306,6 +1395,17 @@ socketClient.on('dm:receive', (data) => {
 socketClient.on('social:room_invite', (invite) => {
   audioManager.play('notify');
   socialUI.showRoomInvite(invite);
+});
+
+socketClient.on('rewards:ref_paid', (info) => {
+  audioManager.play('victory');
+  hudUI.showFloatingToast(
+    `🔗 Chúc mừng! Bạn mời "${info?.refereeName || 'Bạn mới'}" đã chơi đủ 30 phút liên tiếp → Bạn nhận +${formatVnd(
+      info?.amount || 1000
+    )}!`,
+    { extraClass: 'skill-toast' }
+  );
+  refreshRewardsOverview();
 });
 
 socketClient.on('match:emote', (evt) => {

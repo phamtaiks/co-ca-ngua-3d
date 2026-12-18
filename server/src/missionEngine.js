@@ -1,6 +1,8 @@
 import { ALL_MISSIONS, getMissionDef } from '../../shared/missions.js';
+import { formatVnd } from '../../shared/rewards.js';
 import { isSupabaseConfigured, supabase } from './db/supabase.js';
 import { applyExpGain, formatPublicProfile } from './progressionEngine.js';
+import { adjustRewardPoints, countActiveStreakFriendsToday } from './rewardsEngine.js';
 
 export function getGmt7DateString(dateInput = Date.now()) {
   const ts = typeof dateInput === 'number' ? dateInput : new Date(dateInput).getTime();
@@ -95,6 +97,12 @@ export async function syncAndFetchPlayerMissions(playerId, { markLogin = false }
   const rowMap = new Map((existingRows || []).map((r) => [r.mission_key, r]));
   const toUpsert = [];
   const nowIso = new Date().toISOString();
+  const todayStr = getGmt7DateString();
+  const activeStreakFriendsToday = await countActiveStreakFriendsToday(playerId, todayStr);
+  const dailyPlayMins =
+    playerRow.daily_play_date === todayStr
+      ? Math.floor((Number(playerRow.daily_play_seconds) || 0) / 60)
+      : 0;
 
   for (const def of ALL_MISSIONS) {
     const existing = rowMap.get(def.key);
@@ -107,6 +115,10 @@ export async function syncAndFetchPlayerMissions(playerId, { markLogin = false }
 
       if (def.key === 'daily_login' && markLogin && progress < 1) {
         progress = 1;
+      } else if (def.key === 'daily_streak_keep' && activeStreakFriendsToday >= 1) {
+        progress = Math.max(progress, 1);
+      } else if (def.key === 'daily_play_15m' && dailyPlayMins > progress) {
+        progress = Math.min(def.target, dailyPlayMins);
       }
       const clamped = Math.min(def.target, progress);
       const isCompleted = clamped >= def.target;
@@ -190,6 +202,7 @@ export async function syncAndFetchPlayerMissions(playerId, { markLogin = false }
       rewardExp: def.rewardExp,
       rewardSkillPoints: def.rewardSkillPoints,
       rewardGold: def.rewardGold || 0,
+      rewardPoints: def.rewardPoints || 0,
       isCompleted,
       isClaimed,
       canClaim: isCompleted && !isClaimed,
@@ -299,6 +312,7 @@ export async function claimMissionsForPlayer(playerId, missionKeys = []) {
   let totalRewardExp = 0;
   let totalRewardSkillPoints = 0;
   let totalRewardGold = 0;
+  let totalRewardPoints = 0;
   const nowIso = new Date().toISOString();
 
   const claimRows = claimables.map((m) => {
@@ -306,6 +320,7 @@ export async function claimMissionsForPlayer(playerId, missionKeys = []) {
     totalRewardExp += def.rewardExp;
     totalRewardSkillPoints += def.rewardSkillPoints;
     totalRewardGold += def.rewardGold || 0;
+    totalRewardPoints += def.rewardPoints || 0;
     return {
       player_id: playerId,
       mission_key: m.key,
@@ -360,6 +375,14 @@ export async function claimMissionsForPlayer(playerId, missionKeys = []) {
     return { ok: false, error: 'Lỗi cộng EXP / Điểm Kỹ Năng lên Supabase.' };
   }
 
+  if (totalRewardPoints > 0) {
+    await adjustRewardPoints(playerId, totalRewardPoints, {
+      source: 'daily_mission',
+      description: `📜 Hoàn thành ${claimables.length} nhiệm vụ hằng ngày (+${formatVnd(totalRewardPoints)})`,
+      meta: { keys: claimables.map((m) => m.key) },
+    });
+  }
+
   // Đồng bộ lại nhiệm vụ (vì nhận EXP có thể làm hoàn thành thêm Thành tựu mốc Level!)
   const refreshed = await syncAndFetchPlayerMissions(playerId, { markLogin: true });
 
@@ -370,6 +393,7 @@ export async function claimMissionsForPlayer(playerId, missionKeys = []) {
     totalRewardExp,
     totalRewardSkillPoints: totalRewardSkillPoints + levelCalc.levelsGained,
     totalRewardGold,
+    totalRewardPoints,
     prevLevel: levelCalc.prevLevel,
     newLevel: levelCalc.newLevel,
     levelUp: levelCalc.levelUp,

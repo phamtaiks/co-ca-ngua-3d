@@ -1,10 +1,75 @@
 const TOKEN_KEY = 'ccn3d_auth_token';
 const GUEST_BG_KEY = 'ccn3d_guest_bg';
+const DEVICE_FP_KEY = 'ccn3d_device_fp_v1';
+const PENDING_REF_KEY = 'ccn3d_pending_ref_v1';
 
 const RAW_SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:3001';
 const API_BASE = String(RAW_SERVER_URL).trim().replace(/\/+$/, '');
 
+function buildStableDeviceFingerprint() {
+  try {
+    let saved = window.localStorage?.getItem(DEVICE_FP_KEY);
+    if (saved && saved.length >= 12) return saved;
+    const raw = [
+      navigator.userAgent || '',
+      navigator.language || '',
+      screen?.width || 0,
+      screen?.height || 0,
+      screen?.colorDepth || 0,
+      Intl?.DateTimeFormat?.().resolvedOptions?.().timeZone || '',
+      navigator.hardwareConcurrency || 0,
+      Math.random().toString(36).slice(2, 10),
+    ].join('|');
+    let hash = 2166136261;
+    for (let i = 0; i < raw.length; i++) {
+      hash ^= raw.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    const rnd = Math.random().toString(36).slice(2, 10);
+    saved = `fp_${(hash >>> 0).toString(36)}_${rnd}`;
+    window.localStorage?.setItem(DEVICE_FP_KEY, saved);
+    return saved;
+  } catch {
+    return `fp_fallback_${Date.now().toString(36)}`;
+  }
+}
+
+function captureRefCodeFromUrl() {
+  try {
+    if (typeof window === 'undefined') return '';
+    const ref = new URLSearchParams(window.location.search).get('ref');
+    if (ref) {
+      const clean = ref.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
+      if (clean.length >= 4) {
+        window.localStorage?.setItem(PENDING_REF_KEY, clean);
+        return clean;
+      }
+    }
+    return window.localStorage?.getItem(PENDING_REF_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
 class AuthClient {
+  constructor() {
+    this.deviceFingerprint = buildStableDeviceFingerprint();
+    captureRefCodeFromUrl();
+  }
+
+  getDeviceFingerprint() {
+    return this.deviceFingerprint;
+  }
+
+  getPendingRefCode() {
+    return captureRefCodeFromUrl();
+  }
+
+  clearPendingRefCode() {
+    try {
+      window.localStorage?.removeItem(PENDING_REF_KEY);
+    } catch {}
+  }
   getToken() {
     try {
       return window.localStorage?.getItem(TOKEN_KEY) || '';
@@ -68,13 +133,21 @@ class AuthClient {
     }
   }
 
-  async register({ username, password, displayName }) {
+  async register({ username, password, displayName, referralCode = '' }) {
+    const cleanRef = (referralCode || this.getPendingRefCode() || '').trim().toUpperCase();
     const res = await this.request('/api/auth/register', {
       method: 'POST',
-      body: { username, password, displayName },
+      body: {
+        username,
+        password,
+        displayName,
+        referralCode: cleanRef,
+        deviceFingerprint: this.deviceFingerprint,
+      },
     });
     if (res.ok && res.token) {
       this.setToken(res.token);
+      this.clearPendingRefCode();
     }
     return res;
   }
@@ -82,7 +155,11 @@ class AuthClient {
   async login({ username, password }) {
     const res = await this.request('/api/auth/login', {
       method: 'POST',
-      body: { username, password },
+      body: {
+        username,
+        password,
+        deviceFingerprint: this.deviceFingerprint,
+      },
     });
     if (res.ok && res.token) {
       this.setToken(res.token);
@@ -276,6 +353,57 @@ class AuthClient {
       auth: true,
       body: {},
     });
+  }
+
+  // ===== PHASE 14 REWARDS, STREAK, REFERRAL, AD QUOTA, REDEMPTION & FEEDBACK =====
+  async fetchRewardsOverview() {
+    if (!this.getToken()) return { ok: false, unauthenticated: true };
+    return this.request('/api/rewards/overview', { method: 'GET', auth: true });
+  }
+
+  async claimStreakReward() {
+    return this.request('/api/rewards/streak-claim', {
+      method: 'POST',
+      auth: true,
+      body: {},
+    });
+  }
+
+  async unlockAdMatchSlot() {
+    return this.request('/api/rewards/ad-match', {
+      method: 'POST',
+      auth: true,
+      body: {},
+    });
+  }
+
+  async submitRedemption(payload) {
+    return this.request('/api/rewards/redeem', {
+      method: 'POST',
+      auth: true,
+      body: payload,
+    });
+  }
+
+  async devAddRewardPoints(amount = 100000) {
+    return this.request('/api/dev/add-reward-points', {
+      method: 'POST',
+      auth: true,
+      body: { amount },
+    });
+  }
+
+  async submitFeedback(payload) {
+    return this.request('/api/feedback', {
+      method: 'POST',
+      auth: Boolean(this.getToken()),
+      body: payload,
+    });
+  }
+
+  async fetchMyFeedback() {
+    if (!this.getToken()) return { ok: false, unauthenticated: true };
+    return this.request('/api/feedback/me', { method: 'GET', auth: true });
   }
 }
 

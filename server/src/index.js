@@ -35,7 +35,18 @@ import shopRoutes from './shopRoutes.js';
 import leaderboardRoutes from './leaderboardRoutes.js';
 import profileRoutes, { recordMatchHistoryEntry } from './profileRoutes.js';
 import checkinRoutes from './checkinRoutes.js';
+import rewardsRoutes from './rewardsRoutes.js';
 import { createSocialRouter } from './socialRoutes.js';
+import {
+  extractClientIp,
+  hashIp,
+  sanitizeFingerprint,
+} from './antiCheat.js';
+import {
+  recordActivePlayTick,
+  resetContinuousPlay,
+  settleMatchRewardStake,
+} from './rewardsEngine.js';
 import {
   awardPlayerMatchProgression,
   calculateMatchExp,
@@ -93,6 +104,7 @@ app.use('/api', skillRoutes);
 app.use('/api', missionRoutes);
 app.use('/api', shopRoutes);
 app.use('/api', leaderboardRoutes);
+app.use('/api', rewardsRoutes);
 
 const httpServer = http.createServer(app);
 const io = new Server(httpServer, {
@@ -309,6 +321,8 @@ async function launchMatchmakingRoom(mode, entries) {
     players.push({
       id: sock.id,
       playerId: sock.data.playerId || null,
+      ipHash: sock.data.ipHash || null,
+      deviceFingerprint: sock.data.deviceFingerprint || null,
       reconnectToken: sock.data.reconnectToken || crypto.randomUUID(),
       disconnected: false,
       disconnectedAt: null,
@@ -883,6 +897,9 @@ function performMove(room, player, move) {
           }
         }
 
+        // Thanh toán cược điểm thưởng Thắng/Thua 500đ & giới hạn 10 lượt/ngày (có chống clone IP/thiết bị)
+        const stakeMap = await settleMatchRewardStake(room, standings);
+
         // Cộng EXP, Vàng, Điểm Rank, lên cấp & cập nhật tiến độ Nhiệm Vụ + Thống kê trọn đời cho người chơi đã đăng nhập
         for (const p of room.players) {
           if (p.isBot) continue;
@@ -903,10 +920,14 @@ function performMove(room, player, move) {
               kicksCount,
               skillsCastCount,
             });
+            const stakeInfo = stakeMap.get(p.playerId) || { rewardDelta: 0, note: '', quota: null };
             if (prog) {
               io.to(p.id).emit('progression:updated', {
                 isGuest: false,
                 ...prog,
+                rewardDelta: stakeInfo.rewardDelta || 0,
+                rewardNote: stakeInfo.note || '',
+                dailyQuota: stakeInfo.quota || prog.profile?.dailyQuota || null,
                 unclaimedMissions: missionSummary?.unclaimedCount ?? 0,
               });
             }
@@ -1165,6 +1186,9 @@ io.on('connection', (socket) => {
   const initialToken = socket.handshake.auth?.token;
   const decodedAuth = verifyAuthToken(initialToken);
   socket.data.playerId = decodedAuth?.playerId || null;
+  socket.data.ipHash = hashIp(extractClientIp(socket));
+  socket.data.deviceFingerprint = sanitizeFingerprint(socket.handshake.auth?.deviceFingerprint);
+  socket.data.lastGameActionAt = Date.now();
   const rawReconnect = String(socket.handshake.auth?.reconnectToken || '').trim();
   socket.data.reconnectToken = rawReconnect || crypto.randomUUID();
   socket.data.spectatingRoomCode = null;
@@ -1243,6 +1267,8 @@ io.on('connection', (socket) => {
     const player = {
       id: socket.id,
       playerId: socket.data.playerId || null,
+      ipHash: socket.data.ipHash || null,
+      deviceFingerprint: socket.data.deviceFingerprint || null,
       reconnectToken: socket.data.reconnectToken,
       disconnected: false,
       disconnectedAt: null,
@@ -1351,6 +1377,8 @@ io.on('connection', (socket) => {
     const player = {
       id: socket.id,
       playerId: socket.data.playerId || null,
+      ipHash: socket.data.ipHash || null,
+      deviceFingerprint: socket.data.deviceFingerprint || null,
       reconnectToken: socket.data.reconnectToken,
       disconnected: false,
       disconnectedAt: null,
@@ -1599,6 +1627,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('skill:cast', (payload = {}, callback) => {
+    socket.data.lastGameActionAt = Date.now();
     const reply = typeof callback === 'function' ? callback : () => {};
     const roomCode = socket.data.roomCode;
     const room = roomCode ? rooms.get(roomCode) : null;
@@ -1649,6 +1678,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('game:roll', (_payload, callback) => {
+    socket.data.lastGameActionAt = Date.now();
     const reply = typeof callback === 'function' ? callback : () => {};
     const roomCode = socket.data.roomCode;
     const room = roomCode ? rooms.get(roomCode) : null;
@@ -1672,6 +1702,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('game:move', (payload = {}, callback) => {
+    socket.data.lastGameActionAt = Date.now();
     const reply = typeof callback === 'function' ? callback : () => {};
     const roomCode = socket.data.roomCode;
     const room = roomCode ? rooms.get(roomCode) : null;
@@ -1885,9 +1916,33 @@ io.on('connection', (socket) => {
     if (pid) {
       unregisterPlayerSocket(pid, socket.id);
       broadcastFriendPresence(io, pid);
+      if (!keptInPlayingMatch) {
+        resetContinuousPlay(pid).catch(() => {});
+      }
     }
   });
 });
+
+// Bộ đếm thời gian chơi liên tiếp thật (30s/nhịp, chống AFK) cho mốc Link Ref 30 phút & Nhiệm vụ 15 phút
+setInterval(async () => {
+  const now = Date.now();
+  const tickedIds = new Set();
+  for (const room of rooms.values()) {
+    if (room.status !== 'playing') continue;
+    for (const p of room.players) {
+      if (p.isBot || p.disconnected || !p.playerId || tickedIds.has(p.playerId)) continue;
+      const sock = io.sockets.sockets.get(p.id);
+      if (!sock) continue;
+      // Chỉ tính chơi thật nếu có tương tác trong 150s gần nhất (chống treo tab AFK)
+      const idleMs = now - (sock.data.lastGameActionAt || 0);
+      if (idleMs > 150000) continue;
+      tickedIds.add(p.playerId);
+      recordActivePlayTick(p.playerId, 30, (paidInfo) => {
+        emitToPlayer(io, paidInfo.referrerId, 'rewards:ref_paid', paidInfo);
+      }).catch(() => {});
+    }
+  }
+}, 30000);
 
 httpServer.listen(PORT, () => {
   console.log(`🚀 Server Cờ Cá Ngựa 3D: Tứ Giới Đại Chiến đang chạy tại http://localhost:${PORT}`);

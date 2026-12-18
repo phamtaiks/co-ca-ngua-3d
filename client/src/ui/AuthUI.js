@@ -36,6 +36,11 @@ export class AuthUI {
             <input id="auth-display-name" class="text-input" type="text" maxlength="20" placeholder="vd: Vô Song Kiếm" />
           </div>
 
+          <div id="auth-ref-wrap" class="field-group hidden">
+            <label class="field-label" for="auth-ref-code">Mã giới thiệu (Link Ref — không bắt buộc)</label>
+            <input id="auth-ref-code" class="text-input" type="text" maxlength="16" placeholder="Nhập mã Ref của bạn bè nếu có..." />
+          </div>
+
           <div class="field-group">
             <label class="field-label" for="auth-password">Mật khẩu (tối thiểu 6 ký tự)</label>
             <input id="auth-password" class="text-input" type="password" maxlength="72" autocomplete="current-password" placeholder="••••••••" required />
@@ -61,6 +66,8 @@ export class AuthUI {
     this.usernameInput = overlay.querySelector('#auth-username');
     this.displayWrap = overlay.querySelector('#auth-display-wrap');
     this.displayInput = overlay.querySelector('#auth-display-name');
+    this.refWrap = overlay.querySelector('#auth-ref-wrap');
+    this.refInput = overlay.querySelector('#auth-ref-code');
     this.passwordInput = overlay.querySelector('#auth-password');
     this.errorEl = overlay.querySelector('#auth-error');
     this.submitBtn = overlay.querySelector('#auth-submit-btn');
@@ -89,6 +96,7 @@ export class AuthUI {
         username: this.usernameInput.value.trim(),
         password: this.passwordInput.value,
         displayName: this.displayInput.value.trim(),
+        referralCode: this.refInput?.value.trim().toUpperCase() || '',
       };
 
       const res =
@@ -113,6 +121,11 @@ export class AuthUI {
       btn.classList.toggle('active', btn.dataset.mode === this.mode);
     });
     this.displayWrap.classList.toggle('hidden', this.mode !== 'register');
+    this.refWrap?.classList.toggle('hidden', this.mode !== 'register');
+    if (this.mode === 'register' && this.refInput && !this.refInput.value && this.handlers.getPendingRefCode) {
+      const pending = this.handlers.getPendingRefCode();
+      if (pending) this.refInput.value = pending;
+    }
     this.submitBtn.textContent =
       this.mode === 'register' ? '✨ Tạo tài khoản & Vào game' : '🔑 Đăng nhập';
     this.passwordInput.autocomplete =

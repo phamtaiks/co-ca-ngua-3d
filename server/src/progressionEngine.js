@@ -6,6 +6,7 @@ import {
   getRankTier,
 } from '../../shared/rank.js';
 import { isSupabaseConfigured, supabase } from './db/supabase.js';
+import { computeDailyQuota } from './rewardsEngine.js';
 
 export const MATCH_EXP = {
   WINNER: 80,
@@ -79,6 +80,11 @@ export function formatPublicProfile(row) {
     nextLevelExp: getExpForNextLevel(level),
     skillPoints: Math.max(0, Number(row.skill_points) || 0),
     gold,
+    rewardPoints: Math.max(0, Number(row.reward_points) || 0),
+    referralCode: row.referral_code || '',
+    trustScore: row.trust_score ?? 100,
+    isFlaggedClone: Boolean(row.is_flagged_clone),
+    dailyQuota: computeDailyQuota(row),
     rankPoints,
     rankTier: getRankTier(rankPoints),
     equippedDice: row.equipped_dice || 'classic',

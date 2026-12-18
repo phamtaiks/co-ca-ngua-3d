@@ -32,6 +32,7 @@ class SocketClient {
       auth: {
         token: authClient.getToken() || '',
         reconnectToken: this.reconnectToken,
+        deviceFingerprint: authClient.getDeviceFingerprint(),
       },
       reconnection: true,
       reconnectionAttempts: Infinity,
@@ -44,6 +45,7 @@ class SocketClient {
     this.socket.auth = {
       token: token || '',
       reconnectToken: this.reconnectToken,
+      deviceFingerprint: authClient.getDeviceFingerprint(),
     };
     return this.emitWithAck('auth:sync', { token: token || '' });
   }

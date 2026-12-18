@@ -330,10 +330,11 @@ export function applyMove(gameState, move) {
         const cfg = FACTION_TRACK_CONFIG[piece.factionId];
         const baseProgress = move.to.state === 'track' ? move.to.progress : 0;
 
-        let finalProgress = baseProgress;
-        let finalTrack = impactTrack;
+        let finalProgress = null;
+        let finalTrack = null;
         for (let delta = pushSteps; delta >= 1; delta--) {
-          const candProg = Math.max(0, baseProgress - delta);
+          const candProg = baseProgress - delta;
+          if (candProg < 0) continue;
           const candTrack = (cfg.startIndex + candProg) % TRACK_LENGTH;
           const occ = gameState.pieces.find(
             (p) => p.state === 'track' && p.trackIndex === candTrack && p.id !== piece.id
@@ -345,10 +346,27 @@ export function applyMove(gameState, move) {
           }
         }
 
-        piece.state = 'track';
-        piece.progress = finalProgress;
-        piece.trackIndex = finalTrack;
-        piece.homeStep = 0;
+        if (finalTrack === null) {
+          // Nếu đang xuất quân tại ô 0 bị Bát Quái phản đòn hoặc phía sau kín quân -> đẩy ngược về vị trí cũ / chuồng
+          if (move.from?.state === 'track') {
+            finalProgress = move.from.progress;
+            finalTrack = move.from.trackIndex;
+            piece.state = 'track';
+            piece.progress = finalProgress;
+            piece.trackIndex = finalTrack;
+            piece.homeStep = 0;
+          } else {
+            piece.state = 'stable';
+            piece.progress = -1;
+            piece.trackIndex = null;
+            piece.homeStep = 0;
+          }
+        } else {
+          piece.state = 'track';
+          piece.progress = finalProgress;
+          piece.trackIndex = finalTrack;
+          piece.homeStep = 0;
+        }
 
         countered = {
           defenderPieceId: victim.id,
@@ -356,8 +374,9 @@ export function applyMove(gameState, move) {
           attackerPieceId: piece.id,
           attackerFactionId: piece.factionId,
           impactTrackIndex: impactTrack,
-          attackerToTrackIndex: finalTrack,
-          pushedSteps: Math.max(0, baseProgress - finalProgress),
+          attackerToTrackIndex: piece.trackIndex,
+          pushedSteps:
+            finalProgress !== null ? Math.max(0, baseProgress - finalProgress) : pushSteps,
         };
 
         return {

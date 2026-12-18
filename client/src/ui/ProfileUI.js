@@ -5,6 +5,7 @@ import {
 } from '../../../shared/backgrounds.js';
 import { getCosmeticTierByLevel } from '../../../shared/cosmetics.js';
 import { getRankTier } from '../../../shared/rank.js';
+import { formatVnd } from '../../../shared/rewards.js';
 
 const RPG_ICONS = {
   checkin: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5" stroke="currentColor" stroke-width="1.9"/><path d="M3 9.5h18M8 2.5v3.5M16 2.5v3.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M8.5 14.8l2.3 2.3 4.8-4.8" stroke="#fde047" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
@@ -14,6 +15,8 @@ const RPG_ICONS = {
   missions: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><path d="M6.5 4.5h11a2 2 0 012 2v11.5a2 2 0 01-2 2h-11a2 2 0 01-2-2V6.5a2 2 0 012-2z" fill="rgba(245,158,11,0.16)" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 9.2h7M8.5 12.6h7M8.5 16h4.5" stroke="#fde047" stroke-width="1.8" stroke-linecap="round"/></svg>`,
   skills: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><path d="M13.5 2.8L5.6 13h5.5l-.8 8.2L18.4 11h-5.5l.6-8.2z" fill="rgba(56,189,248,0.3)" stroke="#7dd3fc" stroke-width="1.9" stroke-linejoin="round"/></svg>`,
   bg: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><rect x="3" y="4.5" width="18" height="15" rx="2.4" stroke="currentColor" stroke-width="1.9"/><circle cx="8.5" cy="9.5" r="1.6" fill="#fde047"/><path d="M4.5 17.2l4.8-4.6 3.4 3.1 2.8-2.6 4 4.1" stroke="#7dd3fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  rewards: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><rect x="3.5" y="9" width="17" height="11.5" rx="2" fill="rgba(253,224,71,0.18)" stroke="currentColor" stroke-width="1.9"/><path d="M2.5 9h19M12 9v11.5" stroke="#fde047" stroke-width="1.9"/><path d="M12 9C12 6 9.5 4.2 7.8 5.2 6.2 6.2 7.2 9 12 9zm0 0c0-3 2.5-4.8 4.2-3.8 1.6 1 .6 3.8-4.2 3.8z" stroke="#fde047" stroke-width="1.8"/></svg>`,
+  feedback: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><path d="M4 5.5A2.5 2.5 0 016.5 3h11A2.5 2.5 0 0120 5.5v8A2.5 2.5 0 0117.5 16H9l-4.5 4v-4.5A2.5 2.5 0 014 13.5v-8z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M8.5 8.5h7M8.5 11.8h4.5" stroke="#7dd3fc" stroke-width="1.8" stroke-linecap="round"/></svg>`,
   logout: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><path d="M10 4.5H6a2 2 0 00-2 2v11a2 2 0 002 2h4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M14.5 8l4.5 4-4.5 4M19 12H9.5" stroke="#fca5a5" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   login: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><circle cx="8.5" cy="12" r="3.6" stroke="#fde047" stroke-width="1.9"/><path d="M12.1 12H20M17 12v3M19.8 12v2.4" stroke="#fde047" stroke-width="1.9" stroke-linecap="round"/></svg>`,
 };
@@ -27,6 +30,7 @@ export class ProfileUI {
     this.unclaimedMissions = 0;
     this.socialBadgeCount = 0;
     this.canClaimCheckin = false;
+    this.canClaimStreakReward = false;
 
     this.createBgModal();
     this.renderProfileBar();
@@ -86,6 +90,11 @@ export class ProfileUI {
     this.renderProfileBar();
   }
 
+  setStreakRewardAvailable(canClaim = false) {
+    this.canClaimStreakReward = Boolean(canClaim);
+    this.renderProfileBar();
+  }
+
   setSelectedBackground(bgId) {
     this.selectedBgId = bgId;
     if (!this.bgModalEl.classList.contains('hidden')) {
@@ -142,7 +151,13 @@ export class ProfileUI {
             <button id="prof-btn-bg" type="button" class="rpg-btn rpg-btn-steel">
               ${RPG_ICONS.bg}<span>Background</span>
             </button>
-            <button id="prof-btn-login" type="button" class="rpg-btn rpg-btn-gold-cta">
+            <button id="prof-btn-rewards" type="button" class="rpg-btn rpg-btn-gold-cta">
+              ${RPG_ICONS.rewards}<span>Đổi Thưởng</span>
+            </button>
+            <button id="prof-btn-feedback" type="button" class="rpg-btn rpg-btn-steel">
+              ${RPG_ICONS.feedback}<span>Phản Hồi</span>
+            </button>
+            <button id="prof-btn-login" type="button" class="rpg-btn rpg-btn-electric">
               ${RPG_ICONS.login}<span>Đăng nhập / Đăng ký</span>
             </button>
           </div>
@@ -171,6 +186,12 @@ export class ProfileUI {
         .querySelector('#prof-btn-bg')
         .addEventListener('click', () => this.openBgModal());
       this.barContainerEl
+        .querySelector('#prof-btn-rewards')
+        .addEventListener('click', () => this.handlers.onOpenRewards?.('streak'));
+      this.barContainerEl
+        .querySelector('#prof-btn-feedback')
+        .addEventListener('click', () => this.handlers.onOpenFeedback?.());
+      this.barContainerEl
         .querySelector('#prof-btn-login')
         .addEventListener('click', () => this.handlers.onOpenAuth?.('login'));
       return;
@@ -180,6 +201,17 @@ export class ProfileUI {
     const tier = p.cosmetic || getCosmeticTierByLevel(p.level);
     const rankTier = p.rankTier || getRankTier(p.rankPoints || 0);
     const goldVal = p.gold ?? 100;
+    const vndVal = p.rewardPoints ?? 0;
+    const q = p.dailyQuota || {
+      freeRemaining: 5,
+      freeMax: 5,
+      adRemaining: 0,
+      adUnlocked: 0,
+      adMax: 5,
+      totalUsed: 0,
+      totalMax: 10,
+      canWatchAd: true,
+    };
     const nextExp = p.nextLevelExp || getExpForNextLevel(p.level);
     const pct = Math.min(100, Math.round((p.exp / Math.max(1, nextExp)) * 100));
 
@@ -212,6 +244,7 @@ export class ProfileUI {
                 ${rankTier.icon} ${rankTier.name} (${p.rankPoints || 0})
               </span>
               <span class="gold-pill-sm" title="Số Vàng hiện có">💰 ${goldVal}</span>
+              <span class="vnd-pill-sm" title="Điểm thưởng VNĐ — Đổi Thẻ/CK từ 100.000đ">💵 ${formatVnd(vndVal)}</span>
               <span class="skill-pts-badge" title="Điểm Kỹ Năng">✦ ${p.skillPoints} ĐKN</span>
               <span class="profile-record">🏆 ${p.wins}/${p.matches}</span>
             </div>
@@ -249,8 +282,27 @@ export class ProfileUI {
           <button id="prof-btn-bg" type="button" class="rpg-btn rpg-btn-steel">
             ${RPG_ICONS.bg}<span>Background</span>
           </button>
+          <button id="prof-btn-rewards" type="button" class="rpg-btn rpg-btn-gold-cta">
+            ${RPG_ICONS.rewards}<span>Đổi Thưởng</span>
+            ${this.canClaimStreakReward ? `<span class="rpg-notif-badge">!</span>` : ''}
+          </button>
+          <button id="prof-btn-feedback" type="button" class="rpg-btn rpg-btn-steel">
+            ${RPG_ICONS.feedback}<span>Phản Hồi</span>
+          </button>
           <button id="prof-btn-logout" type="button" class="rpg-btn rpg-btn-crimson">
             ${RPG_ICONS.logout}<span>Đăng xuất</span>
+          </button>
+        </div>
+        <div class="rw-quota-strip">
+          <div class="rw-quota-strip-left">
+            <span>🎟️ Lượt thưởng 500đ/ván hôm nay: <strong style="color:#fde047;">${q.totalUsed}/${q.totalMax}</strong></span>
+            <span>• 🆓 Free còn: <strong>${q.freeRemaining}/${q.freeMax}</strong></span>
+            <span>• 📺 QC: <strong>${q.adRemaining}</strong> (đã mở ${q.adUnlocked}/${q.adMax})</span>
+          </div>
+          <button id="prof-btn-watch-ad" type="button" class="btn btn-primary" style="padding:4px 10px; font-size:11px;" ${
+            q.canWatchAd ? '' : 'disabled'
+          }>
+            ${q.canWatchAd ? '📺 Xem QC (+1 Lượt)' : '✓ Đủ 5/5 QC'}
           </button>
         </div>
         ${devQuickBar}
@@ -284,6 +336,15 @@ export class ProfileUI {
     this.barContainerEl
       .querySelector('#prof-btn-bg')
       .addEventListener('click', () => this.openBgModal());
+    this.barContainerEl
+      .querySelector('#prof-btn-rewards')
+      .addEventListener('click', () => this.handlers.onOpenRewards?.('streak'));
+    this.barContainerEl
+      .querySelector('#prof-btn-feedback')
+      .addEventListener('click', () => this.handlers.onOpenFeedback?.());
+    this.barContainerEl
+      .querySelector('#prof-btn-watch-ad')
+      ?.addEventListener('click', () => this.handlers.onOpenWatchAd?.());
     this.barContainerEl
       .querySelector('#prof-btn-logout')
       .addEventListener('click', () => this.handlers.onLogout?.());

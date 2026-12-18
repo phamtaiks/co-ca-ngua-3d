@@ -4,6 +4,14 @@ import jwt from 'jsonwebtoken';
 import { BACKGROUNDS, isBackgroundUnlocked } from '../../shared/backgrounds.js';
 import { isSupabaseConfigured, JWT_SECRET, supabase } from './db/supabase.js';
 import { formatPublicProfile } from './progressionEngine.js';
+import {
+  evaluateRegistrationAntiCheat,
+  extractClientIp,
+  generateReferralCode,
+  hashIp,
+  sanitizeFingerprint,
+} from './antiCheat.js';
+import { registerReferralOnSignup } from './rewardsEngine.js';
 
 const router = express.Router();
 const USERNAME_REGEX = /^[a-zA-Z0-9_]{3,24}$/;
@@ -60,6 +68,9 @@ router.post('/auth/register', requireSupabase, async (req, res) => {
     const rawUsername = String(req.body?.username || '').trim().toLowerCase();
     const password = String(req.body?.password || '');
     const displayName = String(req.body?.displayName || '').trim().slice(0, 20) || rawUsername;
+    const referralCode = String(req.body?.referralCode || '').trim().toUpperCase().slice(0, 16);
+    const deviceFingerprint = sanitizeFingerprint(req.body?.deviceFingerprint);
+    const ipHash = hashIp(extractClientIp(req));
 
     if (!USERNAME_REGEX.test(rawUsername)) {
       return res.status(400).json({
@@ -90,27 +101,69 @@ router.post('/auth/register', requireSupabase, async (req, res) => {
       return res.status(409).json({ ok: false, error: 'Tên đăng nhập này đã có người sử dụng.' });
     }
 
-    const passwordHash = await bcrypt.hash(password, 10);
+    // Chống tạo tài khoản Clone hàng loạt theo thiết bị & IP
+    const ac = await evaluateRegistrationAntiCheat({ ipHash, deviceFingerprint });
+    if (!ac.allowed) {
+      return res.status(403).json({ ok: false, error: ac.error });
+    }
 
-    const { data: created, error: insertErr } = await supabase
+    const passwordHash = await bcrypt.hash(password, 10);
+    const myRefCode = generateReferralCode(rawUsername);
+
+    const insertPayload = {
+      username: rawUsername,
+      password_hash: passwordHash,
+      display_name: displayName,
+      level: 1,
+      exp: 0,
+      skill_points: 0,
+      wins: 0,
+      matches: 0,
+      selected_bg: 'default_four_realms',
+      referral_code: myRefCode,
+      device_fingerprint: deviceFingerprint,
+      last_ip_hash: ipHash,
+      trust_score: ac.trustScore ?? 100,
+      is_flagged_clone: Boolean(ac.isFlaggedClone),
+      flag_reason: ac.flagReason || null,
+    };
+
+    let { data: created, error: insertErr } = await supabase
       .from('players')
-      .insert({
-        username: rawUsername,
-        password_hash: passwordHash,
-        display_name: displayName,
-        level: 1,
-        exp: 0,
-        skill_points: 0,
-        wins: 0,
-        matches: 0,
-        selected_bg: 'default_four_realms',
-      })
+      .insert(insertPayload)
       .select('*')
       .single();
+
+    // Fallback an toàn nếu người dùng chưa kịp chạy phase14_schema.sql trên Supabase
+    if (insertErr && /column .* does not exist/i.test(insertErr.message || '')) {
+      const retry = await supabase
+        .from('players')
+        .insert({
+          username: rawUsername,
+          password_hash: passwordHash,
+          display_name: displayName,
+          level: 1,
+          exp: 0,
+          skill_points: 0,
+          wins: 0,
+          matches: 0,
+          selected_bg: 'default_four_realms',
+        })
+        .select('*')
+        .single();
+      created = retry.data;
+      insertErr = retry.error;
+    }
 
     if (insertErr || !created) {
       console.error('[Auth] Register insert error:', insertErr?.message);
       return res.status(500).json({ ok: false, error: 'Không thể tạo tài khoản mới.' });
+    }
+
+    if (referralCode) {
+      registerReferralOnSignup({ refereeRow: created, referralCode }).catch((e) =>
+        console.warn('[Auth] registerReferral warn:', e?.message)
+      );
     }
 
     const token = signAuthToken(created);
@@ -156,6 +209,15 @@ router.post('/auth/login', requireSupabase, async (req, res) => {
     if (!matched) {
       return res.status(401).json({ ok: false, error: 'Sai tên đăng nhập hoặc mật khẩu.' });
     }
+
+    // Cập nhật dấu vân tay thiết bị & IP hash khi đăng nhập (phục vụ chống clone)
+    const deviceFingerprint = sanitizeFingerprint(req.body?.deviceFingerprint);
+    const ipHash = hashIp(extractClientIp(req));
+    try {
+      const updates = { last_ip_hash: ipHash };
+      if (deviceFingerprint) updates.device_fingerprint = deviceFingerprint;
+      await supabase.from('players').update(updates).eq('id', row.id);
+    } catch {}
 
     const token = signAuthToken(row);
     return res.json({
