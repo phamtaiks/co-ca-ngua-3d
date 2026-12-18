@@ -38,6 +38,7 @@ export class PieceManager {
     this.moveAnimations = [];
     this.kickAnimations = [];
     this.burstEffects = [];
+    this.landingRipples = [];
     this.trailParticles = [];
     this.trailGeo = new THREE.OctahedronGeometry(1, 0);
     this.particleScale = 0.7;
@@ -132,11 +133,22 @@ export class PieceManager {
           this.scene.add(mesh);
           this.scene.add(selectionRing);
 
+          const fxNodes = {
+            baguaRing: mesh.getObjectByName('anim_bagua_ring') || null,
+            orbitSwords: mesh.getObjectByName('anim_orbit_swords') || null,
+            lavaRing: mesh.getObjectByName('anim_lava_ring') || null,
+            energyShields: mesh.getObjectByName('anim_energy_shields') || null,
+            orbitRingA: mesh.getObjectByName('anim_orbit_ring_a') || null,
+            orbitRingB: mesh.getObjectByName('anim_orbit_ring_b') || null,
+            starMotes: mesh.getObjectByName('anim_star_motes') || null,
+          };
+
           this.pieces.set(pieceId, {
             id: pieceId,
             factionId: faction.id,
             pieceIndex: i,
             mesh,
+            fxNodes,
             selectionRing,
             lockRing,
             shieldDome,
@@ -145,6 +157,7 @@ export class PieceManager {
             hasCounterShield: false,
             state: 'stable',
             basePos: new THREE.Vector3(slot.x, slot.y, slot.z),
+            settleTimer: 0,
             isAnimating: false,
             visible: true,
           });
@@ -297,6 +310,27 @@ export class PieceManager {
         this.factionTrails.set(p.factionId, p.equippedTrail || 'none');
       }
     }
+  }
+
+  spawnLandingRipple(pos, colorHex = 0xfde047, maxScale = 2.1, duration = 0.36) {
+    if (this.landingRipples.length > 24) return;
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.34, 24), mat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(pos.x, (pos.y || 0) + 0.024, pos.z);
+    this.scene.add(ring);
+    this.landingRipples.push({
+      mesh: ring,
+      elapsed: 0,
+      duration,
+      maxScale,
+    });
   }
 
   spawnTrailParticles(pos, trailKey) {
@@ -596,10 +630,12 @@ export class PieceManager {
       const rawT = Math.min(1, anim.segmentElapsed / anim.stepDuration);
       const easedT = easeInOutQuad(rawT);
 
+      // 1. Nhảy từng bước parabol (nghiêng thân đón gió, xoay hướng mượt, gợn sóng tiếp đất)
       const x = THREE.MathUtils.lerp(p0.x, p1.x, easedT);
       const z = THREE.MathUtils.lerp(p0.z, p1.z, easedT);
       const baseY = THREE.MathUtils.lerp(p0.y, p1.y, easedT);
-      const y = baseY + Math.sin(Math.PI * rawT) * anim.arcHeight;
+      const sinT = Math.sin(Math.PI * rawT);
+      const y = baseY + sinT * anim.arcHeight;
 
       anim.entry.mesh.position.set(x, y, z);
 
@@ -615,13 +651,18 @@ export class PieceManager {
       const dz = p1.z - p0.z;
       if (Math.abs(dx) > 0.001 || Math.abs(dz) > 0.001) {
         const targetYaw = Math.atan2(dx, dz);
-        anim.entry.mesh.rotation.y = lerpAngle(anim.entry.mesh.rotation.y, targetYaw, 0.35);
+        anim.entry.mesh.rotation.y = lerpAngle(anim.entry.mesh.rotation.y, targetYaw, 0.42);
       }
 
-      const stretch = 1 + Math.sin(Math.PI * rawT) * 0.08;
+      // Nghiêng thân chúi nhẹ về trước lúc bật nhảy và ngả nhẹ khi chạm đất
+      anim.entry.mesh.rotation.x = Math.sin(Math.PI * 2 * rawT) * 0.2;
+
+      const stretch = 1 + sinT * 0.14;
       anim.entry.mesh.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
 
       if (rawT >= 1) {
+        const landedPos = anim.waypoints[anim.segmentIndex + 1];
+        const accentHex = FACTIONS[anim.entry.factionId]?.accentColor || 0xfde047;
         anim.segmentIndex += 1;
         anim.segmentElapsed = 0;
 
@@ -629,17 +670,23 @@ export class PieceManager {
           const finalPos = anim.waypoints[anim.waypoints.length - 1];
           anim.entry.basePos.copy(finalPos);
           anim.entry.mesh.position.copy(finalPos);
+          anim.entry.mesh.rotation.x = 0;
           anim.entry.mesh.scale.set(1, 1, 1);
+          anim.entry.settleTimer = 0.22;
           anim.entry.selectionRing.position.set(finalPos.x, finalPos.y + 0.028, finalPos.z);
           anim.entry.isAnimating = false;
+          this.spawnLandingRipple(finalPos, accentHex, 2.6, 0.42);
           this.moveAnimations.splice(i, 1);
-        } else if (anim.playHopSound) {
-          audioManager.play('hop');
+        } else {
+          this.spawnLandingRipple(landedPos, accentHex, 1.85, 0.28);
+          if (anim.playHopSound) {
+            audioManager.play('hop');
+          }
         }
       }
     }
 
-    // 2. Quân bị đá bay vòng cung về chuồng
+    // 2. Quân bị đá bay vòng cung kịch tính về chuồng (lộn nhào đa trục + vệt lửa + sóng đáp)
     for (let i = this.kickAnimations.length - 1; i >= 0; i--) {
       const anim = this.kickAnimations[i];
       anim.elapsed += dt;
@@ -652,25 +699,26 @@ export class PieceManager {
 
       anim.entry.mesh.position.set(x, y, z);
 
-      if (anim.trailKey && anim.trailKey !== 'none') {
-        anim.trailTimer = (anim.trailTimer || 0) + dt;
-        if (anim.trailTimer >= 0.032) {
-          anim.trailTimer = 0;
-          this.spawnTrailParticles(anim.entry.mesh.position, anim.trailKey);
-        }
+      anim.trailTimer = (anim.trailTimer || 0) + dt;
+      if (anim.trailTimer >= 0.036) {
+        anim.trailTimer = 0;
+        this.spawnTrailParticles(anim.entry.mesh.position, 'spark');
       }
-      anim.entry.mesh.rotation.y += dt * 13;
-      anim.entry.mesh.rotation.z = Math.sin(Math.PI * t) * 0.55;
+      anim.entry.mesh.rotation.y += dt * 15;
+      anim.entry.mesh.rotation.x = Math.sin(Math.PI * t) * 1.15;
+      anim.entry.mesh.rotation.z = Math.sin(Math.PI * 2 * t) * 0.72;
 
       if (t >= 1) {
         anim.entry.basePos.copy(anim.endPos);
         anim.entry.mesh.position.copy(anim.endPos);
         anim.entry.mesh.rotation.set(0, anim.finalFacing, 0);
+        anim.entry.settleTimer = 0.28;
         anim.entry.selectionRing.position.set(
           anim.endPos.x,
           anim.endPos.y + 0.028,
           anim.endPos.z
         );
+        this.spawnLandingRipple(anim.endPos, 0xf97316, 2.8, 0.45);
         anim.entry.isAnimating = false;
         this.kickAnimations.splice(i, 1);
       }
@@ -725,10 +773,46 @@ export class PieceManager {
       }
     }
 
-    // 4. Nhịp nhấp nhô & xoay vòng khóa / hộ thuẫn
+    // 3c. Gợn sóng tiếp đất khi chiến mã chạm ô
+    for (let i = this.landingRipples.length - 1; i >= 0; i--) {
+      const rp = this.landingRipples[i];
+      rp.elapsed += dt;
+      const t = Math.min(1, rp.elapsed / rp.duration);
+      const eased = 1 - Math.pow(1 - t, 2);
+      rp.mesh.scale.setScalar(0.8 + eased * rp.maxScale);
+      rp.mesh.material.opacity = (1 - t) * 0.78;
+      if (t >= 1) {
+        this.scene.remove(rp.mesh);
+        rp.mesh.geometry.dispose();
+        rp.mesh.material.dispose();
+        this.landingRipples.splice(i, 1);
+      }
+    }
+
+    // 4. Phụ kiện động 4 phe + Nhịp nhấp nhô & đàn hồi tiếp đất
     const targetingSkill = this.skillTargetIds.size > 0;
     for (const entry of this.pieces.values()) {
       if (!entry.visible) continue;
+
+      const fx = entry.fxNodes;
+      if (fx) {
+        const phase = entry.pieceIndex * 1.1;
+        if (fx.baguaRing) fx.baguaRing.rotation.z = elapsed * 0.65 + phase;
+        if (fx.orbitSwords) {
+          fx.orbitSwords.rotation.y = elapsed * 1.65 + phase;
+          fx.orbitSwords.position.y = 0.72 + Math.sin(elapsed * 2.8 + phase) * 0.05;
+        }
+        if (fx.lavaRing) {
+          fx.lavaRing.rotation.z = -elapsed * 0.32 + phase;
+          fx.lavaRing.material.opacity = 0.72 + Math.sin(elapsed * 3.8 + phase) * 0.22;
+        }
+        if (fx.energyShields) {
+          fx.energyShields.position.y = Math.sin(elapsed * 3.2 + phase) * 0.035;
+        }
+        if (fx.orbitRingA) fx.orbitRingA.rotation.z = elapsed * 1.25 + phase;
+        if (fx.orbitRingB) fx.orbitRingB.rotation.z = -elapsed * 1.55 + phase;
+        if (fx.starMotes) fx.starMotes.rotation.y = elapsed * 1.4 + phase;
+      }
 
       if (entry.lockRing.visible) {
         entry.lockRing.rotation.z = elapsed * 2.6;
@@ -742,6 +826,16 @@ export class PieceManager {
       }
 
       if (entry.isAnimating) continue;
+
+      // Hiệu ứng nhún đàn hồi (squash & stretch) nhẹ sau khi tiếp đất
+      if (entry.settleTimer > 0) {
+        entry.settleTimer = Math.max(0, entry.settleTimer - dt);
+        const st = entry.settleTimer / 0.22;
+        const squash = 1 - Math.sin(st * Math.PI) * 0.14;
+        entry.mesh.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
+      } else {
+        entry.mesh.scale.set(1, 1, 1);
+      }
 
       const isSelectable = targetingSkill
         ? this.skillTargetIds.has(entry.id)

@@ -47,28 +47,163 @@ function createDarkMarbleTexture() {
 
 function createStepNumberTexture(stepNumber, bgHex, accentHex) {
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
+  canvas.width = 160;
+  canvas.height = 160;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = bgHex;
-  ctx.fillRect(0, 0, 128, 128);
+  const grad = ctx.createRadialGradient(80, 80, 12, 80, 80, 105);
+  grad.addColorStop(0, bgHex);
+  grad.addColorStop(1, '#090e1a');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 160, 160);
 
+  // Khung kép viền sáng + họa tiết 4 góc
   ctx.strokeStyle = accentHex;
-  ctx.lineWidth = 8;
-  ctx.strokeRect(8, 8, 112, 112);
+  ctx.lineWidth = 7;
+  ctx.strokeRect(8, 8, 144, 144);
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(18, 18, 124, 124);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 68px Segoe UI, sans-serif';
+  ctx.font = '900 76px Segoe UI, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.shadowColor = 'rgba(0,0,0,0.65)';
-  ctx.shadowBlur = 8;
-  ctx.fillText(String(stepNumber), 64, 68);
+  ctx.shadowColor = accentHex;
+  ctx.shadowBlur = 14;
+  ctx.fillText(String(stepNumber), 80, 85);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
+}
+
+function createTrackTileTexture(baseHex = '#dbe4f0', innerHex = '#f8fafc', rimHex = '#94a3b8') {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+
+  const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 88);
+  grad.addColorStop(0, innerHex);
+  grad.addColorStop(0.75, baseHex);
+  grad.addColorStop(1, rimHex);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(8, 8, 112, 112);
+
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(15, 15, 98, 98);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createCornerFloorTexture(factionId) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  if (factionId === 'tutien') {
+    const g = ctx.createRadialGradient(128, 128, 16, 128, 128, 175);
+    g.addColorStop(0, '#0f2f2b');
+    g.addColorStop(1, '#07141a');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Trận pháp Bát Quái chìm trên sàn chuồng Tu Tiên
+    ctx.strokeStyle = 'rgba(52, 211, 153, 0.35)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(128, 128, 102, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(217, 168, 78, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      const px = 128 + Math.cos(a) * 90;
+      const py = 128 + Math.sin(a) * 90;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+  } else if (factionId === 'suthi') {
+    const g = ctx.createRadialGradient(128, 128, 10, 128, 128, 175);
+    g.addColorStop(0, '#3a100c');
+    g.addColorStop(0.6, '#1c1211');
+    g.addColorStop(1, '#0d0909');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Khe rạn dung nham đỏ cam phát sáng
+    ctx.strokeStyle = 'rgba(249, 115, 22, 0.55)';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.2;
+      ctx.beginPath();
+      ctx.moveTo(128, 128);
+      ctx.lineTo(128 + Math.cos(a) * 58, 128 + Math.sin(a) * 58);
+      ctx.lineTo(128 + Math.cos(a + 0.16) * 116, 128 + Math.sin(a + 0.16) * 116);
+      ctx.stroke();
+    }
+  } else if (factionId === 'robot') {
+    ctx.fillStyle = '#091522';
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Lưới mạch điện PCB xanh cyan
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.25)';
+    ctx.lineWidth = 2;
+    for (let p = 24; p < 256; p += 32) {
+      ctx.beginPath();
+      ctx.moveTo(p, 0);
+      ctx.lineTo(p, 256);
+      ctx.moveTo(0, p);
+      ctx.lineTo(256, p);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.52)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(24, 24, 208, 208);
+    ctx.strokeRect(64, 64, 128, 128);
+  } else {
+    const g = ctx.createRadialGradient(128, 128, 12, 128, 128, 175);
+    g.addColorStop(0, '#311056');
+    g.addColorStop(0.55, '#130b2c');
+    g.addColorStop(1, '#080614');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Quỹ đạo tinh vân & vì sao lấp lánh
+    ctx.strokeStyle = 'rgba(232, 121, 249, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(128, 128, 96, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(128, 128, 60, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.65)';
+    for (let i = 0; i < 22; i++) {
+      const sx = (i * 53 + 19) % 240 + 8;
+      const sy = (i * 89 + 31) % 240 + 8;
+      ctx.fillRect(sx, sy, i % 3 === 0 ? 3 : 2, i % 3 === 0 ? 3 : 2);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 export class BoardBuilder {
@@ -79,6 +214,7 @@ export class BoardBuilder {
 
     this.nexusGroup = null;
     this.sanctuaryPillars = [];
+    this.cornerAccents = [];
     this.destinationMarker = null;
     this.destinationRing = null;
     this.destinationBeacon = null;
@@ -190,53 +326,100 @@ export class BoardBuilder {
       });
 
       const innerMat = new THREE.MeshStandardMaterial({
-        color: 0x0b1222,
-        roughness: 0.5,
-        metalness: 0.32,
+        map: createCornerFloorTexture(faction.id),
+        roughness: 0.42,
+        metalness: 0.34,
       });
 
       const glowMat = new THREE.MeshStandardMaterial({
         color: faction.accentColor,
         emissive: new THREE.Color(faction.accentColor),
-        emissiveIntensity: 0.52,
+        emissiveIntensity: 0.62,
         roughness: 0.22,
         metalness: 0.72,
       });
 
-      const outerPad = new THREE.Mesh(new THREE.BoxGeometry(5.3, 0.05, 5.3), zoneMat);
+      const outerPad = new THREE.Mesh(new THREE.BoxGeometry(5.36, 0.055, 5.36), zoneMat);
       outerPad.position.set(x, -0.025, z);
       outerPad.receiveShadow = true;
       this.root.add(outerPad);
 
-      const innerPad = new THREE.Mesh(new THREE.BoxGeometry(4.78, 0.055, 4.78), innerMat);
+      const innerPad = new THREE.Mesh(new THREE.BoxGeometry(4.82, 0.06, 4.82), innerMat);
       innerPad.position.set(x, -0.022, z);
       innerPad.receiveShadow = true;
       this.root.add(innerPad);
 
+      // Viền năng lượng bao quanh chuồng
+      const padBorder = new THREE.Mesh(
+        new THREE.RingGeometry(3.26, 3.36, 4),
+        new THREE.MeshBasicMaterial({
+          color: faction.accentColor,
+          transparent: true,
+          opacity: 0.35,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      padBorder.rotation.x = -Math.PI / 2;
+      padBorder.rotation.z = Math.PI / 4;
+      padBorder.position.set(x, 0.012, z);
+      this.root.add(padBorder);
+
       // 4 bệ đứng trong chuồng (mặt trên ở đúng y = 0)
       for (const slot of cfg.stableSlots) {
-        const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.64, 0.04, 24), zoneMat);
+        const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.65, 0.045, 24), zoneMat);
         disc.position.set(slot.x, -0.02, slot.z);
         disc.receiveShadow = true;
         this.root.add(disc);
 
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.034, 8, 28), glowMat);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.61, 0.036, 8, 28), glowMat);
         ring.rotation.x = Math.PI / 2;
-        ring.position.set(slot.x, 0.006, slot.z);
+        ring.position.set(slot.x, 0.008, slot.z);
         this.root.add(ring);
       }
 
-      // Trụ đá phát sáng đánh dấu góc chuồng
-      const cornerX = x + Math.sign(x) * 2.35;
-      const cornerZ = z + Math.sign(z) * 2.35;
-      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 0.85, 8), zoneMat);
-      pillar.position.set(cornerX, 0.425, cornerZ);
+      // Trụ biểu tượng đặc trưng 4 góc thế giới
+      const cornerX = x + Math.sign(x) * 2.34;
+      const cornerZ = z + Math.sign(z) * 2.34;
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.25, 0.92, 8), zoneMat);
+      pillar.position.set(cornerX, 0.46, cornerZ);
       pillar.castShadow = true;
       this.root.add(pillar);
 
-      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), glowMat);
-      orb.position.set(cornerX, 1.02, cornerZ);
-      this.root.add(orb);
+      const crownGroup = new THREE.Group();
+      crownGroup.position.set(cornerX, 1.16, cornerZ);
+
+      if (faction.id === 'tutien') {
+        // Phi kiếm ngọc xoay trên trụ Tu Tiên
+        const blade = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), glowMat);
+        blade.scale.set(0.35, 2.4, 0.25);
+        crownGroup.add(blade);
+        const halo = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.022, 8, 24), glowMat);
+        halo.rotation.x = Math.PI / 2;
+        crownGroup.add(halo);
+      } else if (faction.id === 'suthi') {
+        // Lò lửa dung nham bập bùng trên trụ Sử Thi
+        const flame = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), glowMat);
+        flame.scale.set(0.9, 1.35, 0.9);
+        crownGroup.add(flame);
+      } else if (faction.id === 'robot') {
+        // Đèn hiệu hologram xoay trên trụ Robot
+        const cube = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), glowMat);
+        cube.rotation.set(0.5, 0.5, 0);
+        crownGroup.add(cube);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.024, 8, 20), glowMat);
+        crownGroup.add(ring);
+      } else {
+        // Hành tinh + quỹ đạo nghiêng trên trụ Vũ Trụ
+        const planet = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), glowMat);
+        crownGroup.add(planet);
+        const orbit = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.02, 8, 24), glowMat);
+        orbit.rotation.set(Math.PI * 0.35, 0.3, 0);
+        crownGroup.add(orbit);
+      }
+
+      this.root.add(crownGroup);
+      this.cornerAccents.push({ group: crownGroup, baseY: 1.16, phase: x * 0.3 + z * 0.2 });
     }
   }
 
@@ -245,9 +428,9 @@ export class BoardBuilder {
     const frameGeo = new THREE.BoxGeometry(0.92, 0.03, 0.92);
 
     const neutralMat = new THREE.MeshStandardMaterial({
-      color: 0xe2e8f0,
-      roughness: 0.4,
-      metalness: 0.16,
+      map: createTrackTileTexture('#d8e2ef', '#f8fafc', '#94a3b8'),
+      roughness: 0.34,
+      metalness: 0.2,
     });
 
     const neutralGlowFrameMat = new THREE.MeshStandardMaterial({
@@ -375,6 +558,20 @@ export class BoardBuilder {
         stepMesh.castShadow = true;
         stepMesh.receiveShadow = true;
         this.root.add(stepMesh);
+
+        // Viền phát sáng chân bậc thang tạo chiều sâu sang trọng
+        const stepRim = new THREE.Mesh(
+          new THREE.BoxGeometry(0.88, 0.03, 0.88),
+          new THREE.MeshStandardMaterial({
+            color: faction.accentColor,
+            emissive: new THREE.Color(faction.accentColor),
+            emissiveIntensity: 0.45,
+            roughness: 0.25,
+            metalness: 0.8,
+          })
+        );
+        stepRim.position.set(rung.x, rung.y - 0.018, rung.z);
+        this.root.add(stepRim);
       }
     }
   }
@@ -599,6 +796,12 @@ export class BoardBuilder {
   }
 
   update(dt, elapsed) {
+    // 4 biểu tượng góc chuồng xoay & bồng bềnh
+    for (const ca of this.cornerAccents) {
+      ca.group.rotation.y = elapsed * 1.15 + ca.phase;
+      ca.group.position.y = ca.baseY + Math.sin(elapsed * 2.4 + ca.phase) * 0.08;
+    }
+
     // 4 cột nguyên tố Thánh Điện phát sáng luân phiên
     for (const p of this.sanctuaryPillars) {
       const wave = Math.sin(elapsed * 2.4 - p.index * (Math.PI / 2)) * 0.5 + 0.5;
