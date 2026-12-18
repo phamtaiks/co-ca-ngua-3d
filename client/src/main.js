@@ -18,6 +18,8 @@ import { SocialUI } from './ui/SocialUI.js';
 import { MatchEmoteUI } from './ui/MatchEmoteUI.js';
 import { ShopUI } from './ui/ShopUI.js';
 import { LeaderboardUI } from './ui/LeaderboardUI.js';
+import { ProfileModalUI } from './ui/ProfileModalUI.js';
+import { CheckinUI } from './ui/CheckinUI.js';
 
 const canvasContainer = document.getElementById('canvas-container');
 const toastStageEl = document.getElementById('toast-stage');
@@ -33,6 +35,8 @@ let currentSkillLevels = createDefaultSkillLevels();
 let currentMissions = null;
 let currentOwnedItems = ['classic', 'none'];
 let targetingSlot = null; // null | 1 | 2
+let isSpectatorMode = false;
+let wasDisconnectedMidMatch = false;
 
 function showLevelUpCelebration({
   prevLevel,
@@ -112,6 +116,11 @@ function applyProfileState(profile, skillLevels = null) {
   worldChatUI.setProfile(currentProfile);
   socialUI.setContext({ profile: currentProfile });
   matchEmoteUI.setAccountLevel(currentProfile?.level || 1);
+  profileModalUI.setLoggedIn(Boolean(currentProfile));
+  if (!currentProfile) {
+    profileUI.setCheckinAvailable(false);
+    checkinUI.setState({ isLoggedIn: false, status: null });
+  }
   shopUI.setState({
     isLoggedIn: Boolean(currentProfile),
     gold: currentProfile?.gold ?? 0,
@@ -158,6 +167,58 @@ async function refreshPublicRooms() {
   if (res.ok) {
     lobbyUI.setPublicRooms(res.rooms || []);
   }
+}
+
+async function refreshCheckinState() {
+  if (!authClient.getToken()) {
+    profileUI.setCheckinAvailable(false);
+    checkinUI.setState({ isLoggedIn: false, status: null });
+    return;
+  }
+  const res = await authClient.fetchCheckinStatus();
+  if (res.ok) {
+    profileUI.setCheckinAvailable(Boolean(res.canClaimToday));
+    checkinUI.setState({ isLoggedIn: true, status: res });
+  }
+}
+
+async function spectateRoomByCode(roomCode) {
+  const viewerName = currentProfile?.displayName || '';
+  const res = await socketClient.spectateRoom({ roomCode, viewerName });
+  if (!res.ok) {
+    hudUI.showFloatingToast(res.error || 'Không thể vào xem trận đấu này.');
+    return;
+  }
+  isSpectatorMode = true;
+  targetingSlot = null;
+  lobbyUI.setReconnectSession(null);
+  audioManager.play('notify');
+  hudUI.appendLog(`👁️ Bạn đang theo dõi trận đấu phòng ${res.room.code} ở chế độ Khán giả.`);
+  hudUI.showFloatingToast(`👁️ Đang xem trận phòng ${res.room.code}!`);
+  sceneManager.resetCamera();
+  syncAllUI(res.room);
+}
+
+async function reconnectToMatch(session) {
+  const res = await socketClient.reconnectRoom({
+    roomCode: session?.roomCode || null,
+    reconnectToken: session?.reconnectToken || socketClient.reconnectToken,
+  });
+  if (!res.ok) {
+    lobbyUI.setReconnectSession(null);
+    socketClient.saveActiveRoom(null);
+    hudUI.showFloatingToast(res.error || 'Trận đấu đã kết thúc.');
+    return;
+  }
+  isSpectatorMode = false;
+  wasDisconnectedMidMatch = false;
+  lobbyUI.setReconnectSession(null);
+  audioManager.play('notify');
+  hudUI.appendLog(`⚡ Đã kết nối lại trận đấu phòng ${res.room.code}!`, 'win');
+  hudUI.showFloatingToast(`⚡ Đã quay lại trận phòng ${res.room.code}!`, {
+    extraClass: 'skill-toast',
+  });
+  syncAllUI(res.room);
 }
 
 async function handleDevAddGoldRank() {
@@ -416,6 +477,8 @@ const lobbyUI = new LobbyUI(lobbyOverlayEl, {
     lobbyUI.setMatchmakingStatus({ inQueue: false });
   },
   onRefreshPublicRooms: () => refreshPublicRooms(),
+  onSpectateRoom: (roomCode) => spectateRoomByCode(roomCode),
+  onReconnectMatch: (session) => reconnectToMatch(session),
   onCopyCode: async () => {
     if (!currentRoom) return;
     try {
@@ -427,6 +490,9 @@ const lobbyUI = new LobbyUI(lobbyOverlayEl, {
   },
   onLeaveRoom: async () => {
     targetingSlot = null;
+    isSpectatorMode = false;
+    wasDisconnectedMidMatch = false;
+    socketClient.saveActiveRoom(null);
     await socketClient.leaveRoom();
     hudUI.appendLog('Bạn đã rời phòng.');
     syncAllUI(null);
@@ -457,6 +523,7 @@ const authUI = new AuthUI({
         refreshMissions(),
         refreshSocialOverview(),
         refreshShopState(),
+        refreshCheckinState(),
       ]);
       await socketClient.syncAuth(authClient.getToken());
       hudUI.showFloatingToast(`👋 Chào mừng trở lại, ${res.profile.displayName}!`);
@@ -467,7 +534,12 @@ const authUI = new AuthUI({
     const res = await authClient.register({ username, password, displayName });
     if (res.ok && res.profile) {
       applyProfileState(res.profile, createDefaultSkillLevels());
-      await Promise.all([refreshMissions(), refreshSocialOverview(), refreshShopState()]);
+      await Promise.all([
+        refreshMissions(),
+        refreshSocialOverview(),
+        refreshShopState(),
+        refreshCheckinState(),
+      ]);
       await socketClient.syncAuth(authClient.getToken());
       hudUI.showFloatingToast(`🎉 Đăng ký thành công! Chào ${res.profile.displayName}!`);
     }
@@ -552,6 +624,7 @@ const missionUI = new MissionUI({
 
 const worldChatUI = new WorldChatUI({
   onSendMessage: (content) => socketClient.sendWorldMessage(content),
+  onInspectProfile: (playerId) => profileModalUI.openPlayer(playerId),
   onQuickAddFriend: async (targetPlayerId) => {
     const res = await authClient.sendFriendRequest(targetPlayerId);
     if (res.ok) {
@@ -611,6 +684,8 @@ const socialUI = new SocialUI({
     }
   },
   onAcceptRoomInvite: (roomCode) => joinRoomFromInvite(roomCode),
+  onInspectProfile: (playerId) => profileModalUI.openPlayer(playerId),
+  onSpectateRoom: (roomCode) => spectateRoomByCode(roomCode),
   onDevAddStreak: async (friendId, days) => {
     const res = await authClient.devAddStreak(friendId, days);
     if (res.ok) {
@@ -648,10 +723,54 @@ const shopUI = new ShopUI({
 
 const leaderboardUI = new LeaderboardUI({
   onFetch: (type) => authClient.fetchLeaderboard(type),
+  onInspectProfile: (playerId) => profileModalUI.openPlayer(playerId),
+});
+
+const profileModalUI = new ProfileModalUI({
+  onFetchProfile: (playerId) => authClient.fetchPublicProfile(playerId),
+  onSendFriendRequest: async (targetPlayerId) => {
+    const res = await authClient.sendFriendRequest(targetPlayerId);
+    if (res.ok) {
+      socialUI.setOverview(res);
+      profileUI.setSocialBadgeCount(res.badgeCount || 0);
+      hudUI.showFloatingToast('🤝 Đã gửi lời mời kết bạn!');
+    } else {
+      hudUI.showFloatingToast(res.error || 'Không gửi được lời mời kết bạn.');
+    }
+    return res;
+  },
+});
+
+const checkinUI = new CheckinUI({
+  onRefresh: () => refreshCheckinState(),
+  onRequireLogin: () => authUI.open('login'),
+  onClaim: async () => {
+    const res = await authClient.claimDailyCheckin();
+    if (res.ok) {
+      if (res.profile) applyProfileState(res.profile);
+      if (res.status) {
+        profileUI.setCheckinAvailable(Boolean(res.status.canClaimToday));
+        checkinUI.setState({ isLoggedIn: true, status: res.status });
+      }
+      audioManager.play('event');
+      if (res.levelUp) showLevelUpCelebration(res);
+    }
+    return res;
+  },
+  onDevReset: async () => {
+    const res = await authClient.devResetCheckin();
+    if (res.ok && res.status) {
+      profileUI.setCheckinAvailable(Boolean(res.status.canClaimToday));
+      checkinUI.setState({ isLoggedIn: true, status: res.status });
+    }
+    return res;
+  },
 });
 
 const profileUI = new ProfileUI(lobbyUI.getProfileSlot(), {
   onOpenAuth: (mode) => authUI.open(mode),
+  onInspectProfile: (playerId) => profileModalUI.openPlayer(playerId),
+  onOpenCheckin: () => checkinUI.open(),
   onOpenShop: () => shopUI.open(),
   onOpenLeaderboard: () => leaderboardUI.open('rank'),
   onOpenSocial: async () => {
@@ -725,6 +844,9 @@ const hudUI = new HudUI(arenaHudEl, toastStageEl, {
   onDevAddGoldRank: handleDevAddGoldRank,
   onLeaveRoom: async () => {
     targetingSlot = null;
+    isSpectatorMode = false;
+    wasDisconnectedMidMatch = false;
+    socketClient.saveActiveRoom(null);
     hudUI.setProgressionSummary(null);
     await socketClient.leaveRoom();
     hudUI.appendLog('Bạn đã rời trận.');
@@ -791,8 +913,20 @@ sceneManager.setTileTargetHandler((trackIndex) => {
 function syncAllUI(room) {
   currentRoom = room;
   const myId = socketClient.id;
+  const amPlayerInRoom = Boolean(room && room.players.some((p) => p.id === myId));
+  const isSpectator = Boolean(room && (isSpectatorMode || !amPlayerInRoom));
+  if (amPlayerInRoom) {
+    isSpectatorMode = false;
+  }
+
+  if (room && room.status === 'playing' && !isSpectator) {
+    socketClient.saveActiveRoom(room.code);
+  } else if (!room || room.status === 'finished') {
+    socketClient.saveActiveRoom(null);
+  }
 
   if (
+    isSpectator ||
     !room ||
     room.status !== 'playing' ||
     room.currentTurnPlayerId !== myId ||
@@ -802,7 +936,7 @@ function syncAllUI(room) {
   }
 
   lobbyUI.update(room, myId);
-  hudUI.update(room, myId, { targetingSlot });
+  hudUI.update(room, myId, { targetingSlot, isSpectator });
   socialUI.setContext({ currentRoom: room });
   worldChatUI.setVisible(!room || room.status === 'waiting');
 
@@ -821,6 +955,13 @@ function syncAllUI(room) {
   sceneManager.syncPieces(room.pieces, true, shieldActive);
   sceneManager.syncBoardTraps(room.boardTraps || []);
   sceneManager.setActiveFaction(room.status === 'playing' ? room.currentTurnFactionId : null);
+
+  if (isSpectator) {
+    sceneManager.setValidMoves([]);
+    sceneManager.setSkillTargets([]);
+    sceneManager.setTileTargets([]);
+    return;
+  }
 
   if (targetingSlot) {
     const me = room.players.find((p) => p.id === myId);
@@ -855,7 +996,12 @@ async function restoreSavedSession() {
   const res = await authClient.fetchSkills();
   if (res.ok && res.profile) {
     applyProfileState(res.profile, res.skillLevels);
-    await Promise.all([refreshMissions(), refreshSocialOverview(), refreshShopState()]);
+    await Promise.all([
+      refreshMissions(),
+      refreshSocialOverview(),
+      refreshShopState(),
+      refreshCheckinState(),
+    ]);
     if (socketClient.connected) {
       socketClient.syncAuth(authClient.getToken());
     }
@@ -874,11 +1020,24 @@ socketClient.on('connect', () => {
 });
 
 socketClient.on('disconnect', () => {
+  if (currentRoom && currentRoom.status === 'playing' && !isSpectatorMode) {
+    wasDisconnectedMidMatch = true;
+  }
   targetingSlot = null;
+  isSpectatorMode = false;
   lobbyUI.setMatchmakingStatus({ inQueue: false });
   lobbyUI.setConnectionState('offline', 'Mất kết nối');
-  hudUI.appendLog('Mất kết nối với server.');
+  hudUI.appendLog('Mất kết nối với server (đang thử tự kết nối lại...).');
   syncAllUI(null);
+});
+
+socketClient.on('match:active_session', (session) => {
+  if (!session?.roomCode) return;
+  if (wasDisconnectedMidMatch) {
+    reconnectToMatch(session);
+  } else {
+    lobbyUI.setReconnectSession(session);
+  }
 });
 
 socketClient.on('rooms:updated', (data) => {

@@ -315,7 +315,7 @@ export class SocialUI {
       const card = document.createElement('div');
       card.className = `friend-row ${isSelected ? 'selected' : ''}`;
       card.innerHTML = `
-        <div class="friend-row-top">
+        <div class="friend-row-top friend-inspect-trigger" data-act="inspect" title="Xem hồ sơ & lịch sử đấu">
           <div class="avatar-frame avatar-frame-sm ${tier.cssClass}" style="position:relative;">
             <span class="avatar-frame-icon">${tier.icon}</span>
             <span class="presence-dot status-${f.onlineStatus}" title="${statusText}"></span>
@@ -334,6 +334,11 @@ export class SocialUI {
         <div class="friend-row-actions">
           <button type="button" class="btn btn-primary friend-act-btn" data-act="chat">💬 Chat</button>
           ${
+            f.onlineStatus === 'in_match' && f.roomCode
+              ? `<button type="button" class="btn btn-gold friend-act-btn" data-act="spectate">👁️ Xem</button>`
+              : ''
+          }
+          ${
             canInviteRoom && f.onlineStatus !== 'offline'
               ? `<button type="button" class="btn btn-success friend-act-btn" data-act="invite">🎮 Mời chơi</button>`
               : ''
@@ -342,9 +347,19 @@ export class SocialUI {
         </div>
       `;
 
+      card.querySelector('[data-act="inspect"]').addEventListener('click', () => {
+        this.handlers.onInspectProfile?.(p.id);
+      });
       card.querySelector('[data-act="chat"]').addEventListener('click', () => {
         this.openChatWith(p.id);
       });
+      const specBtn = card.querySelector('[data-act="spectate"]');
+      if (specBtn) {
+        specBtn.addEventListener('click', () => {
+          this.close();
+          this.handlers.onSpectateRoom?.(f.roomCode);
+        });
+      }
       const invBtn = card.querySelector('[data-act="invite"]');
       if (invBtn) {
         invBtn.addEventListener('click', () => {

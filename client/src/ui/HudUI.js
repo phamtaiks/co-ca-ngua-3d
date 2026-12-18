@@ -28,6 +28,7 @@ export class HudUI {
             <span style="color:#64748b;">•</span>
             <span id="hud-round-label" style="color:#38bdf8; font-weight:700;">Vòng 1</span>
             <span id="hud-balanced-tag" class="balanced-badge hidden">⚖️ Cân Bằng</span>
+            <span id="hud-spec-count" class="spec-count-pill hidden" title="Số khán giả đang theo dõi">👁️ 0</span>
             <button id="hud-btn-leave" type="button" class="btn btn-ghost" style="padding:4px 8px; font-size:11px;">
               Rời
             </button>
@@ -93,7 +94,14 @@ export class HudUI {
         <div id="hud-status-strip" class="glass hud-status-strip"></div>
         <div id="hud-moves-bar" class="hud-moves-bar hidden"></div>
 
-        <div class="hud-bottom-dock">
+        <div id="hud-spectator-banner" class="glass spectator-bottom-banner hidden">
+          <span>👁️ <strong>CHẾ ĐỘ KHÁN GIẢ</strong> — Đang theo dõi trận đấu trực tiếp (<span id="hud-spec-banner-count">1</span> người xem)</span>
+          <button id="hud-btn-spec-leave" type="button" class="btn btn-ghost" style="padding:6px 12px; font-size:12px;">
+            🚪 Rời khỏi bàn
+          </button>
+        </div>
+
+        <div class="hud-bottom-dock" id="hud-bottom-dock">
           <button id="hud-btn-roll" type="button" class="roll-btn-hero">
             <span>🎲 ĐỔ XÚC XẮC</span>
             <small id="hud-roll-sub">Chờ tới lượt...</small>
@@ -159,6 +167,11 @@ export class HudUI {
     this.roomCodeEl = this.rootEl.querySelector('#hud-room-code');
     this.roundLabelEl = this.rootEl.querySelector('#hud-round-label');
     this.balancedTagEl = this.rootEl.querySelector('#hud-balanced-tag');
+    this.specCountEl = this.rootEl.querySelector('#hud-spec-count');
+    this.spectatorBannerEl = this.rootEl.querySelector('#hud-spectator-banner');
+    this.specBannerCountEl = this.rootEl.querySelector('#hud-spec-banner-count');
+    this.btnSpecLeave = this.rootEl.querySelector('#hud-btn-spec-leave');
+    this.bottomDockEl = this.rootEl.querySelector('#hud-bottom-dock');
     this.eventBannerEl = this.rootEl.querySelector('#hud-event-banner');
     this.btnLeave = this.rootEl.querySelector('#hud-btn-leave');
     this.playersStrip = this.rootEl.querySelector('#hud-players-strip');
@@ -238,6 +251,7 @@ export class HudUI {
 
   bindEvents() {
     this.btnLeave.addEventListener('click', () => this.handlers.onLeaveRoom?.());
+    this.btnSpecLeave.addEventListener('click', () => this.handlers.onLeaveRoom?.());
     this.btnVictoryLeave.addEventListener('click', () => this.handlers.onLeaveRoom?.());
     this.btnRematch.addEventListener('click', () => this.handlers.onRematch?.());
     this.btnRoll.addEventListener('click', () => this.handlers.onRollDice?.());
@@ -525,7 +539,7 @@ export class HudUI {
     }
   }
 
-  update(room, mySocketId, { targetingSlot = null } = {}) {
+  update(room, mySocketId, { targetingSlot = null, isSpectator = false } = {}) {
     this.targetingSlot = targetingSlot;
 
     if (!room || room.status === 'waiting') {
@@ -539,6 +553,16 @@ export class HudUI {
     this.roundLabelEl.textContent = `Vòng ${room.roundNumber || 1}`;
     this.balancedTagEl.classList.toggle('hidden', !room.balancedMode && !room.isRanked);
     this.balancedTagEl.textContent = room.isRanked ? '🏆 Đấu Hạng' : '⚖️ Cân Bằng';
+
+    const specCount = Math.max(0, Number(room.spectatorCount) || 0);
+    this.specCountEl.classList.toggle('hidden', specCount <= 0);
+    this.specCountEl.textContent = `👁️ ${specCount}`;
+    this.spectatorBannerEl.classList.toggle('hidden', !isSpectator);
+    if (this.specBannerCountEl) {
+      this.specBannerCountEl.textContent = String(Math.max(1, specCount));
+    }
+    this.bottomDockEl.classList.toggle('hidden', Boolean(isSpectator));
+    this.emojiRail.classList.toggle('hidden', Boolean(isSpectator));
 
     if (room.activeEvent && room.status === 'playing') {
       this.eventBannerEl.classList.remove('hidden');
@@ -578,7 +602,10 @@ export class HudUI {
         chip.style.borderColor = `${f.hexColor}55`;
       }
 
-      const tag = `${p.id === mySocketId ? ' (Bạn)' : ''}${p.isBot ? ' 🤖' : ''}`;
+      const tag = `${p.id === mySocketId ? ' (Bạn)' : ''}${p.isBot ? ' 🤖' : ''}${
+        p.disconnected ? ' ⚠️ Mất mạng' : ''
+      }`;
+      chip.classList.toggle('is-disconnected', Boolean(p.disconnected));
       chip.innerHTML = `
         <div class="avatar-frame avatar-frame-xs ${tier.cssClass}" title="${tier.frameName} • ${tier.title}">
           <span class="avatar-frame-icon">${p.isBot ? '🤖' : tier.icon}</span>
@@ -747,7 +774,7 @@ export class HudUI {
       const wf = FACTIONS[room.winner.factionId];
       this.victoryTitle.textContent = `🏆 ${room.winner.playerName} CHIẾN THẮNG!`;
       this.victorySub.textContent = `Phe ${wf?.name || room.winner.factionId} đã chinh phục Thánh Điện Tứ Giới (4/4 quân về đích).`;
-      this.btnRematch.classList.toggle('hidden', !isHost);
+      this.btnRematch.classList.toggle('hidden', !isHost || isSpectator);
     } else {
       this.victoryModal.classList.add('hidden');
     }

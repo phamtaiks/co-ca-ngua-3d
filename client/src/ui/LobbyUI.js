@@ -37,6 +37,21 @@ export class LobbyUI {
           <span>Đang đánh thức máy chủ (có thể mất 30–50 giây lần đầu)...</span>
         </div>
 
+        <div id="lobby-reconnect-banner" class="lobby-reconnect-banner hidden">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span>⚡</span>
+            <span id="lobby-reconnect-text">Bạn đang có trận đấu dở!</span>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button id="lobby-btn-reconnect" type="button" class="btn btn-gold" style="padding:6px 12px; font-size:12px;">
+              ⚡ Vào lại trận ngay
+            </button>
+            <button id="lobby-btn-reconnect-dismiss" type="button" class="btn btn-ghost" style="padding:6px 8px; font-size:11px;" title="Ẩn thông báo">
+              ✕
+            </button>
+          </div>
+        </div>
+
         <div id="lobby-profile-slot"></div>
 
         <!-- Bước 1: Chọn phe & Tạo/Vào phòng -->
@@ -163,6 +178,11 @@ export class LobbyUI {
 
     this.connBadge = this.rootEl.querySelector('#lobby-conn-badge');
     this.wakeupBanner = this.rootEl.querySelector('#lobby-wakeup-banner');
+    this.reconnectBanner = this.rootEl.querySelector('#lobby-reconnect-banner');
+    this.reconnectTextEl = this.rootEl.querySelector('#lobby-reconnect-text');
+    this.btnReconnect = this.rootEl.querySelector('#lobby-btn-reconnect');
+    this.btnReconnectDismiss = this.rootEl.querySelector('#lobby-btn-reconnect-dismiss');
+    this.activeReconnectSession = null;
     this.profileSlot = this.rootEl.querySelector('#lobby-profile-slot');
     this.graphicsSwitcher = this.rootEl.querySelector('#lobby-graphics-switcher');
     this.setupSection = this.rootEl.querySelector('#lobby-setup-section');
@@ -238,6 +258,16 @@ export class LobbyUI {
 
     this.btnRefreshRooms?.addEventListener('click', () => {
       this.handlers.onRefreshPublicRooms?.();
+    });
+
+    this.btnReconnect?.addEventListener('click', () => {
+      if (!this.activeReconnectSession) return;
+      this.setError('');
+      this.handlers.onReconnectMatch?.(this.activeReconnectSession);
+    });
+
+    this.btnReconnectDismiss?.addEventListener('click', () => {
+      this.setReconnectSession(null);
     });
 
     this.btnCreate.addEventListener('click', () => {
@@ -337,6 +367,21 @@ export class LobbyUI {
     this.errorEl.textContent = msg;
   }
 
+  setReconnectSession(session) {
+    this.activeReconnectSession = session || null;
+    if (!this.reconnectBanner) return;
+    if (!session) {
+      this.reconnectBanner.classList.add('hidden');
+      return;
+    }
+    this.reconnectBanner.classList.remove('hidden');
+    if (this.reconnectTextEl) {
+      this.reconnectTextEl.innerHTML = `<strong>Bạn đang có trận đấu dở!</strong> (Phòng <strong>${session.roomCode}</strong>${
+        session.isRanked ? ' • 🏆 Đấu Hạng' : ''
+      } • Vòng ${session.roundNumber || 1})`;
+    }
+  }
+
   setMatchmakingStatus(status) {
     const inQueue = Boolean(status?.inQueue);
     this.qmIdleRow?.classList.toggle('hidden', inQueue);
@@ -366,8 +411,9 @@ export class LobbyUI {
 
     this.publicRoomsListEl.innerHTML = '';
     for (const r of list) {
+      const isPlaying = r.status === 'playing' && r.canSpectate;
       const item = document.createElement('div');
-      item.className = `public-room-item ${r.isRanked ? 'is-ranked' : ''}`;
+      item.className = `public-room-item ${r.isRanked ? 'is-ranked' : ''} ${isPlaying ? 'is-live' : ''}`;
       item.innerHTML = `
         <div class="public-room-meta">
           <div class="public-room-top">
@@ -376,21 +422,36 @@ export class LobbyUI {
             <span class="public-room-mode ${r.isRanked ? 'ranked' : 'casual'}">
               ${r.isRanked ? '🏆 Hạng' : r.balancedMode ? '⚖️ Cân Bằng' : '⚔️ Thường'}
             </span>
+            ${isPlaying ? `<span class="public-room-live-tag">🔴 Đang đánh</span>` : ''}
           </div>
-          <div class="public-room-sub">Người chơi: <strong>${r.playerCount}/${r.maxPlayers}</strong></div>
+          <div class="public-room-sub">
+            Người chơi: <strong>${r.playerCount}/${r.maxPlayers}</strong>
+            ${isPlaying ? ` • 👁️ ${r.spectatorCount || 0} khán giả` : ''}
+          </div>
         </div>
-        <button type="button" class="btn btn-primary public-room-join-btn">Vào ngay</button>
+        ${
+          isPlaying
+            ? `<button type="button" class="btn btn-ghost public-room-join-btn public-room-spec-btn">👁️ Xem trận</button>`
+            : `<button type="button" class="btn btn-primary public-room-join-btn">Vào ngay</button>`
+        }
       `;
 
-      item.querySelector('.public-room-join-btn').addEventListener('click', () => {
-        this.setError('');
-        this.handlers.onJoinRoom?.({
-          roomCode: r.code,
-          playerName: this.nameInput.value,
-          factionId: this.selectedFactionId,
-          autoPickFaction: true,
+      if (isPlaying) {
+        item.querySelector('.public-room-spec-btn').addEventListener('click', () => {
+          this.setError('');
+          this.handlers.onSpectateRoom?.(r.code);
         });
-      });
+      } else {
+        item.querySelector('.public-room-join-btn').addEventListener('click', () => {
+          this.setError('');
+          this.handlers.onJoinRoom?.({
+            roomCode: r.code,
+            playerName: this.nameInput.value,
+            factionId: this.selectedFactionId,
+            autoPickFaction: true,
+          });
+        });
+      }
 
       this.publicRoomsListEl.appendChild(item);
     }

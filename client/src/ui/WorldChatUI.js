@@ -84,6 +84,15 @@ export class WorldChatUI {
     });
 
     this.messagesEl.addEventListener('click', (e) => {
+      const inspectBtn = e.target.closest('[data-inspect-id]');
+      if (inspectBtn) {
+        const pid = inspectBtn.dataset.inspectId;
+        this.openPopupSenderId = null;
+        this.renderMessages();
+        this.handlers.onInspectProfile?.(pid);
+        return;
+      }
+
       const addBtn = e.target.closest('[data-add-friend-id]');
       if (addBtn) {
         const pid = addBtn.dataset.addFriendId;
@@ -96,7 +105,7 @@ export class WorldChatUI {
       const senderBtn = e.target.closest('[data-sender-id]');
       if (senderBtn) {
         const sid = senderBtn.dataset.senderId;
-        if (!this.currentProfile || sid === this.currentProfile.id) return;
+        if (!sid) return;
         this.openPopupSenderId = this.openPopupSenderId === sid ? null : sid;
         this.renderMessages();
       }
@@ -164,8 +173,9 @@ export class WorldChatUI {
       .map((m) => {
         const s = m.sender || {};
         const tier = s.cosmetic || getCosmeticTierByLevel(s.level || 1);
-        const canMenu = this.currentProfile && s.id && s.id !== this.currentProfile.id;
+        const canMenu = Boolean(s.id);
         const showMenu = canMenu && this.openPopupSenderId === s.id;
+        const canAddFriend = this.currentProfile && s.id && s.id !== this.currentProfile.id;
         return `
           <div class="wc-msg-row">
             <div class="avatar-frame avatar-frame-xs ${tier.cssClass}" title="${tier.frameName}">
@@ -178,7 +188,11 @@ export class WorldChatUI {
                 </button>
                 ${
                   showMenu
-                    ? `<button type="button" class="wc-add-friend-pill" data-add-friend-id="${escapeHtml(s.id)}">➕ Kết bạn</button>`
+                    ? `<button type="button" class="wc-add-friend-pill" data-inspect-id="${escapeHtml(s.id)}">🪪 Hồ sơ</button>${
+                        canAddFriend
+                          ? `<button type="button" class="wc-add-friend-pill" data-add-friend-id="${escapeHtml(s.id)}">➕ Kết bạn</button>`
+                          : ''
+                      }`
                     : ''
                 }
               </div>

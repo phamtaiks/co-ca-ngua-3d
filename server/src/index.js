@@ -33,6 +33,8 @@ import skillRoutes, { loadPlayerSkillData } from './skillRoutes.js';
 import missionRoutes from './missionRoutes.js';
 import shopRoutes from './shopRoutes.js';
 import leaderboardRoutes from './leaderboardRoutes.js';
+import profileRoutes, { recordMatchHistoryEntry } from './profileRoutes.js';
+import checkinRoutes from './checkinRoutes.js';
 import { createSocialRouter } from './socialRoutes.js';
 import {
   awardPlayerMatchProgression,
@@ -85,6 +87,8 @@ const app = express();
 app.use(cors({ origin: corsOriginHandler, credentials: true }));
 app.use(express.json());
 app.use('/api', authRoutes);
+app.use('/api', profileRoutes);
+app.use('/api', checkinRoutes);
 app.use('/api', skillRoutes);
 app.use('/api', missionRoutes);
 app.use('/api', shopRoutes);
@@ -105,6 +109,8 @@ app.use('/api', createSocialRouter(io));
 const rooms = new Map();
 
 const MATCHMAKING_TIMEOUT_MS = 15000;
+const DISCONNECTED_BOT_DELAY_MS = 8000;
+const ABANDONED_ROOM_TTL_MS = 120000;
 const matchmakingQueues = {
   casual: [],
   ranked: [],
@@ -113,10 +119,18 @@ const matchmakingQueues = {
 function getPublicRoomsList() {
   const list = [];
   for (const room of rooms.values()) {
-    if (room.status !== 'waiting' || !room.isPublic || room.players.length >= 4) continue;
+    if (!room.isPublic) continue;
+    const isJoinable = room.status === 'waiting' && room.players.length < 4;
+    const isSpectatable = room.status === 'playing';
+    if (!isJoinable && !isSpectatable) continue;
+
     const host = room.players.find((p) => p.id === room.hostId) || room.players[0];
     list.push({
       code: room.code,
+      status: room.status,
+      canJoin: isJoinable,
+      canSpectate: isSpectatable,
+      spectatorCount: room.spectators ? room.spectators.size : 0,
       hostName: host?.name || 'Chủ phòng',
       hostLevel: host?.accountLevel || 1,
       playerCount: room.players.length,
@@ -127,6 +141,58 @@ function getPublicRoomsList() {
     });
   }
   return list;
+}
+
+function findActiveMatchForSocket(socket, preferredRoomCode = null) {
+  const pid = socket.data.playerId || null;
+  const rTok = socket.data.reconnectToken || null;
+  if (!pid && !rTok) return null;
+
+  const candidates = preferredRoomCode
+    ? [rooms.get(preferredRoomCode)].filter(Boolean)
+    : Array.from(rooms.values());
+
+  for (const room of candidates) {
+    if (room.status !== 'playing') continue;
+    const matchPlayer = room.players.find(
+      (p) => !p.isBot && ((pid && p.playerId === pid) || (rTok && p.reconnectToken === rTok))
+    );
+    if (matchPlayer) {
+      return { room, player: matchPlayer };
+    }
+  }
+  return null;
+}
+
+function emitActiveSessionIfAny(socket) {
+  const found = findActiveMatchForSocket(socket);
+  if (!found) return;
+  const { room, player } = found;
+  if (player.id === socket.id && !player.disconnected) return;
+
+  socket.emit('match:active_session', {
+    roomCode: room.code,
+    factionId: player.factionId,
+    playerName: player.name,
+    isRanked: Boolean(room.isRanked),
+    roundNumber: room.roundNumber || 1,
+    reconnectToken: player.reconnectToken,
+  });
+}
+
+function leaveSpectatingRoom(socket) {
+  const specCode = socket.data.spectatingRoomCode;
+  if (!specCode) return false;
+  socket.leave(specCode);
+  socket.data.spectatingRoomCode = null;
+  const room = rooms.get(specCode);
+  if (room && room.spectators?.has(socket.id)) {
+    room.spectators.delete(socket.id);
+    broadcastRoom(room);
+    broadcastPublicRooms();
+    return true;
+  }
+  return false;
 }
 
 function broadcastPublicRooms() {
@@ -243,6 +309,9 @@ async function launchMatchmakingRoom(mode, entries) {
     players.push({
       id: sock.id,
       playerId: sock.data.playerId || null,
+      reconnectToken: sock.data.reconnectToken || crypto.randomUUID(),
+      disconnected: false,
+      disconnectedAt: null,
       accountLevel: skillData.level || 1,
       rankPoints: skillData.profile?.rankPoints || 0,
       equippedDice: skillData.profile?.equippedDice || 'classic',
@@ -299,6 +368,8 @@ async function launchMatchmakingRoom(mode, entries) {
     winner: null,
     gameState: null,
     timers: new Set(),
+    abandonTimer: null,
+    spectators: new Map(),
     players,
   };
 
@@ -425,6 +496,7 @@ function serializeRoom(room) {
     isRanked: Boolean(room.isRanked),
     balancedMode: Boolean(room.balancedMode),
     status: room.status,
+    spectatorCount: room.spectators ? room.spectators.size : 0,
     roundNumber: room.roundNumber || 1,
     activeEvent: room.activeEvent || null,
     boardTraps: room.boardTraps || [],
@@ -459,6 +531,7 @@ function serializeRoom(room) {
       kicksCount: p.kicksCount || 0,
       isHost: p.id === room.hostId,
       isBot: Boolean(p.isBot),
+      disconnected: Boolean(p.disconnected),
     })),
   };
 }
@@ -619,13 +692,14 @@ function performRoll(room, player) {
   });
   broadcastRoom(room);
 
-  if (player.isBot) {
+  if (player.isBot || player.disconnected) {
     scheduleRoomTimer(
       room,
       () => {
         if (room.status !== 'playing' || room.turnPhase !== 'waiting_move') return;
         const current = room.players[room.turnIndex];
         if (!current || current.id !== player.id) return;
+        if (!current.isBot && !current.disconnected) return;
 
         const chosen = chooseBestMove(room.gameState, player.factionId, room.validMoves);
         if (chosen) {
@@ -833,6 +907,18 @@ function performMove(room, player, move) {
                 unclaimedMissions: missionSummary?.unclaimedCount ?? 0,
               });
             }
+            recordMatchHistoryEntry({
+              playerId: p.playerId,
+              roomCode: room.code,
+              faction: p.factionId,
+              placement,
+              isRanked: Boolean(room.isRanked),
+              kicks: kicksCount,
+              skillsCast: skillsCastCount,
+              expGained: prog?.gainedExp || 0,
+              goldGained: prog?.gainedGold || 0,
+              rankDelta: prog?.rankDelta || 0,
+            });
           } else {
             const potential = calculateMatchExp({ isWinner, kicksCount });
             const potentialGold = calculateMatchGold({ placement, kicksCount });
@@ -876,10 +962,51 @@ function performMove(room, player, move) {
   return result;
 }
 
+function scheduleDisconnectedBotTakeover(room, player) {
+  if (!room || room.status !== 'playing' || !player || !player.disconnected) return;
+
+  scheduleRoomTimer(
+    room,
+    () => {
+      if (room.status !== 'playing') return;
+      const active = room.players[room.turnIndex];
+      if (!active || active.id !== player.id || !active.disconnected) return;
+
+      io.to(room.code).emit('room:notice', {
+        message: `🤖 Bot tạm đánh thay lượt của ${active.name} (đang mất kết nối).`,
+      });
+
+      if (room.turnPhase === 'waiting_roll') {
+        const skillDecision = chooseBotSkillAction(room, active);
+        if (skillDecision.shouldCast) {
+          const castRes = performSkillCast(room, active, skillDecision);
+          if (castRes.ok) return;
+        }
+        performRoll(room, active);
+      } else if (room.turnPhase === 'waiting_move') {
+        const chosen = chooseBestMove(room.gameState, active.factionId, room.validMoves);
+        if (chosen) {
+          performMove(room, active, chosen);
+        } else {
+          advanceTurn(room, false);
+        }
+      }
+    },
+    DISCONNECTED_BOT_DELAY_MS
+  );
+}
+
 function maybeScheduleBotTurn(room) {
   if (room.status !== 'playing' || room.turnPhase !== 'waiting_roll') return;
   const current = room.players[room.turnIndex];
-  if (!current || !current.isBot) return;
+  if (!current) return;
+
+  if (!current.isBot) {
+    if (current.disconnected) {
+      scheduleDisconnectedBotTakeover(room, current);
+    }
+    return;
+  }
 
   scheduleRoomTimer(
     room,
@@ -899,6 +1026,48 @@ function maybeScheduleBotTurn(room) {
     },
     900
   );
+}
+
+function handleDisconnectFromPlayingRoom(socket) {
+  const roomCode = socket.data.roomCode;
+  if (!roomCode) return false;
+  const room = rooms.get(roomCode);
+  if (!room || room.status !== 'playing') return false;
+
+  const player = room.players.find((p) => p.id === socket.id);
+  if (!player || player.isBot) return false;
+
+  socket.leave(roomCode);
+  socket.data.roomCode = null;
+  player.disconnected = true;
+  player.disconnectedAt = Date.now();
+
+  io.to(roomCode).emit('room:notice', {
+    message: `⚠️ ${player.name} tạm mất kết nối — đang giữ chỗ (Bot sẽ đánh thay nếu quá 8 giây).`,
+  });
+  broadcastRoom(room);
+
+  // Nếu đang tới lượt người bị rớt mạng -> 8 giây sau Bot đánh thay
+  const current = room.players[room.turnIndex];
+  if (current && current.id === player.id) {
+    scheduleDisconnectedBotTakeover(room, player);
+  }
+
+  // Nếu không còn người thật nào kết nối -> đặt hẹn giờ dọn phòng sau 120s
+  const connectedHumans = room.players.filter((p) => !p.isBot && !p.disconnected);
+  if (connectedHumans.length === 0 && !room.abandonTimer) {
+    room.abandonTimer = setTimeout(() => {
+      const stillConnected = room.players.filter((p) => !p.isBot && !p.disconnected);
+      if (stillConnected.length === 0 && rooms.has(roomCode)) {
+        clearRoomTimers(room);
+        rooms.delete(roomCode);
+        console.log(`[Room ${roomCode}] Đã đóng phòng do toàn bộ người chơi không quay lại sau 120s.`);
+        broadcastPublicRooms();
+      }
+    }, ABANDONED_ROOM_TTL_MS);
+  }
+
+  return true;
 }
 
 function leaveCurrentRoom(socket, reason = 'left') {
@@ -993,6 +1162,9 @@ io.on('connection', (socket) => {
   const initialToken = socket.handshake.auth?.token;
   const decodedAuth = verifyAuthToken(initialToken);
   socket.data.playerId = decodedAuth?.playerId || null;
+  const rawReconnect = String(socket.handshake.auth?.reconnectToken || '').trim();
+  socket.data.reconnectToken = rawReconnect || crypto.randomUUID();
+  socket.data.spectatingRoomCode = null;
   socket.data.lastWorldMsgAt = 0;
   socket.data.lastMatchEmoteAt = 0;
 
@@ -1004,6 +1176,9 @@ io.on('connection', (socket) => {
   console.log(
     `[Socket] Kết nối mới: ${socket.id}${socket.data.playerId ? ` (playerId=${socket.data.playerId})` : ' (Khách)'}`
   );
+
+  // Kiểm tra nếu người chơi có trận đang đánh dở -> báo client để tự nối lại hoặc hiện banner
+  emitActiveSessionIfAny(socket);
 
   socket.on('auth:sync', (payload = {}, callback) => {
     const reply = typeof callback === 'function' ? callback : () => {};
@@ -1030,6 +1205,8 @@ io.on('connection', (socket) => {
         p.playerId = socket.data.playerId;
         broadcastRoom(room);
       }
+    } else {
+      emitActiveSessionIfAny(socket);
     }
     reply({ ok: true, playerId: socket.data.playerId });
   });
@@ -1049,6 +1226,7 @@ io.on('connection', (socket) => {
     }
 
     removeSocketFromMatchmaking(socket.id);
+    leaveSpectatingRoom(socket);
     leaveCurrentRoom(socket);
 
     const skillData = socket.data.playerId
@@ -1062,6 +1240,9 @@ io.on('connection', (socket) => {
     const player = {
       id: socket.id,
       playerId: socket.data.playerId || null,
+      reconnectToken: socket.data.reconnectToken,
+      disconnected: false,
+      disconnectedAt: null,
       accountLevel: skillData.level || 1,
       rankPoints: skillData.profile?.rankPoints || 0,
       equippedDice: skillData.profile?.equippedDice || 'classic',
@@ -1092,6 +1273,8 @@ io.on('connection', (socket) => {
       winner: null,
       gameState: null,
       timers: new Set(),
+      abandonTimer: null,
+      spectators: new Map(),
       players: [player],
     };
 
@@ -1155,6 +1338,7 @@ io.on('connection', (socket) => {
     }
 
     removeSocketFromMatchmaking(socket.id);
+    leaveSpectatingRoom(socket);
     leaveCurrentRoom(socket);
 
     const skillData = socket.data.playerId
@@ -1164,6 +1348,9 @@ io.on('connection', (socket) => {
     const player = {
       id: socket.id,
       playerId: socket.data.playerId || null,
+      reconnectToken: socket.data.reconnectToken,
+      disconnected: false,
+      disconnectedAt: null,
       accountLevel: skillData.level || 1,
       rankPoints: skillData.profile?.rankPoints || 0,
       equippedDice: skillData.profile?.equippedDice || 'classic',
@@ -1208,6 +1395,7 @@ io.on('connection', (socket) => {
       return reply({ ok: false, error: 'Bạn đang ở trong một trận đấu!' });
     }
 
+    leaveSpectatingRoom(socket);
     leaveCurrentRoom(socket, 'matchmaking');
     removeSocketFromMatchmaking(socket.id);
 
@@ -1300,8 +1488,91 @@ io.on('connection', (socket) => {
 
   socket.on('room:leave', (_payload, callback) => {
     const reply = typeof callback === 'function' ? callback : () => {};
+    if (leaveSpectatingRoom(socket)) {
+      return reply({ ok: true, wasSpectator: true });
+    }
     leaveCurrentRoom(socket, 'left');
     reply({ ok: true });
+  });
+
+  // ===== PHASE 12: TỰ ĐỘNG KẾT NỐI LẠI TRẬN (AUTO-RECONNECT) =====
+  socket.on('room:reconnect', (payload = {}, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    const requestedCode = String(payload.roomCode || '').trim().toUpperCase() || null;
+    if (payload.reconnectToken) {
+      socket.data.reconnectToken = String(payload.reconnectToken).trim();
+    }
+
+    const found = findActiveMatchForSocket(socket, requestedCode);
+    if (!found) {
+      return reply({ ok: false, error: 'Trận đấu đã kết thúc hoặc không còn tồn tại.' });
+    }
+
+    const { room, player } = found;
+    leaveSpectatingRoom(socket);
+    removeSocketFromMatchmaking(socket.id);
+
+    if (room.abandonTimer) {
+      clearTimeout(room.abandonTimer);
+      room.abandonTimer = null;
+    }
+
+    const oldSocketId = player.id;
+    player.id = socket.id;
+    player.disconnected = false;
+    player.disconnectedAt = null;
+    if (room.hostId === oldSocketId) {
+      room.hostId = socket.id;
+    }
+
+    socket.join(room.code);
+    socket.data.roomCode = room.code;
+
+    if (player.playerId) {
+      setPlayerPresenceState(player.playerId, 'in_match', room.code);
+      broadcastFriendPresence(io, player.playerId);
+    }
+
+    const serialized = serializeRoom(room);
+    console.log(`[Room ${room.code}] ⚡ ${player.name} đã kết nối lại trận đấu!`);
+    io.to(room.code).emit('room:notice', {
+      message: `⚡ ${player.name} đã kết nối lại trận đấu!`,
+    });
+    io.to(room.code).emit('room:update', serialized);
+    return reply({ ok: true, room: serialized, reconnected: true });
+  });
+
+  // ===== PHASE 12: CHẾ ĐỘ KHÁN GIẢ (SPECTATE) =====
+  socket.on('room:spectate', (payload = {}, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    const roomCode = String(payload.roomCode || '').trim().toUpperCase();
+    const room = rooms.get(roomCode);
+
+    if (!room) {
+      return reply({ ok: false, error: `Không tìm thấy phòng "${roomCode}".` });
+    }
+    if (room.status !== 'playing') {
+      return reply({ ok: false, error: 'Phòng này chưa bắt đầu trận đấu để xem trực tiếp.' });
+    }
+
+    removeSocketFromMatchmaking(socket.id);
+    leaveSpectatingRoom(socket);
+    leaveCurrentRoom(socket, 'spectate');
+
+    if (!room.spectators) room.spectators = new Map();
+    room.spectators.set(socket.id, {
+      id: socket.id,
+      name: sanitizeName(payload.viewerName || 'Khán giả'),
+    });
+
+    socket.join(roomCode);
+    socket.data.spectatingRoomCode = roomCode;
+
+    const serialized = serializeRoom(room);
+    console.log(`[Room ${roomCode}] 👁️ Khán giả tham gia xem (${room.spectators.size} người xem).`);
+    broadcastRoom(room);
+    broadcastPublicRooms();
+    return reply({ ok: true, room: serialized, spectating: true });
   });
 
   socket.on('room:start', async (_payload, callback) => {
@@ -1599,7 +1870,11 @@ io.on('connection', (socket) => {
     console.log(`[Socket] Ngắt kết nối: ${socket.id}`);
     const pid = socket.data.playerId;
     removeSocketFromMatchmaking(socket.id);
-    leaveCurrentRoom(socket, 'disconnect');
+    leaveSpectatingRoom(socket);
+    const keptInPlayingMatch = handleDisconnectFromPlayingRoom(socket);
+    if (!keptInPlayingMatch) {
+      leaveCurrentRoom(socket, 'disconnect');
+    }
     if (pid) {
       unregisterPlayerSocket(pid, socket.id);
       broadcastFriendPresence(io, pid);

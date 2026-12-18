@@ -14,6 +14,7 @@ export class ProfileUI {
     this.selectedBgId = 'default_four_realms';
     this.unclaimedMissions = 0;
     this.socialBadgeCount = 0;
+    this.canClaimCheckin = false;
 
     this.createBgModal();
     this.renderProfileBar();
@@ -68,6 +69,11 @@ export class ProfileUI {
     this.renderProfileBar();
   }
 
+  setCheckinAvailable(canClaim = false) {
+    this.canClaimCheckin = Boolean(canClaim);
+    this.renderProfileBar();
+  }
+
   setSelectedBackground(bgId) {
     this.selectedBgId = bgId;
     if (!this.bgModalEl.classList.contains('hidden')) {
@@ -101,6 +107,9 @@ export class ProfileUI {
             </div>
           </div>
           <div class="profile-bar-actions">
+            <button id="prof-btn-checkin" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
+              📅 Điểm Danh
+            </button>
             <button id="prof-btn-shop" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
               🛒 Cửa Hàng
             </button>
@@ -126,6 +135,9 @@ export class ProfileUI {
         </div>
       `;
 
+      this.barContainerEl
+        .querySelector('#prof-btn-checkin')
+        .addEventListener('click', () => this.handlers.onOpenCheckin?.());
       this.barContainerEl
         .querySelector('#prof-btn-shop')
         .addEventListener('click', () => this.handlers.onOpenShop?.());
@@ -171,7 +183,7 @@ export class ProfileUI {
 
     this.barContainerEl.innerHTML = `
       <div class="profile-bar" style="border-color:${tier.accentHex}77;">
-        <div class="profile-bar-left">
+        <div class="profile-bar-left profile-inspect-trigger" id="prof-self-inspect" title="Bấm để xem Hồ Sơ & Lịch Sử Đấu của bạn">
           <div class="avatar-frame ${tier.cssClass}" title="${tier.frameName} — ${tier.title}">
             <span class="avatar-frame-icon">${tier.icon}</span>
             <span class="avatar-frame-badge">${tier.badgeIcon}</span>
@@ -179,7 +191,7 @@ export class ProfileUI {
           <div class="profile-meta">
             <div class="profile-name-row">
               <span class="level-badge" style="border:1px solid ${tier.accentHex};">Lv.${p.level}</span>
-              <strong>${p.displayName}</strong>
+              <strong style="text-decoration:underline dotted rgba(255,255,255,0.35);">${p.displayName}</strong>
               <span class="rank-badge-pill" style="color:${rankTier.colorHex}; border-color:${rankTier.colorHex}66;" title="Bậc Đấu Hạng (${p.rankPoints || 0} điểm)">
                 ${rankTier.icon} ${rankTier.name} (${p.rankPoints || 0})
               </span>
@@ -196,6 +208,10 @@ export class ProfileUI {
           </div>
         </div>
         <div class="profile-bar-actions">
+          <button id="prof-btn-checkin" type="button" class="btn btn-ghost prof-skill-btn" style="padding:7px 11px; font-size:12px;">
+            📅 Điểm Danh
+            ${this.canClaimCheckin ? `<span class="notif-dot">!</span>` : ''}
+          </button>
           <button id="prof-btn-shop" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
             🛒 Cửa Hàng
           </button>
@@ -225,6 +241,12 @@ export class ProfileUI {
       </div>
     `;
 
+    this.barContainerEl
+      .querySelector('#prof-self-inspect')
+      ?.addEventListener('click', () => this.handlers.onInspectProfile?.(p.id));
+    this.barContainerEl
+      .querySelector('#prof-btn-checkin')
+      .addEventListener('click', () => this.handlers.onOpenCheckin?.());
     this.barContainerEl
       .querySelector('#prof-btn-shop')
       .addEventListener('click', () => this.handlers.onOpenShop?.());

@@ -110,7 +110,7 @@ export class LeaderboardUI {
         : `${rankTier.icon} ${rankTier.name} (${entry.rankPoints || 0} ĐR) • Thắng ${entry.wins || 0}/${entry.matches || 0}`;
 
     return `
-      <div class="lb-row ${rowExtra} ${isSelf ? 'is-self' : ''}">
+      <div class="lb-row lb-clickable ${rowExtra} ${isSelf ? 'is-self' : ''}" data-inspect-id="${entry.playerId}" title="Bấm để xem Hồ Sơ & Lịch Sử Đấu">
         <div class="lb-pos">${medalHtml}</div>
         <div class="avatar-frame avatar-frame-sm ${cosmetic.cssClass}">
           <span class="avatar-frame-icon">${cosmetic.icon}</span>
@@ -171,6 +171,12 @@ export class LeaderboardUI {
       this.listEl.innerHTML = this.entries
         .map((entry) => this.renderRowHtml(entry, this.myRank?.playerId === entry.playerId))
         .join('');
+      this.listEl.querySelectorAll('[data-inspect-id]').forEach((rowEl) => {
+        rowEl.addEventListener('click', () => {
+          const pid = rowEl.dataset.inspectId;
+          if (pid) this.handlers.onInspectProfile?.(pid);
+        });
+      });
     }
 
     if (this.myRank) {
@@ -179,6 +185,9 @@ export class LeaderboardUI {
         <div class="lb-my-label">📍 Thứ hạng hiện tại của bạn</div>
         ${this.renderRowHtml(this.myRank, true)}
       `;
+      this.myRankEl.querySelector('[data-inspect-id]')?.addEventListener('click', () => {
+        if (this.myRank?.playerId) this.handlers.onInspectProfile?.(this.myRank.playerId);
+      });
     } else {
       this.myRankEl.classList.add('hidden');
     }

@@ -248,6 +248,35 @@ class AuthClient {
       body: { gold, rankPoints },
     });
   }
+
+  // ===== PHASE 12 PROFILE INSPECTION & DAILY CHECK-IN =====
+  async fetchPublicProfile(playerId) {
+    return this.request(`/api/profile/${encodeURIComponent(playerId)}`, {
+      method: 'GET',
+      auth: Boolean(this.getToken()),
+    });
+  }
+
+  async fetchCheckinStatus() {
+    if (!this.getToken()) return { ok: false, unauthenticated: true };
+    return this.request('/api/checkin/status', { method: 'GET', auth: true });
+  }
+
+  async claimDailyCheckin() {
+    return this.request('/api/checkin/claim', {
+      method: 'POST',
+      auth: true,
+      body: {},
+    });
+  }
+
+  async devResetCheckin() {
+    return this.request('/api/dev/checkin-reset', {
+      method: 'POST',
+      auth: true,
+      body: {},
+    });
+  }
 }
 
 export const authClient = new AuthClient();
