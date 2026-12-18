@@ -52,6 +52,9 @@ export class HudUI {
         </div>
 
         <div class="glass hud-rail-box">
+          <button id="hud-btn-cam-mode" type="button" class="rail-icon-btn cam-mode-btn" title="Chuyển góc nhìn 3D Điện Ảnh / 2.5D Chiến Thuật">
+            🎥 3D
+          </button>
           <button id="hud-btn-audio" type="button" class="rail-icon-btn" title="Bật / Tắt âm thanh">🔊</button>
           <button id="hud-btn-log" type="button" class="rail-icon-btn" title="Nhật ký trận đấu">📜</button>
           <button id="hud-btn-settings" type="button" class="rail-icon-btn" title="Cài đặt đồ họa & camera">⚙️</button>
@@ -72,6 +75,10 @@ export class HudUI {
           <button id="hud-btn-reset-cam" type="button" class="btn btn-ghost" style="width:100%;">
             🎥 Đặt lại góc camera
           </button>
+          <label class="balanced-toggle" style="padding:4px 2px;">
+            <input id="hud-action-cam-toggle" type="checkbox" checked />
+            <span>🎬 Camera Điện Ảnh (Rung/Lia)</span>
+          </label>
           <button id="hud-btn-test-rage" type="button" class="btn btn-gold hidden" style="width:100%;">
             ⚡ Test Nộ 100%
           </button>
@@ -178,6 +185,7 @@ export class HudUI {
     this.rightRailEl = this.rootEl.querySelector('#hud-right-rail');
     this.btnMatchEmote = this.rootEl.querySelector('#hud-btn-match-emote');
     this.emojiRail = this.rootEl.querySelector('#hud-emoji-rail');
+    this.btnCamMode = this.rootEl.querySelector('#hud-btn-cam-mode');
     this.btnAudio = this.rootEl.querySelector('#hud-btn-audio');
     this.btnLog = this.rootEl.querySelector('#hud-btn-log');
     this.btnSettings = this.rootEl.querySelector('#hud-btn-settings');
@@ -186,6 +194,7 @@ export class HudUI {
     this.settingsPopover = this.rootEl.querySelector('#hud-settings-popover');
     this.graphicsSwitcher = this.rootEl.querySelector('#hud-graphics-switcher');
     this.btnResetCam = this.rootEl.querySelector('#hud-btn-reset-cam');
+    this.actionCamToggle = this.rootEl.querySelector('#hud-action-cam-toggle');
     this.btnTestRage = this.rootEl.querySelector('#hud-btn-test-rage');
     this.btnDevGrant = this.rootEl.querySelector('#hud-btn-dev-grant');
     this.btnDevGoldRank = this.rootEl.querySelector('#hud-btn-dev-gold-rank');
@@ -258,6 +267,7 @@ export class HudUI {
     this.skill1.slotBtn.addEventListener('click', () => this.handlers.onClickSkillCard?.(1));
     this.skill2.slotBtn.addEventListener('click', () => this.handlers.onClickSkillCard?.(2));
 
+    this.btnCamMode.addEventListener('click', () => this.handlers.onToggleCameraMode?.());
     this.btnAudio.addEventListener('click', () => this.handlers.onToggleAudio?.());
 
     this.emojiRail.addEventListener('click', (e) => {
@@ -285,6 +295,10 @@ export class HudUI {
     this.btnResetCam.addEventListener('click', () => {
       this.handlers.onResetCamera?.();
       this.settingsPopover.classList.add('hidden');
+    });
+
+    this.actionCamToggle.addEventListener('change', () => {
+      this.handlers.onToggleActionCam?.(Boolean(this.actionCamToggle.checked));
     });
 
     this.btnTestRage.addEventListener('click', () => {
@@ -323,6 +337,20 @@ export class HudUI {
     this.btnAudio.title = this.isMuted
       ? 'Âm thanh đang tắt (Bấm để bật)'
       : 'Âm thanh đang bật (Bấm để tắt)';
+  }
+
+  syncCameraControls(viewMode = '3d', actionCamEnabled = true) {
+    if (this.btnCamMode) {
+      const is25d = viewMode === '2.5d';
+      this.btnCamMode.textContent = is25d ? '🗺️ 2.5D' : '🎥 3D';
+      this.btnCamMode.classList.toggle('is-25d', is25d);
+      this.btnCamMode.title = is25d
+        ? 'Đang ở góc nhìn 2.5D Chiến Thuật (Bấm để về 3D Điện Ảnh)'
+        : 'Đang ở góc nhìn 3D Điện Ảnh (Bấm để sang 2.5D Chiến Thuật)';
+    }
+    if (this.actionCamToggle) {
+      this.actionCamToggle.checked = Boolean(actionCamEnabled);
+    }
   }
 
   appendLog(message, type = '') {

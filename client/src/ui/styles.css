@@ -3610,3 +3610,21 @@ body {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+
+/* ================= PHASE 13B: CAMERA 3D / 2.5D TOGGLE ================= */
+.cam-mode-btn {
+  width: auto !important;
+  padding: 0 9px !important;
+  font-size: 11px !important;
+  font-weight: 800;
+  white-space: nowrap;
+  color: #e2e8f0;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.cam-mode-btn.is-25d {
+  background: rgba(14, 116, 144, 0.45) !important;
+  border-color: rgba(56, 189, 248, 0.85) !important;
+  color: #bae6fd !important;
+}

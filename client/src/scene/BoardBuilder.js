@@ -761,11 +761,13 @@ export class BoardBuilder {
       tGroup.position.set(cell.x, 0.022, cell.z);
 
       const core = new THREE.Mesh(
-        new THREE.CircleGeometry(0.36, 12),
-        new THREE.MeshBasicMaterial({
-          color: 0xdc2626,
+        new THREE.CircleGeometry(0.38, 12),
+        new THREE.MeshStandardMaterial({
+          color: 0xff4500,
+          emissive: 0xff3300,
+          emissiveIntensity: 1.75,
           transparent: true,
-          opacity: 0.72,
+          opacity: 0.85,
           depthWrite: false,
         })
       );
@@ -773,12 +775,14 @@ export class BoardBuilder {
       tGroup.add(core);
 
       const crackRing = new THREE.Mesh(
-        new THREE.RingGeometry(0.32, 0.44, 6),
-        new THREE.MeshBasicMaterial({
+        new THREE.RingGeometry(0.32, 0.46, 6),
+        new THREE.MeshStandardMaterial({
           color: 0xfde047,
+          emissive: 0xf97316,
+          emissiveIntensity: 2.0,
           side: THREE.DoubleSide,
           transparent: true,
-          opacity: 0.92,
+          opacity: 0.95,
           depthWrite: false,
         })
       );

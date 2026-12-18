@@ -1,115 +1,146 @@
 import * as THREE from 'three';
 
 /**
- * VFX Tu Tiên Slot 2: Bát Quái Hộ Thể
- * Vòng trận Bát Quái vàng-ngọc xoay quanh quân cờ kèm tia phản chấn khi kích hoạt hoặc phản đòn.
+ * Tu Tiên — Skill 2 (Bát Quái Hộ Thể):
+ * Trận đồ Bát Quái 3D phát sáng xoay tròn + 4 lá bùa vàng bay quỹ đạo + luồng hào quang trắng-ngọc.
  */
 export function createBatQuaiVFX(scene, { targetPos, isCounter = false }, particleScale = 1) {
-  const group = new THREE.Group();
-  group.position.set(targetPos.x, (targetPos.y || 0) + 0.08, targetPos.z);
+  const root = new THREE.Group();
+  root.position.set(targetPos.x, (targetPos.y || 0) + 0.04, targetPos.z);
 
-  const outerGeo = new THREE.RingGeometry(0.68, 0.92, 8);
-  const outerMat = new THREE.MeshBasicMaterial({
-    color: 0xf5d061,
+  const duration = isCounter ? 1.15 : 1.45;
+  let elapsed = 0;
+
+  // 1. Trận đồ Bát Quái bát giác phát sáng rực (Bloom pop)
+  const ringMat = new THREE.MeshStandardMaterial({
+    color: 0xfde047,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 1.75,
     side: THREE.DoubleSide,
     transparent: true,
     opacity: 0.95,
     depthWrite: false,
   });
-  const outerOct = new THREE.Mesh(outerGeo, outerMat);
-  outerOct.rotation.x = -Math.PI / 2;
-  group.add(outerOct);
+  const baguaOuter = new THREE.Mesh(new THREE.RingGeometry(0.82, 1.05, 8), ringMat);
+  baguaOuter.rotation.x = -Math.PI / 2;
+  root.add(baguaOuter);
 
-  const innerGeo = new THREE.RingGeometry(0.38, 0.56, 8);
-  const innerMat = new THREE.MeshBasicMaterial({
-    color: 0x34d399,
+  const jadeMat = new THREE.MeshStandardMaterial({
+    color: 0xa7f3d0,
+    emissive: 0x10b981,
+    emissiveIntensity: 1.65,
     side: THREE.DoubleSide,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.72,
     depthWrite: false,
   });
-  const innerOct = new THREE.Mesh(innerGeo, innerMat);
-  innerOct.rotation.x = -Math.PI / 2;
-  innerOct.position.y = 0.04;
-  group.add(innerOct);
+  const baguaInner = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 8), jadeMat);
+  baguaInner.rotation.x = -Math.PI / 2;
+  baguaInner.position.y = 0.025;
+  root.add(baguaInner);
 
-  // Khiên bán cầu vàng-ngọc bọc quanh quân
-  const domeGeo = new THREE.SphereGeometry(0.85, 16, 12);
-  const domeMat = new THREE.MeshBasicMaterial({
-    color: isCounter ? 0xfde047 : 0x34d399,
+  // 2. Luồng hào quang cột ánh sáng trắng-ngọc bao quanh chiến mã
+  const auraMat = new THREE.MeshStandardMaterial({
+    color: 0xecfdf5,
+    emissive: 0x34d399,
+    emissiveIntensity: 1.45,
     transparent: true,
-    opacity: 0.38,
-    wireframe: true,
+    opacity: 0.42,
+    side: THREE.DoubleSide,
     depthWrite: false,
   });
-  const dome = new THREE.Mesh(domeGeo, domeMat);
-  dome.position.y = 0.65;
-  group.add(dome);
+  const auraCylinder = new THREE.Mesh(new THREE.CylinderGeometry(0.74, 0.84, 2.2, 16, 1, true), auraMat);
+  auraCylinder.position.y = 1.1;
+  root.add(auraCylinder);
 
-  // Tia phản chấn bung tỏa
-  const sparkCount = Math.max(6, Math.round((isCounter ? 18 : 12) * particleScale));
-  const sparkGeo = new THREE.OctahedronGeometry(0.09, 0);
+  // 3. 4 lá bùa vàng bay quỹ đạo quanh quân cờ
+  const talismanGroup = new THREE.Group();
+  talismanGroup.position.y = 0.95;
+  const talismanGeo = new THREE.BoxGeometry(0.18, 0.44, 0.02);
+  const talismanMat = new THREE.MeshStandardMaterial({
+    color: 0xfef08a,
+    emissive: 0xeab308,
+    emissiveIntensity: 1.8,
+    roughness: 0.25,
+    transparent: true,
+    opacity: 0.96,
+  });
+  const talismans = [];
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    const tMesh = new THREE.Mesh(talismanGeo, talismanMat);
+    tMesh.position.set(Math.cos(a) * 0.92, 0, Math.sin(a) * 0.92);
+    tMesh.rotation.y = -a + Math.PI / 2;
+    talismanGroup.add(tMesh);
+    talismans.push({ mesh: tMesh, angle: a });
+  }
+  root.add(talismanGroup);
+
+  // 4. Hạt linh khí bay lên (tôn trọng particleScale)
+  const sparkCount = Math.max(6, Math.round(16 * Math.max(0.35, particleScale)));
+  const sparkGeo = new THREE.OctahedronGeometry(0.06, 0);
+  const sparkMat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    transparent: true,
+    opacity: 0.9,
+  });
   const sparks = [];
   for (let i = 0; i < sparkCount; i++) {
-    const mat = new THREE.MeshBasicMaterial({
-      color: i % 2 === 0 ? 0xf5d061 : 0x34d399,
-      transparent: true,
-      opacity: 1,
-    });
-    const mesh = new THREE.Mesh(sparkGeo, mat);
-    const angle = (i / sparkCount) * Math.PI * 2;
-    mesh.position.set(Math.cos(angle) * 0.45, 0.55, Math.sin(angle) * 0.45);
-    group.add(mesh);
-    const speed = isCounter ? 4.8 : 2.1;
-    sparks.push({
-      mesh,
-      mat,
-      vx: Math.cos(angle) * speed,
-      vy: 0.9 + Math.random() * 1.4,
-      vz: Math.sin(angle) * speed,
-    });
+    const m = new THREE.Mesh(sparkGeo, sparkMat);
+    const a = Math.random() * Math.PI * 2;
+    const r = 0.4 + Math.random() * 0.65;
+    m.position.set(Math.cos(a) * r, Math.random() * 0.6, Math.sin(a) * r);
+    root.add(m);
+    sparks.push({ mesh: m, vy: 1.5 + Math.random() * 1.6 });
   }
 
-  scene.add(group);
-
-  let elapsed = 0;
-  const duration = isCounter ? 1.05 : 1.25;
+  scene.add(root);
 
   return {
     update(dt) {
       elapsed += dt;
       const t = Math.min(1, elapsed / duration);
+      const fade = t > 0.68 ? Math.max(0, 1 - (t - 0.68) / 0.32) : 1;
 
-      outerOct.rotation.z += dt * 3.2;
-      innerOct.rotation.z -= dt * 4.4;
-      dome.rotation.y += dt * 2.6;
-      dome.scale.setScalar(isCounter ? 1 + t * 1.8 : 0.85 + Math.sin(t * Math.PI) * 0.35);
+      baguaOuter.rotation.z = elapsed * (isCounter ? 5.2 : 2.5);
+      baguaInner.rotation.z = -elapsed * (isCounter ? 6.0 : 3.2);
+      if (isCounter) {
+        const burst = 1 + Math.sin(t * Math.PI) * 0.75;
+        baguaOuter.scale.setScalar(burst);
+      }
 
-      const fade = t > 0.65 ? 1 - (t - 0.65) / 0.35 : 1;
-      outerMat.opacity = fade * 0.95;
-      innerMat.opacity = fade * 0.9;
-      domeMat.opacity = fade * 0.38;
+      talismanGroup.rotation.y = elapsed * (isCounter ? 6.5 : 3.4);
+      for (let i = 0; i < talismans.length; i++) {
+        talismans[i].mesh.position.y = Math.sin(elapsed * 5 + i * 1.5) * 0.18;
+      }
+
+      auraCylinder.scale.set(1 + t * 0.25, 1 + Math.sin(t * Math.PI) * 0.2, 1 + t * 0.25);
+      auraMat.opacity = 0.42 * fade;
+      ringMat.opacity = 0.95 * fade;
+      jadeMat.opacity = 0.72 * fade;
+      talismanMat.opacity = 0.96 * fade;
+      sparkMat.opacity = 0.9 * fade;
 
       for (const s of sparks) {
-        s.mesh.position.x += s.vx * dt;
         s.mesh.position.y += s.vy * dt;
-        s.mesh.position.z += s.vz * dt;
-        s.mat.opacity = Math.max(0, 1 - t);
+        s.mesh.rotation.y += dt * 6;
       }
     },
     isDone() {
       return elapsed >= duration;
     },
     dispose() {
-      scene.remove(group);
-      outerGeo.dispose();
-      outerMat.dispose();
-      innerGeo.dispose();
-      innerMat.dispose();
-      domeGeo.dispose();
-      domeMat.dispose();
+      scene.remove(root);
+      baguaOuter.geometry.dispose();
+      ringMat.dispose();
+      baguaInner.geometry.dispose();
+      jadeMat.dispose();
+      auraCylinder.geometry.dispose();
+      auraMat.dispose();
+      talismanGeo.dispose();
+      talismanMat.dispose();
       sparkGeo.dispose();
-      for (const s of sparks) s.mat.dispose();
+      sparkMat.dispose();
     },
   };
 }

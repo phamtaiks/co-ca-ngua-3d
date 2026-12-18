@@ -1,142 +1,140 @@
 import * as THREE from 'three';
 
 /**
- * VFX Tuyệt Kỹ Robot: Xung Điện Plasma
- * Vệt sét điện cyan-xanh lá nối giữa điểm đầu và điểm đích + vòng xung lực điện từ bung tỏa khi đáp xuống.
+ * Robot — Skill 1 (Xung Điện Plasma / Quét Laser):
+ * Tia laser xanh cyan sắc nét quét dọc đường phóng + vòng nạp năng lượng lục giác (hex shield) quanh thân Chiến Cơ.
  */
 export function createPlasmaVFX(scene, { fromPos, toPos }, particleScale = 1) {
-  const group = new THREE.Group();
-  const start = new THREE.Vector3(fromPos.x, (fromPos.y || 0) + 0.65, fromPos.z);
-  const end = new THREE.Vector3(toPos.x, (toPos.y || 0) + 0.65, toPos.z);
+  const root = new THREE.Group();
+  const duration = 1.2;
+  let elapsed = 0;
 
-  const segments = 12;
-  const createBoltLine = (colorHex) => {
-    const positions = new Float32Array((segments + 1) * 3);
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    const mat = new THREE.LineBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: 1,
-    });
-    const line = new THREE.Line(geo, mat);
-    group.add(line);
-    return { line, geo, mat };
-  };
+  const p0 = new THREE.Vector3(fromPos.x, (fromPos.y || 0) + 0.65, fromPos.z);
+  const p1 = new THREE.Vector3(toPos.x, (toPos.y || 0) + 0.65, toPos.z);
+  const delta = p1.clone().sub(p0);
+  const len = Math.max(0.4, delta.length());
+  const mid = p0.clone().add(p1).multiplyScalar(0.5);
 
-  const boltA = createBoltLine(0x38bdf8);
-  const boltB = createBoltLine(0x34d399);
+  // 1. Tia laser xanh cyan lõi trắng phát sáng rực (Bloom pop)
+  const laserMat = new THREE.MeshStandardMaterial({
+    color: 0xe0f2fe,
+    emissive: 0x06b6d4,
+    emissiveIntensity: 2.2,
+    transparent: true,
+    opacity: 0.96,
+  });
+  const laserGeo = new THREE.CylinderGeometry(0.11, 0.11, len, 10);
+  const laserBeam = new THREE.Mesh(laserGeo, laserMat);
+  laserBeam.position.copy(mid);
+  laserBeam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.clone().normalize());
+  root.add(laserBeam);
 
-  const updateBolt = (bolt, jitter) => {
-    const attr = bolt.geo.getAttribute('position');
-    for (let i = 0; i <= segments; i++) {
-      const f = i / segments;
-      const p = new THREE.Vector3().lerpVectors(start, end, f);
-      if (i > 0 && i < segments) {
-        p.x += (Math.random() - 0.5) * jitter;
-        p.y += (Math.random() - 0.5) * jitter;
-        p.z += (Math.random() - 0.5) * jitter;
-      }
-      attr.setXYZ(i, p.x, p.y, p.z);
-    }
-    attr.needsUpdate = true;
-  };
+  // Vỏ laser xanh cyan mờ bao ngoài
+  const outerBeamMat = new THREE.MeshBasicMaterial({
+    color: 0x22d3ee,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+  });
+  const outerBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, len, 10), outerBeamMat);
+  outerBeam.position.copy(mid);
+  outerBeam.quaternion.copy(laserBeam.quaternion);
+  root.add(outerBeam);
 
-  // 2 vòng xung lực điện từ bung tỏa tại điểm đáp
-  const pulseGeo = new THREE.RingGeometry(0.25, 0.48, 28);
-  const pulseMatA = new THREE.MeshBasicMaterial({
+  // 2. Các vòng nạp năng lượng lục giác (Hex Shield) ở điểm đầu & điểm đáp
+  const hexMat = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
+    emissive: 0x06b6d4,
+    emissiveIntensity: 1.85,
     side: THREE.DoubleSide,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.92,
+    depthWrite: false,
   });
-  const pulseMatB = new THREE.MeshBasicMaterial({
-    color: 0x34d399,
-    side: THREE.DoubleSide,
+
+  const hexRings = [];
+  for (let i = 0; i < 3; i++) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.55 + i * 0.18, 0.68 + i * 0.18, 6), hexMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(toPos.x, (toPos.y || 0) + 0.12 + i * 0.38, toPos.z);
+    root.add(ring);
+    hexRings.push({ mesh: ring, speed: (i % 2 === 0 ? 1 : -1) * (4 + i) });
+  }
+
+  const startHex = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.62, 6), hexMat);
+  startHex.rotation.x = -Math.PI / 2;
+  startHex.position.set(fromPos.x, (fromPos.y || 0) + 0.08, fromPos.z);
+  root.add(startHex);
+
+  // 3. Tia điện nhỏ bắn ra dọc theo tia laser
+  const sparkCount = Math.max(8, Math.round(20 * Math.max(0.35, particleScale)));
+  const sparkGeo = new THREE.OctahedronGeometry(0.075, 0);
+  const sparkMat = new THREE.MeshStandardMaterial({
+    color: 0xa5f3fc,
+    emissive: 0x22d3ee,
+    emissiveIntensity: 2.0,
     transparent: true,
-    opacity: 0.85,
+    opacity: 1,
   });
-
-  const pulseA = new THREE.Mesh(pulseGeo, pulseMatA);
-  pulseA.rotation.x = -Math.PI / 2;
-  pulseA.position.set(toPos.x, (toPos.y || 0) + 0.08, toPos.z);
-  group.add(pulseA);
-
-  const pulseB = new THREE.Mesh(pulseGeo, pulseMatB);
-  pulseB.rotation.x = -Math.PI / 2;
-  pulseB.position.set(toPos.x, (toPos.y || 0) + 0.14, toPos.z);
-  group.add(pulseB);
-
-  // Hạt điện từ dọc đường phóng tỷ lệ theo particleScale
-  const sparkCount = Math.max(8, Math.round(24 * particleScale));
-  const sparkGeo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
   const sparks = [];
   for (let i = 0; i < sparkCount; i++) {
-    const mat = new THREE.MeshBasicMaterial({
-      color: i % 2 === 0 ? 0x38bdf8 : 0x6ee7b7,
-      transparent: true,
-      opacity: 1,
-    });
-    const mesh = new THREE.Mesh(sparkGeo, mat);
-    const f = Math.random();
-    mesh.position.lerpVectors(start, end, f);
-    group.add(mesh);
+    const m = new THREE.Mesh(sparkGeo, sparkMat);
+    const frac = Math.random();
+    m.position.lerpVectors(p0, p1, frac);
+    root.add(m);
     sparks.push({
-      mesh,
-      mat,
-      vx: (Math.random() - 0.5) * 3.4,
-      vy: 1.2 + Math.random() * 2.2,
-      vz: (Math.random() - 0.5) * 3.4,
+      mesh: m,
+      vx: (Math.random() - 0.5) * 3.8,
+      vy: 1.2 + Math.random() * 2.4,
+      vz: (Math.random() - 0.5) * 3.8,
     });
   }
 
-  scene.add(group);
-
-  let elapsed = 0;
-  const duration = 1.15;
+  scene.add(root);
 
   return {
     update(dt) {
       elapsed += dt;
       const t = Math.min(1, elapsed / duration);
+      const fade = Math.max(0, 1 - t);
 
-      updateBolt(boltA, 0.45);
-      updateBolt(boltB, 0.65);
+      const beamScale = Math.max(0.08, 1 - t * 0.85);
+      laserBeam.scale.set(beamScale, 1, beamScale);
+      outerBeam.scale.set(1 + t * 0.5, 1, 1 + t * 0.5);
+      laserMat.opacity = fade * 0.96;
+      outerBeamMat.opacity = fade * 0.42;
 
-      const boltFade = Math.max(0, 1 - t * 1.4);
-      boltA.mat.opacity = boltFade;
-      boltB.mat.opacity = boltFade;
+      startHex.rotation.z = elapsed * 4.5;
+      startHex.scale.setScalar(1 + t * 1.4);
 
-      pulseA.scale.setScalar(1 + t * 4.4);
-      pulseMatA.opacity = (1 - t) * 0.9;
-
-      const t2 = Math.max(0, t - 0.14) / 0.86;
-      pulseB.scale.setScalar(1 + t2 * 3.6);
-      pulseMatB.opacity = (1 - t2) * 0.85;
+      for (const h of hexRings) {
+        h.mesh.rotation.z += dt * h.speed;
+        h.mesh.scale.setScalar(1 + t * 1.8);
+      }
+      hexMat.opacity = fade * 0.92;
 
       for (const s of sparks) {
         s.mesh.position.x += s.vx * dt;
         s.mesh.position.y += s.vy * dt;
         s.mesh.position.z += s.vz * dt;
-        s.mesh.rotation.x += dt * 10;
-        s.mesh.rotation.y += dt * 10;
-        s.mat.opacity = Math.max(0, 1 - t);
+        s.vy -= 5.8 * dt;
       }
+      sparkMat.opacity = fade;
     },
     isDone() {
       return elapsed >= duration;
     },
     dispose() {
-      scene.remove(group);
-      boltA.geo.dispose();
-      boltA.mat.dispose();
-      boltB.geo.dispose();
-      boltB.mat.dispose();
-      pulseGeo.dispose();
-      pulseMatA.dispose();
-      pulseMatB.dispose();
+      scene.remove(root);
+      laserGeo.dispose();
+      laserMat.dispose();
+      outerBeam.geometry.dispose();
+      outerBeamMat.dispose();
+      startHex.geometry.dispose();
+      for (const h of hexRings) h.mesh.geometry.dispose();
+      hexMat.dispose();
       sparkGeo.dispose();
-      for (const s of sparks) s.mat.dispose();
+      sparkMat.dispose();
     },
   };
 }

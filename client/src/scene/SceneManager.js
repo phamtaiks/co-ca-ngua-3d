@@ -11,8 +11,13 @@ import {
 import { BoardBuilder } from './BoardBuilder.js';
 import { PieceManager } from './PieceManager.js';
 import { DiceRoller3D } from './DiceRoller3D.js';
-import { CameraDirector } from './CameraDirector.js';
-import { VfxManager } from './vfx/VfxManager.js';
+import { CameraController } from './CameraController.js';
+import {
+  applyFillTintForBackground,
+  createBloomComposer,
+  createThreePointLighting,
+} from './LightingConfig.js';
+import { VfxManager } from './VFXManager.js';
 import { BackgroundManager } from './BackgroundManager.js';
 
 const DEFAULT_CAM_POS = new THREE.Vector3(0, 17.2, 18.8);
@@ -38,13 +43,10 @@ export class SceneManager {
     this.initScene();
     this.initCameraAndControls();
     this.initLights();
+    this.initPostProcessing();
 
-    this.cameraDirector = new CameraDirector(
-      this.camera,
-      this.controls,
-      DEFAULT_CAM_POS,
-      DEFAULT_CAM_TARGET
-    );
+    this.cameraController = new CameraController(this.camera, this.controls);
+    this.cameraDirector = this.cameraController;
     this.backgroundManager = new BackgroundManager(
       this.scene,
       {
@@ -56,6 +58,7 @@ export class SceneManager {
     );
     this.boardBuilder = new BoardBuilder(this.scene, this.preset);
     this.pieceManager = new PieceManager(this.scene, this.boardBuilder);
+    this.pieceManager.setParticleScale(this.preset.particleScale ?? 0.7);
     this.diceRoller = new DiceRoller3D(this.scene);
     this.vfxManager = new VfxManager(this.scene, this.preset.particleScale ?? 0.7);
 
@@ -107,32 +110,32 @@ export class SceneManager {
     this.controls.target.copy(DEFAULT_CAM_TARGET);
     this.controls.minDistance = 8;
     this.controls.maxDistance = 36;
-    this.controls.minPolarAngle = 0.18;
-    this.controls.maxPolarAngle = Math.PI * 0.45;
+    this.controls.minPolarAngle = 0.14;
+    this.controls.maxPolarAngle = Math.PI * 0.46;
     this.controls.update();
   }
 
   initLights() {
-    this.hemiLight = new THREE.HemisphereLight(0xcbd5f5, 0x1e293b, 0.72);
-    this.scene.add(this.hemiLight);
+    const lights = createThreePointLighting(this.scene, this.preset);
+    this.hemiLight = lights.hemiLight;
+    this.dirLight = lights.dirLight;
+    this.fillLight = lights.fillLight;
+    this.rimLight = lights.rimLight;
+  }
 
-    this.dirLight = new THREE.DirectionalLight(0xfff6e5, 1.9);
-    this.dirLight.position.set(11, 22, 13);
-    this.dirLight.castShadow = this.preset.shadows;
-    this.dirLight.shadow.mapSize.set(this.preset.shadowMapSize, this.preset.shadowMapSize);
-    this.dirLight.shadow.camera.near = 2;
-    this.dirLight.shadow.camera.far = 55;
-    const d = 13.5;
-    this.dirLight.shadow.camera.left = -d;
-    this.dirLight.shadow.camera.right = d;
-    this.dirLight.shadow.camera.top = d;
-    this.dirLight.shadow.camera.bottom = -d;
-    this.dirLight.shadow.bias = -0.0005;
-    this.scene.add(this.dirLight);
-
-    this.rimLight = new THREE.DirectionalLight(0x60a5fa, 0.55);
-    this.rimLight.position.set(-14, 10, -14);
-    this.scene.add(this.rimLight);
+  initPostProcessing() {
+    const width = this.container.clientWidth || window.innerWidth;
+    const height = this.container.clientHeight || window.innerHeight;
+    const { composer, bloomPass } = createBloomComposer(
+      this.renderer,
+      this.scene,
+      this.camera,
+      width,
+      height
+    );
+    this.composer = composer;
+    this.bloomPass = bloomPass;
+    this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.preset.maxPixelRatio));
   }
 
   bindEvents() {
@@ -182,7 +185,27 @@ export class SceneManager {
   }
 
   resetCamera() {
-    this.cameraDirector.resetToDefault();
+    this.cameraController.resetToDefault();
+  }
+
+  getCameraViewMode() {
+    return this.cameraController.getViewMode();
+  }
+
+  setCameraViewMode(mode) {
+    return this.cameraController.setViewMode(mode);
+  }
+
+  toggleCameraViewMode() {
+    return this.cameraController.toggleViewMode();
+  }
+
+  isActionCamEnabled() {
+    return this.cameraController.isActionCamEnabled();
+  }
+
+  setActionCamEnabled(enabled) {
+    return this.cameraController.setActionCamEnabled(enabled);
   }
 
   setMoveSelectionHandler(callback) {
@@ -249,34 +272,42 @@ export class SceneManager {
   }
 
   playKickAnimation(kickData) {
-    if (typeof kickData.atTrackIndex === 'number' && !kickData.fromSkill) {
+    if (typeof kickData.atTrackIndex === 'number') {
       const impactPos = getTrackCoord(kickData.atTrackIndex);
-      this.cameraDirector.focusOn(impactPos, {
-        duration: 1.35,
-        shakeIntensity: 0.3,
-        shakeDelay: 0.18,
-      });
+      this.vfxManager.playKickVFX(kickData);
+      if (!kickData.fromSkill) {
+        this.cameraController.focusOn(impactPos, {
+          duration: 0.78,
+          shakeIntensity: 0.28,
+          shakeDelay: 0.14,
+        });
+      }
     }
     return this.pieceManager.playKickAnimation(kickData, (intensity, duration) => {
-      this.cameraDirector.triggerShake(intensity, duration);
+      this.cameraController.triggerShake(intensity, duration);
     });
   }
 
   playSkillCast(skillEvent) {
     const impactCoord = this.vfxManager.playSkillVFX(skillEvent);
-    this.cameraDirector.focusOn(impactCoord, {
-      duration: 1.45,
-      shakeIntensity: skillEvent.skillId === 'thien_thach' ? 0.38 : 0.24,
-      shakeDelay: skillEvent.skillId === 'thien_thach' ? 0.42 : 0.2,
+    this.cameraController.focusOn(impactCoord, {
+      duration: 0.92,
+      shakeIntensity: skillEvent.skillId === 'thien_thach' ? 0.34 : 0.24,
+      shakeDelay: skillEvent.skillId === 'thien_thach' ? 0.35 : 0.16,
     });
 
     // Chuyển động quân cho Xung Điện Plasma, Cổng Không Gian và các quân bị đẩy lùi
     if (
-      (skillEvent.skillId === 'xung_plasma' || skillEvent.skillId === 'cong_khong_gian') &&
+      skillEvent.skillId === 'cong_khong_gian' &&
+      typeof skillEvent.toTrackIndex === 'number'
+    ) {
+      this.pieceManager.playPortalTeleport(skillEvent.targetPieceId, skillEvent.toTrackIndex);
+    } else if (
+      skillEvent.skillId === 'xung_plasma' &&
       typeof skillEvent.toTrackIndex === 'number'
     ) {
       this.pieceManager.playSkillDisplacement(skillEvent.targetPieceId, skillEvent.toTrackIndex, {
-        arcHeight: skillEvent.skillId === 'cong_khong_gian' ? 1.55 : 1.05,
+        arcHeight: 1.05,
         duration: 0.42,
       });
     }
@@ -371,6 +402,7 @@ export class SceneManager {
   }
 
   setBackground(bgId) {
+    applyFillTintForBackground(this.fillLight, bgId);
     return this.backgroundManager.applyBackground(bgId);
   }
 
@@ -380,8 +412,12 @@ export class SceneManager {
     this.preset = preset;
     saveGraphicsLevel(preset.id);
 
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio));
+    const dpr = Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio);
+    this.renderer.setPixelRatio(dpr);
     this.renderer.toneMappingExposure = preset.toneMappingExposure;
+    if (this.composer) {
+      this.composer.setPixelRatio(dpr);
+    }
 
     this.renderer.shadowMap.enabled = preset.shadows;
     this.dirLight.castShadow = preset.shadows;
@@ -414,6 +450,12 @@ export class SceneManager {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
+    if (this.composer) {
+      this.composer.setSize(width, height);
+    }
+    if (this.bloomPass) {
+      this.bloomPass.setSize(width, height);
+    }
   }
 
   animate() {
@@ -423,14 +465,18 @@ export class SceneManager {
     const dt = Math.min(0.05, this.clock.getDelta());
     const elapsed = this.clock.elapsedTime;
 
-    this.cameraDirector.update(dt);
+    this.cameraController.update(dt);
     this.backgroundManager.update(dt, elapsed);
     this.boardBuilder.update(dt, elapsed);
     this.pieceManager.update(dt, elapsed);
     this.diceRoller.update(dt);
     this.vfxManager.update(dt);
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.preset.enableBloom && this.composer) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   dispose() {

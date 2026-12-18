@@ -1,107 +1,128 @@
 import * as THREE from 'three';
 
 /**
- * VFX Tuyệt Kỹ Sử Thi: Thiên Thạch Phần Thiên
- * Khối thiên thạch bốc lửa rơi chéo từ bầu trời nổ tung thành vòng sóng dung nham và tia lửa bắn tỏa.
+ * Sử Thi — Skill 1 (Thiên Thạch Phần Thiên / Giáng Hỏa):
+ * Cột lửa cam-đỏ giáng thẳng từ trên trời xuống + khối thiên thạch rực cháy + sóng xung kích & tàn lửa bay lên.
  */
 export function createThienThachVFX(scene, { targetPos }, particleScale = 1) {
-  const group = new THREE.Group();
-  const impact = new THREE.Vector3(targetPos.x, targetPos.y || 0, targetPos.z);
-  const startPos = impact.clone().add(new THREE.Vector3(5.2, 10.5, -4.5));
+  const root = new THREE.Group();
+  root.position.set(targetPos.x, (targetPos.y || 0) + 0.03, targetPos.z);
 
-  // Khối thiên thạch bốc lửa
-  const meteorGroup = new THREE.Group();
-  meteorGroup.position.copy(startPos);
+  const duration = 1.5;
+  const impactTime = 0.38;
+  let elapsed = 0;
 
-  const rockGeo = new THREE.DodecahedronGeometry(0.68, 1);
-  const rockMat = new THREE.MeshStandardMaterial({
-    color: 0x2a0a06,
-    emissive: 0xea580c,
+  // 1. Vòng cảnh báo rực đỏ dưới đất
+  const warnMat = new THREE.MeshStandardMaterial({
+    color: 0xff4500,
+    emissive: 0xff3b00,
     emissiveIntensity: 1.6,
-    roughness: 0.55,
-  });
-  const rock = new THREE.Mesh(rockGeo, rockMat);
-  meteorGroup.add(rock);
-
-  const haloGeo = new THREE.SphereGeometry(0.98, 14, 12);
-  const haloMat = new THREE.MeshBasicMaterial({
-    color: 0xf97316,
+    side: THREE.DoubleSide,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.9,
+    depthWrite: false,
   });
-  const halo = new THREE.Mesh(haloGeo, haloMat);
-  meteorGroup.add(halo);
-  group.add(meteorGroup);
+  const warnRing = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.95, 28), warnMat);
+  warnRing.rotation.x = -Math.PI / 2;
+  root.add(warnRing);
 
-  // Vòng sóng dung nham nổ (bán kính 2 ô)
-  const lavaRingGeo = new THREE.RingGeometry(0.3, 0.75, 32);
-  const lavaRingMat = new THREE.MeshBasicMaterial({
-    color: 0xf97316,
+  // 2. Cột lửa giáng thẳng từ trên trời xuống
+  const pillarMat = new THREE.MeshStandardMaterial({
+    color: 0xff6b1a,
+    emissive: 0xff3b00,
+    emissiveIntensity: 2.0,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const firePillar = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.92, 11.5, 16, 1, true), pillarMat);
+  firePillar.position.y = 5.75;
+  root.add(firePillar);
+
+  // 3. Khối thiên thạch rực cháy lao xuống
+  const meteorMat = new THREE.MeshStandardMaterial({
+    color: 0x292524,
+    emissive: 0xf97316,
+    emissiveIntensity: 1.9,
+    roughness: 0.45,
+  });
+  const meteor = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0), meteorMat);
+  meteor.position.set(0, 10.5, 0);
+  root.add(meteor);
+
+  // 4. Vòng sóng dung nham bung nổ khi chạm đất
+  const waveMat = new THREE.MeshStandardMaterial({
+    color: 0xfde047,
+    emissive: 0xf97316,
+    emissiveIntensity: 1.9,
     side: THREE.DoubleSide,
     transparent: true,
     opacity: 0,
+    depthWrite: false,
   });
-  const lavaRing = new THREE.Mesh(lavaRingGeo, lavaRingMat);
-  lavaRing.rotation.x = -Math.PI / 2;
-  lavaRing.position.set(impact.x, impact.y + 0.08, impact.z);
-  group.add(lavaRing);
+  const shockwave = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.72, 32), waveMat);
+  shockwave.rotation.x = -Math.PI / 2;
+  shockwave.position.y = 0.05;
+  root.add(shockwave);
 
-  // Hạt tia lửa nổ tỷ lệ theo particleScale
-  const sparkCount = Math.max(10, Math.round(30 * particleScale));
-  const sparkGeo = new THREE.OctahedronGeometry(0.12, 0);
-  const sparks = [];
-  for (let i = 0; i < sparkCount; i++) {
-    const mat = new THREE.MeshBasicMaterial({
-      color: i % 2 === 0 ? 0xfde047 : 0xef4444,
+  // 5. Tàn lửa bay tung tóe lên trời
+  const emberCount = Math.max(10, Math.round(28 * Math.max(0.35, particleScale)));
+  const emberGeo = new THREE.OctahedronGeometry(0.09, 0);
+  const embers = [];
+  for (let i = 0; i < emberCount; i++) {
+    const eMat = new THREE.MeshStandardMaterial({
+      color: i % 2 === 0 ? 0xfef08a : 0xff4500,
+      emissive: new THREE.Color(i % 2 === 0 ? 0xf97316 : 0xdc2626),
+      emissiveIntensity: 1.85,
       transparent: true,
       opacity: 0,
     });
-    const mesh = new THREE.Mesh(sparkGeo, mat);
-    mesh.position.set(impact.x, impact.y + 0.35, impact.z);
-    const angle = (i / sparkCount) * Math.PI * 2 + Math.random() * 0.4;
-    const speed = 2.8 + Math.random() * 3.8;
-    const vy = 3.2 + Math.random() * 3.8;
-    group.add(mesh);
-    sparks.push({ mesh, mat, vx: Math.cos(angle) * speed, vy, vz: Math.sin(angle) * speed });
+    const m = new THREE.Mesh(emberGeo, eMat);
+    const a = (i / emberCount) * Math.PI * 2 + Math.random() * 0.4;
+    const speed = 1.8 + Math.random() * 3.6;
+    root.add(m);
+    embers.push({
+      mesh: m,
+      vx: Math.cos(a) * speed,
+      vy: 3.2 + Math.random() * 4.8,
+      vz: Math.sin(a) * speed,
+    });
   }
 
-  scene.add(group);
-
-  let elapsed = 0;
-  const impactTime = 0.42;
-  const duration = 1.45;
-  let exploded = false;
+  scene.add(root);
 
   return {
     update(dt) {
       elapsed += dt;
 
       if (elapsed < impactTime) {
-        const dropT = elapsed / impactTime;
-        const eased = dropT * dropT;
-        meteorGroup.position.lerpVectors(startPos, impact, eased);
-        rock.rotation.x += dt * 7;
-        rock.rotation.y += dt * 5;
+        const p = elapsed / impactTime;
+        const eased = p * p;
+        meteor.position.y = THREE.MathUtils.lerp(10.5, 0.55, eased);
+        meteor.rotation.x += dt * 7;
+        meteor.rotation.z += dt * 5;
+        pillarMat.opacity = p * 0.55;
+        warnRing.scale.setScalar(1.25 - p * 0.25);
       } else {
-        if (!exploded) {
-          exploded = true;
-          meteorGroup.visible = false;
-          for (const s of sparks) s.mat.opacity = 1;
-        }
-        const blastT = Math.min(1, (elapsed - impactTime) / (duration - impactTime));
-        lavaRing.scale.setScalar(1 + blastT * 4.2);
-        lavaRingMat.opacity = (1 - blastT) * 0.92;
+        const postT = Math.min(1, (elapsed - impactTime) / (duration - impactTime));
+        const fade = Math.max(0, 1 - postT);
 
-        for (const s of sparks) {
-          s.mesh.position.x += s.vx * dt;
-          s.mesh.position.y += s.vy * dt;
-          s.mesh.position.z += s.vz * dt;
-          s.vy -= 10.5 * dt;
-          if (s.mesh.position.y < impact.y + 0.05) {
-            s.mesh.position.y = impact.y + 0.05;
-            s.vy *= -0.3;
-          }
-          s.mat.opacity = Math.max(0, 1 - blastT);
+        meteor.visible = false;
+        pillarMat.opacity = Math.max(0, (1 - postT * 1.45) * 0.88);
+        firePillar.scale.set(1 + postT * 0.65, 1, 1 + postT * 0.65);
+
+        shockwave.scale.setScalar(1 + postT * 5.2);
+        waveMat.opacity = fade * 0.95;
+        warnMat.opacity = fade * 0.7;
+
+        for (const e of embers) {
+          e.mesh.position.x += e.vx * dt;
+          e.mesh.position.y += e.vy * dt;
+          e.mesh.position.z += e.vz * dt;
+          e.vy -= 7.2 * dt;
+          e.mesh.rotation.y += dt * 8;
+          e.mesh.material.opacity = fade;
         }
       }
     },
@@ -109,15 +130,17 @@ export function createThienThachVFX(scene, { targetPos }, particleScale = 1) {
       return elapsed >= duration;
     },
     dispose() {
-      scene.remove(group);
-      rockGeo.dispose();
-      rockMat.dispose();
-      haloGeo.dispose();
-      haloMat.dispose();
-      lavaRingGeo.dispose();
-      lavaRingMat.dispose();
-      sparkGeo.dispose();
-      for (const s of sparks) s.mat.dispose();
+      scene.remove(root);
+      warnRing.geometry.dispose();
+      warnMat.dispose();
+      firePillar.geometry.dispose();
+      pillarMat.dispose();
+      meteor.geometry.dispose();
+      meteorMat.dispose();
+      shockwave.geometry.dispose();
+      waveMat.dispose();
+      emberGeo.dispose();
+      for (const e of embers) e.mesh.material.dispose();
     },
   };
 }

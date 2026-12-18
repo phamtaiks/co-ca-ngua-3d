@@ -829,6 +829,20 @@ const hudUI = new HudUI(arenaHudEl, toastStageEl, {
     sceneManager.resetCamera();
     hudUI.showFloatingToast('🎥 Đã đặt lại góc nhìn chuẩn');
   },
+  onToggleCameraMode: () => {
+    const mode = sceneManager.toggleCameraViewMode();
+    hudUI.syncCameraControls(mode, sceneManager.isActionCamEnabled());
+    hudUI.showFloatingToast(
+      mode === '2.5d' ? '🗺️ Đã chuyển sang góc nhìn 2.5D Chiến Thuật' : '🎥 Đã chuyển sang góc nhìn 3D Điện Ảnh'
+    );
+  },
+  onToggleActionCam: (enabled) => {
+    const state = sceneManager.setActionCamEnabled(enabled);
+    hudUI.syncCameraControls(sceneManager.getCameraViewMode(), state);
+    hudUI.showFloatingToast(
+      state ? '🎬 Đã bật Camera Điện Ảnh (Rung/Lia)' : '🎬 Đã tắt Camera Điện Ảnh (tốc độ nhanh)'
+    );
+  },
   onTestFillRage: async () => {
     const res = await socketClient.devFillRage();
     if (!res.ok) {
@@ -1251,4 +1265,5 @@ if (socketClient.connected) {
   lobbyUI.setConnectionState('online', 'Đã kết nối Server');
 }
 restoreSavedSession();
+hudUI.syncCameraControls(sceneManager.getCameraViewMode(), sceneManager.isActionCamEnabled());
 hudUI.appendLog(`Mức đồ họa khởi động: ${sceneManager.preset.label}`);

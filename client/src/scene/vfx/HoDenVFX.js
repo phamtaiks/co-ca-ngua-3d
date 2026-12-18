@@ -1,106 +1,123 @@
 import * as THREE from 'three';
 
 /**
- * VFX Tuyệt Kỹ Vũ Trụ: Hố Đen Tinh Hà
- * Hố đen xoáy tím-hồng hút các hạt ánh sáng xoắn ốc vào tâm rồi phóng xung đẩy lùi quân địch.
+ * Vũ Trụ — Skill 1 (Hố Đen Tinh Hà / Bẻ Cong Trọng Lực):
+ * Vòng xoáy tinh vân tím-vàng hút hạt sao vào tâm rồi bùng nổ sóng ánh sáng thiên hà.
  */
 export function createHoDenVFX(scene, { targetPos }, particleScale = 1) {
-  const group = new THREE.Group();
-  const center = new THREE.Vector3(targetPos.x, (targetPos.y || 0) + 0.95, targetPos.z);
-  group.position.copy(center);
+  const root = new THREE.Group();
+  root.position.set(targetPos.x, (targetPos.y || 0) + 0.55, targetPos.z);
 
-  // Lõi chân trời sự kiện
-  const coreGeo = new THREE.SphereGeometry(0.45, 18, 14);
-  const coreMat = new THREE.MeshBasicMaterial({
-    color: 0x05020b,
-    transparent: true,
-    opacity: 1,
-  });
-  const core = new THREE.Mesh(coreGeo, coreMat);
-  group.add(core);
+  const duration = 1.5;
+  const burstPhase = 0.68;
+  let elapsed = 0;
 
-  // 2 vòng xoáy chân trời tím-hồng
-  const ringGeoA = new THREE.TorusGeometry(0.75, 0.06, 10, 32);
-  const ringMatA = new THREE.MeshBasicMaterial({
-    color: 0xe879f9,
+  // 1. Lõi hố đen tuyệt đối + vòng chân trời sự kiện tím-vàng rực sáng
+  const coreMat = new THREE.MeshBasicMaterial({ color: 0x05020d });
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.46, 18, 14), coreMat);
+  root.add(core);
+
+  const diskMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    emissive: 0xc026d3,
+    emissiveIntensity: 2.0,
+    side: THREE.DoubleSide,
     transparent: true,
     opacity: 0.95,
+    depthWrite: false,
   });
-  const ringA = new THREE.Mesh(ringGeoA, ringMatA);
-  ringA.rotation.x = Math.PI * 0.42;
-  group.add(ringA);
+  const accretionDisk = new THREE.Mesh(new THREE.RingGeometry(0.52, 1.35, 36), diskMat);
+  accretionDisk.rotation.x = -Math.PI / 2 + 0.25;
+  root.add(accretionDisk);
 
-  const ringGeoB = new THREE.TorusGeometry(1.18, 0.04, 8, 36);
-  const ringMatB = new THREE.MeshBasicMaterial({
-    color: 0xa855f7,
+  // Vòng sáng thiên hà bùng nổ ở pha cuối
+  const burstMat = new THREE.MeshStandardMaterial({
+    color: 0xe879f9,
+    emissive: 0xfacc15,
+    emissiveIntensity: 2.1,
+    side: THREE.DoubleSide,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0,
+    depthWrite: false,
   });
-  const ringB = new THREE.Mesh(ringGeoB, ringMatB);
-  ringB.rotation.set(Math.PI * 0.55, 0.4, 0);
-  group.add(ringB);
+  const galaxyWave = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.72, 36), burstMat);
+  galaxyWave.rotation.x = -Math.PI / 2;
+  galaxyWave.position.y = -0.45;
+  root.add(galaxyWave);
 
-  // Các hạt ánh sáng bị hút xoắn ốc vào tâm (tỷ lệ theo particleScale)
-  const particleCount = Math.max(12, Math.round(36 * particleScale));
-  const pGeo = new THREE.OctahedronGeometry(0.085, 0);
-  const particles = [];
-
-  for (let i = 0; i < particleCount; i++) {
-    const mat = new THREE.MeshBasicMaterial({
-      color: i % 2 === 0 ? 0xf472b6 : 0xc084fc,
+  // 2. Hạt sao bị hút xoắn ốc vào tâm rồi bắn tung ra khi bùng nổ
+  const starCount = Math.max(12, Math.round(32 * Math.max(0.35, particleScale)));
+  const starGeo = new THREE.OctahedronGeometry(0.075, 0);
+  const stars = [];
+  for (let i = 0; i < starCount; i++) {
+    const sMat = new THREE.MeshStandardMaterial({
+      color: i % 2 === 0 ? 0xfef08a : 0xe879f9,
+      emissive: new THREE.Color(i % 2 === 0 ? 0xfacc15 : 0xa855f7),
+      emissiveIntensity: 1.9,
       transparent: true,
       opacity: 0.95,
     });
-    const mesh = new THREE.Mesh(pGeo, mat);
-    const angle = (i / particleCount) * Math.PI * 2;
-    const radius = 1.6 + Math.random() * 1.4;
+    const m = new THREE.Mesh(starGeo, sMat);
+    const angle = (i / starCount) * Math.PI * 2;
+    const startRadius = 2.0 + Math.random() * 1.4;
     const height = (Math.random() - 0.5) * 1.2;
-    mesh.position.set(Math.cos(angle) * radius, height, Math.sin(angle) * radius);
-    group.add(mesh);
-
-    particles.push({ mesh, mat, angle, startRadius: radius, startY: height });
+    root.add(m);
+    stars.push({ mesh: m, angle, startRadius, height });
   }
 
-  scene.add(group);
-
-  let elapsed = 0;
-  const duration = 1.45;
+  scene.add(root);
 
   return {
     update(dt) {
       elapsed += dt;
       const t = Math.min(1, elapsed / duration);
 
-      // Mở rộng hố đen -> hút xoắn ốc -> thu gọn tan biến
-      const scaleCurve = t < 0.2 ? t / 0.2 : t > 0.78 ? (1 - t) / 0.22 : 1;
-      core.scale.setScalar(Math.max(0.01, scaleCurve));
+      accretionDisk.rotation.z = elapsed * 5.8;
 
-      ringA.rotation.z += dt * 4.5;
-      ringB.rotation.z -= dt * 3.2;
-      ringA.scale.setScalar(Math.max(0.01, scaleCurve * (1 + Math.sin(elapsed * 10) * 0.08)));
-      ringB.scale.setScalar(Math.max(0.01, scaleCurve * 1.05));
+      if (t < burstPhase) {
+        const pullT = t / burstPhase;
+        const coreScale = 0.5 + pullT * 0.9;
+        core.scale.setScalar(coreScale);
+        accretionDisk.scale.setScalar(0.75 + pullT * 0.55);
 
-      for (const p of particles) {
-        p.angle += dt * (4.2 + t * 5.0);
-        const curRadius = p.startRadius * Math.max(0.05, 1 - t * 1.15);
-        const curY = p.startY * Math.max(0, 1 - t);
-        p.mesh.position.set(Math.cos(p.angle) * curRadius, curY, Math.sin(p.angle) * curRadius);
-        p.mat.opacity = Math.max(0, 1 - t * 1.05);
+        for (const s of stars) {
+          const r = THREE.MathUtils.lerp(s.startRadius, 0.25, pullT * pullT);
+          const a = s.angle + pullT * 7.5;
+          s.mesh.position.set(Math.cos(a) * r, s.height * (1 - pullT), Math.sin(a) * r);
+          s.mesh.rotation.y += dt * 8;
+        }
+      } else {
+        const bT = (t - burstPhase) / (1 - burstPhase);
+        const fade = Math.max(0, 1 - bT);
+
+        core.scale.setScalar(Math.max(0.05, 1.4 * fade));
+        accretionDisk.scale.setScalar(1.3 + bT * 2.2);
+        diskMat.opacity = fade * 0.95;
+
+        galaxyWave.scale.setScalar(1 + bT * 6.2);
+        burstMat.opacity = fade * 0.95;
+
+        for (const s of stars) {
+          const r = 0.25 + bT * 3.8;
+          const a = s.angle + 7.5 + bT * 2.0;
+          s.mesh.position.set(Math.cos(a) * r, bT * 0.8, Math.sin(a) * r);
+          s.mesh.material.opacity = fade;
+        }
       }
     },
     isDone() {
       return elapsed >= duration;
     },
     dispose() {
-      scene.remove(group);
-      coreGeo.dispose();
+      scene.remove(root);
+      core.geometry.dispose();
       coreMat.dispose();
-      ringGeoA.dispose();
-      ringMatA.dispose();
-      ringGeoB.dispose();
-      ringMatB.dispose();
-      pGeo.dispose();
-      for (const p of particles) p.mat.dispose();
+      accretionDisk.geometry.dispose();
+      diskMat.dispose();
+      galaxyWave.geometry.dispose();
+      burstMat.dispose();
+      starGeo.dispose();
+      for (const s of stars) s.mesh.material.dispose();
     },
   };
 }

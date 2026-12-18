@@ -37,6 +37,7 @@ export class PieceManager {
 
     this.moveAnimations = [];
     this.kickAnimations = [];
+    this.portalAnimations = [];
     this.burstEffects = [];
     this.landingRipples = [];
     this.trailParticles = [];
@@ -439,6 +440,32 @@ export class PieceManager {
     });
   }
 
+  /**
+   * Hiệu ứng dịch chuyển Cổng Không Gian (Vũ Trụ Skill 2):
+   * Quân cờ thu nhỏ lóe sáng chui vào cổng đi rồi phóng to bùng ra từ cổng đích.
+   */
+  async playPortalTeleport(pieceId, toTrackIndex) {
+    await this.readyPromise;
+    const entry = this.pieces.get(pieceId);
+    if (!entry || typeof toTrackIndex !== 'number') return;
+
+    const dest = getTrackCoord(toTrackIndex);
+    this.moveAnimations = this.moveAnimations.filter((a) => a.pieceId !== pieceId);
+    this.portalAnimations = this.portalAnimations.filter((a) => a.pieceId !== pieceId);
+    entry.isAnimating = true;
+    entry.selectionRing.visible = false;
+
+    this.portalAnimations.push({
+      pieceId,
+      entry,
+      startPos: entry.mesh.position.clone(),
+      endPos: new THREE.Vector3(dest.x, dest.y, dest.z),
+      elapsed: 0,
+      duration: 0.64,
+      warped: false,
+    });
+  }
+
   async playKickAnimation(kickData, onCameraShake) {
     await this.readyPromise;
     const entry = this.pieces.get(kickData.victimPieceId);
@@ -721,6 +748,43 @@ export class PieceManager {
         this.spawnLandingRipple(anim.endPos, 0xf97316, 2.8, 0.45);
         anim.entry.isAnimating = false;
         this.kickAnimations.splice(i, 1);
+      }
+    }
+
+    // 2b. Quân dịch chuyển qua Cổng Không Gian (thu nhỏ vào cổng đi -> bùng ra ở cổng đích)
+    for (let i = this.portalAnimations.length - 1; i >= 0; i--) {
+      const anim = this.portalAnimations[i];
+      anim.elapsed += dt;
+      const t = Math.min(1, anim.elapsed / anim.duration);
+
+      if (t < 0.48) {
+        const p = t / 0.48;
+        const s = Math.max(0.05, 1 - p * 0.95);
+        anim.entry.mesh.scale.set(s, s * (1 + p * 0.6), s);
+        anim.entry.mesh.position.y = anim.startPos.y + p * 0.45;
+        anim.entry.mesh.rotation.y += dt * 12;
+      } else {
+        if (!anim.warped) {
+          anim.warped = true;
+          anim.entry.mesh.position.copy(anim.endPos);
+          this.spawnLandingRipple(anim.endPos, 0xfacc15, 3.0, 0.48);
+        }
+        const p = (t - 0.48) / 0.52;
+        const eased = 1 - Math.pow(1 - p, 3);
+        const s = Math.max(0.08, eased);
+        anim.entry.mesh.scale.set(s, s * (1 + (1 - p) * 0.35), s);
+        anim.entry.mesh.position.y = anim.endPos.y + (1 - eased) * 0.65;
+        anim.entry.mesh.rotation.y += dt * 6 * (1 - p);
+      }
+
+      if (t >= 1) {
+        anim.entry.basePos.copy(anim.endPos);
+        anim.entry.mesh.position.copy(anim.endPos);
+        anim.entry.mesh.scale.set(1, 1, 1);
+        anim.entry.settleTimer = 0.22;
+        anim.entry.selectionRing.position.set(anim.endPos.x, anim.endPos.y + 0.028, anim.endPos.z);
+        anim.entry.isAnimating = false;
+        this.portalAnimations.splice(i, 1);
       }
     }
 
