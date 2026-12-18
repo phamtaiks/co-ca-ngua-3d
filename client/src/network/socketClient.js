@@ -1,0 +1,72 @@
+import { io } from 'socket.io-client';
+
+const DEFAULT_SERVER_URL =
+  import.meta.env.VITE_SERVER_URL ||
+  `http://${typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'localhost'}:3001`;
+
+class SocketClient {
+  constructor() {
+    this.socket = io(DEFAULT_SERVER_URL, {
+      autoConnect: true,
+      transports: ['websocket', 'polling'],
+    });
+  }
+
+  get id() {
+    return this.socket.id;
+  }
+
+  get connected() {
+    return this.socket.connected;
+  }
+
+  on(event, handler) {
+    this.socket.on(event, handler);
+  }
+
+  off(event, handler) {
+    this.socket.off(event, handler);
+  }
+
+  emitWithAck(event, payload = {}) {
+    return new Promise((resolve) => {
+      if (!this.socket.connected) {
+        resolve({ ok: false, error: 'Chưa kết nối tới server (cổng 3001).' });
+        return;
+      }
+      this.socket.timeout(5000).emit(event, payload, (err, response) => {
+        if (err) {
+          resolve({ ok: false, error: 'Server không phản hồi kịp thời.' });
+          return;
+        }
+        resolve(response || { ok: false, error: 'Phản hồi không hợp lệ.' });
+      });
+    });
+  }
+
+  createRoom({ playerName, factionId }) {
+    return this.emitWithAck('room:create', { playerName, factionId });
+  }
+
+  joinRoom({ roomCode, playerName, factionId }) {
+    return this.emitWithAck('room:join', { roomCode, playerName, factionId });
+  }
+
+  leaveRoom() {
+    return this.emitWithAck('room:leave');
+  }
+
+  startGame() {
+    return this.emitWithAck('room:start');
+  }
+
+  rollDice() {
+    return this.emitWithAck('game:roll');
+  }
+
+  sendEmoji(emoji) {
+    return this.emitWithAck('chat:emoji', { emoji });
+  }
+}
+
+export const socketClient = new SocketClient();
