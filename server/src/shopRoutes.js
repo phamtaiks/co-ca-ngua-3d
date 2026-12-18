@@ -99,6 +99,15 @@ router.post('/shop/buy', requireSupabase, requireAuth, async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Bạn đã sở hữu vật phẩm này rồi.' });
     }
 
+    const reqLevel = Math.max(1, Number(item.unlockLevel) || 1);
+    const playerLevel = Math.max(1, Number(state.profile.level) || 1);
+    if (playerLevel < reqLevel) {
+      return res.status(403).json({
+        ok: false,
+        error: `Cần đạt cấp Lv.${reqLevel} để mở khóa mua "${item.name}" (hiện tại Lv.${playerLevel}).`,
+      });
+    }
+
     const currentGold = state.profile.gold;
     if (currentGold < item.price) {
       return res.status(400).json({

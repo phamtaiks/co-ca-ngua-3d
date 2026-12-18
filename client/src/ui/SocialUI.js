@@ -1,5 +1,11 @@
 import { getCosmeticTierByLevel } from '../../../shared/cosmetics.js';
-import { EMOTE_PACKS, getStreakTier } from '../../../shared/social.js';
+import {
+  ANIME_STICKER_PACKS,
+  EMOTE_PACKS,
+  formatStickerToken,
+  getStreakTier,
+  parseStickerToken,
+} from '../../../shared/social.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -24,6 +30,8 @@ export class SocialUI {
     this.selectedFriendId = null;
     this.dmMessages = [];
     this.showEmotePicker = false;
+    this.pickerTab = 'sticker'; // 'sticker' | 'emote'
+    this.activeHeroTab = ANIME_STICKER_PACKS[0].id;
     this.isDevMode =
       typeof window !== 'undefined' &&
       new URLSearchParams(window.location.search).get('dev') === '1';
@@ -406,34 +414,70 @@ export class SocialUI {
         : this.dmMessages
             .map((m) => {
               const mine = m.senderId === this.profile.id;
+              const sticker = parseStickerToken(m.content);
+              if (sticker) {
+                return `<div class="dm-bubble dm-bubble-sticker ${mine ? 'mine' : 'theirs'}"><img class="chat-sticker-img dm-sticker-img" src="${sticker.src}" alt="${escapeHtml(sticker.label)}" title="${escapeHtml(sticker.label)}" loading="lazy" /></div>`;
+              }
               return `<div class="dm-bubble ${mine ? 'mine' : 'theirs'}">${escapeHtml(m.content)}</div>`;
             })
             .join('');
 
+    const activeStickerPack =
+      ANIME_STICKER_PACKS.find((pk) => pk.id === this.activeHeroTab) || ANIME_STICKER_PACKS[0];
+
     const emotePickerHtml = this.showEmotePicker
       ? `
         <div class="dm-emote-tray">
-          ${EMOTE_PACKS.map((pack) => {
-            const unlocked = myLevel >= pack.unlockLevel;
-            return `
-              <div class="dm-emote-group">
-                <div class="dm-emote-label" style="color:${pack.accentHex};">
-                  ${pack.name} ${unlocked ? '' : `(🔒 Lv.${pack.unlockLevel})`}
+          <div class="dm-picker-tabs">
+            <button type="button" class="dm-picker-tab ${this.pickerTab === 'sticker' ? 'active' : ''}" data-ptab="sticker">🎌 Sticker Anime</button>
+            <button type="button" class="dm-picker-tab ${this.pickerTab === 'emote' ? 'active' : ''}" data-ptab="emote">😄 Icon Cấp Độ</button>
+          </div>
+          ${
+            this.pickerTab === 'sticker'
+              ? `
+                <div class="sticker-hero-tabs">
+                  ${ANIME_STICKER_PACKS.map(
+                    (pk) => `
+                      <button type="button" class="sticker-hero-tab ${pk.id === activeStickerPack.id ? 'active' : ''}" data-hero="${pk.id}">
+                        ${pk.icon} ${pk.name}
+                      </button>
+                    `
+                  ).join('')}
                 </div>
-                <div class="dm-emote-grid">
-                  ${pack.emotes
+                <div class="sticker-grid-6">
+                  ${activeStickerPack.stickers
                     .map(
-                      (em) => `
-                        <button type="button" class="dm-emote-btn ${unlocked ? '' : 'locked'}" data-em="${em}" ${
-                          unlocked ? '' : `disabled title="Mở khóa ở Lv.${pack.unlockLevel}"`
-                        }>${em}</button>
+                      (st) => `
+                        <button type="button" class="sticker-pick-btn" data-sticker="${st.id}" title="${st.label}">
+                          <img src="${st.src}" alt="${st.label}" loading="lazy" />
+                        </button>
                       `
                     )
                     .join('')}
                 </div>
-              </div>
-            `;
-          }).join('')}
+              `
+              : EMOTE_PACKS.map((pack) => {
+                  const unlocked = myLevel >= pack.unlockLevel;
+                  return `
+                    <div class="dm-emote-group">
+                      <div class="dm-emote-label" style="color:${pack.accentHex};">
+                        ${pack.name} ${unlocked ? '' : `(🔒 Lv.${pack.unlockLevel})`}
+                      </div>
+                      <div class="dm-emote-grid">
+                        ${pack.emotes
+                          .map(
+                            (em) => `
+                              <button type="button" class="dm-emote-btn ${unlocked ? '' : 'locked'}" data-em="${em}" ${
+                                unlocked ? '' : `disabled title="Mở khóa ở Lv.${pack.unlockLevel}"`
+                              }>${em}</button>
+                            `
+                          )
+                          .join('')}
+                      </div>
+                    </div>
+                  `;
+                }).join('')
+          }
         </div>
       `
       : '';
@@ -471,6 +515,28 @@ export class SocialUI {
     this.dmPaneEl.querySelector('#dm-btn-emote').addEventListener('click', () => {
       this.showEmotePicker = !this.showEmotePicker;
       this.renderDmPane();
+    });
+
+    this.dmPaneEl.querySelectorAll('.dm-picker-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.pickerTab = btn.dataset.ptab;
+        this.renderDmPane();
+      });
+    });
+
+    this.dmPaneEl.querySelectorAll('.sticker-hero-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.activeHeroTab = btn.dataset.hero;
+        this.renderDmPane();
+      });
+    });
+
+    this.dmPaneEl.querySelectorAll('.sticker-pick-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const sid = btn.dataset.sticker;
+        this.showEmotePicker = false;
+        await this.handlers.onSendDm?.(p.id, formatStickerToken(sid));
+      });
     });
 
     this.dmPaneEl.querySelectorAll('.dm-emote-btn:not(:disabled)').forEach((btn) => {

@@ -2,6 +2,7 @@ import './ui/styles.css';
 import { FACTIONS, FACTION_IDS } from '../../shared/factions.js';
 import { getBackgroundById } from '../../shared/backgrounds.js';
 import { createDefaultSkillLevels, getSkillDef } from '../../shared/skills.js';
+import { getAnimeSticker, parseStickerToken } from '../../shared/social.js';
 import { SceneManager } from './scene/SceneManager.js';
 import { socketClient } from './network/socketClient.js';
 import { authClient } from './network/authClient.js';
@@ -128,6 +129,7 @@ function applyProfileState(profile, skillLevels = null) {
   }
   shopUI.setState({
     isLoggedIn: Boolean(currentProfile),
+    level: currentProfile?.level || 1,
     gold: currentProfile?.gold ?? 0,
     streakFreezes: currentProfile?.streakFreezes ?? 0,
     equippedDice: currentProfile?.equippedDice || 'classic',
@@ -156,6 +158,7 @@ async function refreshShopState() {
     } else {
       shopUI.setState({
         isLoggedIn: true,
+        level: currentProfile?.level || 1,
         gold: res.gold,
         streakFreezes: res.streakFreezes,
         equippedDice: res.equippedDice,
@@ -1293,7 +1296,9 @@ socketClient.on('dm:receive', (data) => {
     audioManager.play('notify');
     profileUI.setSocialBadgeCount(socialUI.getBadgeCount());
     if (!socialUI.isOpen()) {
-      hudUI.showFloatingToast(`💬 Tin nhắn riêng mới: "${data.message.content.slice(0, 32)}"`);
+      const st = parseStickerToken(data.message.content);
+      const preview = st ? `🎌 [${st.label}]` : `"${data.message.content.slice(0, 32)}"`;
+      hudUI.showFloatingToast(`💬 Tin nhắn riêng mới: ${preview}`);
     }
   }
 });
@@ -1306,7 +1311,11 @@ socketClient.on('social:room_invite', (invite) => {
 socketClient.on('match:emote', (evt) => {
   audioManager.play('emote');
   hudUI.showPlayerEmoteBubble(evt);
-  hudUI.appendLog(`${evt.playerName}: ${evt.value}`);
+  const logLabel =
+    evt.kind === 'sticker'
+      ? `🎌 ${getAnimeSticker(evt.value)?.label || 'Sticker Anime'}`
+      : evt.value;
+  hudUI.appendLog(`${evt.playerName}: ${logLabel}`);
 });
 
 if (socketClient.connected) {

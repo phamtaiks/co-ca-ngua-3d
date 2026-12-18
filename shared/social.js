@@ -127,3 +127,55 @@ export function isEmoteUnlocked(emote, level = 1) {
 export function isQuickChatValid(text) {
   return QUICK_CHAT_PHRASES.includes(text);
 }
+
+// ================= BỘ 36 STICKER ANIME (6 NHÂN VẬT x 6 BIỂU CẢM) =================
+const ANIME_POSES = [
+  { key: 'idle', label: 'Chào' },
+  { key: 'run', label: 'Chạy' },
+  { key: 'attack', label: 'Đánh' },
+  { key: 'special', label: 'Chiêu' },
+  { key: 'ultimate', label: 'Tuyệt Kỹ' },
+  { key: 'victory', label: 'Thắng' },
+];
+
+export const ANIME_STICKER_PACKS = [
+  { id: 'doraemon', name: 'Doraemon', icon: '🔔', accentHex: '#38bdf8' },
+  { id: 'naruto', name: 'Naruto', icon: '🦊', accentHex: '#fb923c' },
+  { id: 'luffy', name: 'Luffy', icon: '🏴‍☠️', accentHex: '#f87171' },
+  { id: 'goku', name: 'Goku', icon: '🐉', accentHex: '#facc15' },
+  { id: 'tanjiro', name: 'Tanjiro', icon: '🔥', accentHex: '#34d399' },
+  { id: 'gojo', name: 'Gojo Satoru', icon: '♾️', accentHex: '#c084fc' },
+].map((hero) => ({
+  ...hero,
+  stickers: ANIME_POSES.map((pose) => ({
+    id: `${hero.id}_${pose.key}`,
+    heroId: hero.id,
+    label: `${hero.name} - ${pose.label}`,
+    src: `/stickers/${hero.id}_${pose.key}.png`,
+  })),
+}));
+
+const ANIME_STICKER_MAP = new Map();
+for (const pack of ANIME_STICKER_PACKS) {
+  for (const st of pack.stickers) {
+    ANIME_STICKER_MAP.set(st.id, st);
+  }
+}
+
+export function getAnimeSticker(id) {
+  return ANIME_STICKER_MAP.get(String(id || '').trim()) || null;
+}
+
+export function isAnimeStickerValid(id) {
+  return ANIME_STICKER_MAP.has(String(id || '').trim());
+}
+
+export function formatStickerToken(id) {
+  return `[sticker:${id}]`;
+}
+
+export function parseStickerToken(text) {
+  const m = /^\[sticker:([a-z0-9_]+)\]$/i.exec(String(text || '').trim());
+  if (!m) return null;
+  return getAnimeSticker(m[1]);
+}

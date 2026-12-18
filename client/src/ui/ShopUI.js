@@ -5,6 +5,7 @@ export class ShopUI {
     this.handlers = handlers;
     this.activeTab = 'dice';
     this.isLoggedIn = false;
+    this.level = 1;
     this.gold = 0;
     this.streakFreezes = 0;
     this.equippedDice = 'classic';
@@ -57,8 +58,17 @@ export class ShopUI {
     });
   }
 
-  setState({ isLoggedIn = false, gold = 0, streakFreezes = 0, equippedDice = 'classic', equippedTrail = 'none', ownedItems = ['classic', 'none'] }) {
+  setState({
+    isLoggedIn = false,
+    level = 1,
+    gold = 0,
+    streakFreezes = 0,
+    equippedDice = 'classic',
+    equippedTrail = 'none',
+    ownedItems = ['classic', 'none'],
+  }) {
     this.isLoggedIn = Boolean(isLoggedIn);
+    this.level = Math.max(1, Number(level) || 1);
     this.gold = Math.max(0, Number(gold) || 0);
     this.streakFreezes = Math.max(0, Number(streakFreezes) || 0);
     this.equippedDice = equippedDice || 'classic';
@@ -115,10 +125,14 @@ export class ShopUI {
         (item.category === 'dice' && this.equippedDice === item.key) ||
         (item.category === 'trail' && this.equippedTrail === item.key);
       const isBusy = this.busyKey === item.key;
+      const reqLevel = Math.max(1, Number(item.unlockLevel) || 1);
+      const isLevelLocked = !isOwned && reqLevel > 1 && this.level < reqLevel;
       const canAfford = this.gold >= item.price;
 
       const card = document.createElement('div');
-      card.className = `shop-card ${isEquipped ? 'equipped' : ''} ${isOwned ? 'owned' : ''}`;
+      card.className = `shop-card ${isEquipped ? 'equipped' : ''} ${isOwned ? 'owned' : ''} ${
+        isLevelLocked ? 'level-locked' : ''
+      }`;
       card.style.setProperty('--shop-accent', item.accentHex || '#facc15');
 
       let badgeHtml = '';
@@ -128,6 +142,10 @@ export class ShopUI {
         badgeHtml = `<span class="shop-badge count">Đang có: ${this.streakFreezes}</span>`;
       } else if (isOwned) {
         badgeHtml = `<span class="shop-badge owned">Đã sở hữu</span>`;
+      } else if (reqLevel > 1) {
+        badgeHtml = `<span class="shop-badge ${isLevelLocked ? 'locked-lv' : 'unlock-lv'}">${
+          isLevelLocked ? `🔒 Lv.${reqLevel}` : `✨ Mở Lv.${reqLevel}`
+        }</span>`;
       }
 
       let actionBtnHtml = '';
@@ -137,22 +155,30 @@ export class ShopUI {
         actionBtnHtml = `<button type="button" class="btn btn-ghost shop-act-btn" disabled>✓ Đang trang bị</button>`;
       } else if (isOwned) {
         actionBtnHtml = `<button type="button" class="btn btn-primary shop-act-btn" data-act="equip" ${isBusy ? 'disabled' : ''}>${isBusy ? 'Đang lưu...' : '⚡ Trang bị'}</button>`;
+      } else if (isLevelLocked) {
+        actionBtnHtml = `<button type="button" class="btn btn-ghost shop-act-btn" disabled>🔒 Yêu cầu Lv.${reqLevel}</button>`;
       } else {
         actionBtnHtml = `<button type="button" class="btn btn-gold shop-act-btn" data-act="buy" ${isBusy || !canAfford ? 'disabled' : ''}>${
           isBusy ? 'Đang mua...' : `💰 Mua (${item.price} Vàng)`
         }</button>`;
       }
 
+      const previewArtHtml = item.previewImage
+        ? `<img class="shop-preview-img" src="${item.previewImage}" alt="${item.name}" loading="lazy" />`
+        : `<span class="shop-preview-icon">${item.icon}</span>`;
+
       card.innerHTML = `
-        <div class="shop-preview" style="background:${item.previewGradient};">
-          <span class="shop-preview-icon">${item.icon}</span>
+        <div class="shop-preview ${item.previewImage ? 'has-img' : ''}" style="background:${item.previewGradient};">
+          ${previewArtHtml}
           ${badgeHtml}
         </div>
         <div class="shop-card-body">
           <div class="shop-item-name">${item.name}</div>
           <div class="shop-item-desc">${item.description}</div>
           <div class="shop-card-foot">
-            <span class="shop-price-tag">${item.price === 0 ? 'Miễn phí' : `💰 ${item.price} Vàng`}</span>
+            <span class="shop-price-tag">${item.price === 0 ? 'Miễn phí' : `💰 ${item.price} Vàng`}${
+        reqLevel > 1 ? ` · Lv.${reqLevel}` : ''
+      }</span>
             ${actionBtnHtml}
           </div>
         </div>

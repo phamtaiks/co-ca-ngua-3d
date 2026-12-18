@@ -1,11 +1,16 @@
-import { EMOTE_PACKS, QUICK_CHAT_PHRASES } from '../../../shared/social.js';
+import {
+  ANIME_STICKER_PACKS,
+  EMOTE_PACKS,
+  QUICK_CHAT_PHRASES,
+} from '../../../shared/social.js';
 
 export class MatchEmoteUI {
   constructor(popoverHostEl, triggerBtnEl, handlers) {
     this.popoverHostEl = popoverHostEl;
     this.triggerBtnEl = triggerBtnEl;
     this.handlers = handlers;
-    this.activeTab = 'text'; // 'text' | 'emote'
+    this.activeTab = 'sticker'; // 'sticker' | 'text' | 'emote'
+    this.activeHeroTab = ANIME_STICKER_PACKS[0].id;
     this.accountLevel = 1;
     this.isOpen = false;
 
@@ -19,8 +24,9 @@ export class MatchEmoteUI {
     el.className = 'glass match-emote-popover hidden';
     el.innerHTML = `
       <div class="me-tabs">
-        <button type="button" class="me-tab-btn active" data-tab="text">💬 Chat Nhanh</button>
-        <button type="button" class="me-tab-btn" data-tab="emote">😄 Icon Cấp Độ</button>
+        <button type="button" class="me-tab-btn active" data-tab="sticker">🎌 Anime</button>
+        <button type="button" class="me-tab-btn" data-tab="text">💬 Chat</button>
+        <button type="button" class="me-tab-btn" data-tab="emote">😄 Icon</button>
       </div>
       <div id="me-content" class="me-content"></div>
     `;
@@ -64,6 +70,48 @@ export class MatchEmoteUI {
 
   render() {
     this.tabBtns.forEach((b) => b.classList.toggle('active', b.dataset.tab === this.activeTab));
+
+    if (this.activeTab === 'sticker') {
+      const pack =
+        ANIME_STICKER_PACKS.find((p) => p.id === this.activeHeroTab) || ANIME_STICKER_PACKS[0];
+      this.contentEl.innerHTML = `
+        <div class="sticker-hero-tabs">
+          ${ANIME_STICKER_PACKS.map(
+            (p) => `
+              <button type="button" class="sticker-hero-tab ${p.id === pack.id ? 'active' : ''}" data-hero="${p.id}">
+                ${p.icon} ${p.name}
+              </button>
+            `
+          ).join('')}
+        </div>
+        <div class="sticker-grid-3">
+          ${pack.stickers
+            .map(
+              (st) => `
+                <button type="button" class="sticker-pick-btn" data-sticker="${st.id}" title="${st.label}">
+                  <img src="${st.src}" alt="${st.label}" loading="lazy" />
+                </button>
+              `
+            )
+            .join('')}
+        </div>
+      `;
+
+      this.contentEl.querySelectorAll('.sticker-hero-tab').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.activeHeroTab = btn.dataset.hero;
+          this.render();
+        });
+      });
+
+      this.contentEl.querySelectorAll('.sticker-pick-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.handlers.onSendMatchEmote?.({ kind: 'sticker', value: btn.dataset.sticker });
+          this.close();
+        });
+      });
+      return;
+    }
 
     if (this.activeTab === 'text') {
       this.contentEl.innerHTML = `<div class="me-phrases-list">${QUICK_CHAT_PHRASES.map(

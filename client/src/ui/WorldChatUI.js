@@ -1,4 +1,9 @@
 import { getCosmeticTierByLevel } from '../../../shared/cosmetics.js';
+import {
+  ANIME_STICKER_PACKS,
+  formatStickerToken,
+  parseStickerToken,
+} from '../../../shared/social.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -16,6 +21,8 @@ export class WorldChatUI {
     this.unreadWhileCollapsed = 0;
     this.currentProfile = null;
     this.openPopupSenderId = null;
+    this.showStickerTray = false;
+    this.activeHeroTab = ANIME_STICKER_PACKS[0].id;
 
     this.createWidget();
     this.bindEvents();
@@ -36,8 +43,10 @@ export class WorldChatUI {
 
       <div id="wc-body" class="world-chat-body hidden">
         <div id="wc-messages" class="world-chat-messages"></div>
+        <div id="wc-sticker-tray" class="chat-sticker-tray hidden"></div>
         <div id="wc-error" class="wc-error"></div>
         <form id="wc-form" class="world-chat-form">
+          <button id="wc-sticker-btn" type="button" class="btn btn-ghost" style="padding:6px 8px; font-size:13px;" title="Sticker Anime">🎌</button>
           <input id="wc-input" class="text-input" type="text" maxlength="200" placeholder="Nhắn tin toàn server..." style="padding:7px 10px; font-size:12px;" />
           <button id="wc-send-btn" type="submit" class="btn btn-primary" style="padding:7px 12px; font-size:12px;">Gửi</button>
         </form>
@@ -51,6 +60,8 @@ export class WorldChatUI {
     this.unreadDot = el.querySelector('#wc-unread-dot');
     this.bodyEl = el.querySelector('#wc-body');
     this.messagesEl = el.querySelector('#wc-messages');
+    this.stickerTrayEl = el.querySelector('#wc-sticker-tray');
+    this.stickerBtn = el.querySelector('#wc-sticker-btn');
     this.errorEl = el.querySelector('#wc-error');
     this.formEl = el.querySelector('#wc-form');
     this.inputEl = el.querySelector('#wc-input');
@@ -60,6 +71,16 @@ export class WorldChatUI {
   bindEvents() {
     this.headerEl.addEventListener('click', () => {
       this.setCollapsed(!this.collapsed);
+    });
+
+    this.stickerBtn.addEventListener('click', () => {
+      this.errorEl.textContent = '';
+      if (!this.currentProfile) {
+        this.errorEl.textContent = 'Hãy đăng nhập để thả Sticker Anime!';
+        return;
+      }
+      this.showStickerTray = !this.showStickerTray;
+      this.renderStickerTray();
     });
 
     this.formEl.addEventListener('submit', async (e) => {
@@ -196,11 +217,70 @@ export class WorldChatUI {
                     : ''
                 }
               </div>
-              <div class="wc-msg-text">${escapeHtml(m.content)}</div>
+              <div class="wc-msg-text">${this.renderMessageContent(m.content)}</div>
             </div>
           </div>
         `;
       })
       .join('');
+  }
+
+  renderMessageContent(content) {
+    const sticker = parseStickerToken(content);
+    if (sticker) {
+      return `<img class="chat-sticker-img" src="${sticker.src}" alt="${escapeHtml(sticker.label)}" title="${escapeHtml(sticker.label)}" loading="lazy" />`;
+    }
+    return escapeHtml(content);
+  }
+
+  renderStickerTray() {
+    this.stickerTrayEl.classList.toggle('hidden', !this.showStickerTray);
+    if (!this.showStickerTray) return;
+
+    const activePack =
+      ANIME_STICKER_PACKS.find((p) => p.id === this.activeHeroTab) || ANIME_STICKER_PACKS[0];
+
+    this.stickerTrayEl.innerHTML = `
+      <div class="sticker-hero-tabs">
+        ${ANIME_STICKER_PACKS.map(
+          (p) => `
+            <button type="button" class="sticker-hero-tab ${p.id === activePack.id ? 'active' : ''}" data-hero="${p.id}" title="${p.name}">
+              ${p.icon} ${p.name}
+            </button>
+          `
+        ).join('')}
+      </div>
+      <div class="sticker-grid-6">
+        ${activePack.stickers
+          .map(
+            (st) => `
+              <button type="button" class="sticker-pick-btn" data-sticker="${st.id}" title="${st.label}">
+                <img src="${st.src}" alt="${st.label}" loading="lazy" />
+              </button>
+            `
+          )
+          .join('')}
+      </div>
+    `;
+
+    this.stickerTrayEl.querySelectorAll('.sticker-hero-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.activeHeroTab = btn.dataset.hero;
+        this.renderStickerTray();
+      });
+    });
+
+    this.stickerTrayEl.querySelectorAll('.sticker-pick-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const sid = btn.dataset.sticker;
+        this.showStickerTray = false;
+        this.renderStickerTray();
+        this.errorEl.textContent = '';
+        const res = await this.handlers.onSendMessage?.(formatStickerToken(sid));
+        if (!res?.ok) {
+          this.errorEl.textContent = res?.error || 'Không gửi được sticker.';
+        }
+      });
+    });
   }
 }

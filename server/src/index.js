@@ -6,7 +6,7 @@ import cors from 'cors';
 import { Server } from 'socket.io';
 import { FACTIONS, FACTION_IDS } from '../../shared/factions.js';
 import { calculateMatchGold, getRankTier } from '../../shared/rank.js';
-import { isEmoteUnlocked, isQuickChatValid } from '../../shared/social.js';
+import { isAnimeStickerValid, isEmoteUnlocked, isQuickChatValid } from '../../shared/social.js';
 import {
   applyMove,
   computeMatchStandings,
@@ -1840,12 +1840,16 @@ io.on('connection', (socket) => {
       return reply({ ok: false, error: 'Chờ 2 giây trước khi gửi tiếp!' });
     }
 
-    const kind = payload.kind === 'text' ? 'text' : 'emote';
+    const kind = payload.kind === 'text' ? 'text' : payload.kind === 'sticker' ? 'sticker' : 'emote';
     const value = String(payload.value || '').trim();
 
     if (kind === 'text') {
       if (!isQuickChatValid(value)) {
         return reply({ ok: false, error: 'Câu chat nhanh không hợp lệ.' });
+      }
+    } else if (kind === 'sticker') {
+      if (!isAnimeStickerValid(value)) {
+        return reply({ ok: false, error: 'Sticker Anime không hợp lệ.' });
       }
     } else {
       if (!isEmoteUnlocked(value, player.accountLevel || 1)) {

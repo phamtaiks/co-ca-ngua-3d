@@ -1,6 +1,7 @@
 import { FACTIONS } from '../../../shared/factions.js';
 import { getSkillDef, SKILL_SLOT_2_UNLOCK_LEVEL } from '../../../shared/skills.js';
 import { getCosmeticTierByLevel } from '../../../shared/cosmetics.js';
+import { getAnimeSticker } from '../../../shared/social.js';
 
 export class HudUI {
   constructor(rootEl, toastStageEl, handlers) {
@@ -449,10 +450,24 @@ export class HudUI {
     if (existing) existing.remove();
 
     const bubble = document.createElement('div');
-    bubble.className = `hud-emote-bubble ${evt.kind === 'emote' ? 'kind-emote' : 'kind-text'}`;
-    bubble.textContent = evt.value;
+    if (evt.kind === 'sticker') {
+      const sticker = getAnimeSticker(evt.value);
+      bubble.className = 'hud-emote-bubble kind-sticker';
+      if (sticker) {
+        const img = document.createElement('img');
+        img.src = sticker.src;
+        img.alt = sticker.label;
+        img.className = 'hud-sticker-bubble-img';
+        bubble.appendChild(img);
+      } else {
+        bubble.textContent = '🎌';
+      }
+    } else {
+      bubble.className = `hud-emote-bubble ${evt.kind === 'emote' ? 'kind-emote' : 'kind-text'}`;
+      bubble.textContent = evt.value;
+    }
     chip.appendChild(bubble);
-    setTimeout(() => bubble.remove(), 2700);
+    setTimeout(() => bubble.remove(), 2900);
   }
 
   showFloatingToast(text, { borderColor = '', extraClass = '' } = {}) {
