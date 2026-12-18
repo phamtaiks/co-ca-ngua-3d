@@ -52,6 +52,10 @@ class SocketClient {
     return this.emitWithAck('room:join', { roomCode, playerName, factionId });
   }
 
+  fillBots() {
+    return this.emitWithAck('room:fill_bots');
+  }
+
   leaveRoom() {
     return this.emitWithAck('room:leave');
   }
@@ -62,6 +66,10 @@ class SocketClient {
 
   rollDice() {
     return this.emitWithAck('game:roll');
+  }
+
+  movePiece(pieceId) {
+    return this.emitWithAck('game:move', { pieceId });
   }
 
   sendEmoji(emoji) {

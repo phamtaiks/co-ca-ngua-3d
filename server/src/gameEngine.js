@@ -1,0 +1,349 @@
+import crypto from 'node:crypto';
+import {
+  FACTION_TRACK_CONFIG,
+  HOME_STEPS,
+  PIECES_PER_FACTION,
+  TRACK_LENGTH,
+} from '../../shared/boardLayout.js';
+
+export function rollDicePair() {
+  const d1 = crypto.randomInt(1, 7);
+  const d2 = crypto.randomInt(1, 7);
+  const total = d1 + d2;
+  const isDouble = d1 === d2;
+  const isOneSix = (d1 === 1 && d2 === 6) || (d1 === 6 && d2 === 1);
+  const canSpawn = isDouble || isOneSix;
+
+  return {
+    dice: [d1, d2],
+    total,
+    isDouble,
+    isOneSix,
+    canSpawn,
+    bonusTurn: canSpawn,
+  };
+}
+
+export function createInitialGameState(players) {
+  const pieces = [];
+  for (const player of players) {
+    for (let i = 0; i < PIECES_PER_FACTION; i++) {
+      pieces.push({
+        id: `${player.factionId}_${i}`,
+        factionId: player.factionId,
+        pieceIndex: i,
+        state: 'stable', // 'stable' | 'track' | 'home'
+        progress: -1, // 0..55 trên đường vòng ngoài
+        trackIndex: null, // 0..55 tọa độ tuyệt đối
+        homeStep: 0, // 1..6 bậc thang về đích
+      });
+    }
+  }
+
+  return {
+    pieces,
+    winnerFactionId: null,
+  };
+}
+
+function getPieceAtTrackIndex(pieces, trackIndex) {
+  return pieces.find((p) => p.state === 'track' && p.trackIndex === trackIndex) || null;
+}
+
+function getOwnPieceAtHomeStep(pieces, factionId, step) {
+  return (
+    pieces.find(
+      (p) => p.factionId === factionId && p.state === 'home' && p.homeStep === step
+    ) || null
+  );
+}
+
+function isTrackPathBlocked(pieces, startIndex, fromProgress, steps) {
+  for (let s = 1; s < steps; s++) {
+    const midIndex = (startIndex + fromProgress + s) % TRACK_LENGTH;
+    if (getPieceAtTrackIndex(pieces, midIndex)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isHomePathBlocked(pieces, factionId, fromStep, toStep) {
+  for (let step = fromStep + 1; step <= toStep; step++) {
+    if (getOwnPieceAtHomeStep(pieces, factionId, step)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Tính danh sách toàn bộ nước đi hợp lệ của 1 phe dựa trên kết quả 2 viên xúc xắc.
+ */
+export function computeValidMoves(gameState, factionId, roll) {
+  const cfg = FACTION_TRACK_CONFIG[factionId];
+  if (!cfg) return [];
+
+  const [d1, d2] = roll.dice;
+  const total = roll.total;
+  const highDie = Math.max(d1, d2);
+  const lowDie = Math.min(d1, d2);
+
+  const pieces = gameState.pieces;
+  const myPieces = pieces.filter((p) => p.factionId === factionId);
+  const validMoves = [];
+
+  for (const piece of myPieces) {
+    // 1. Ra chuồng (khi đổ đôi hoặc cặp 1-6)
+    if (piece.state === 'stable') {
+      if (!roll.canSpawn) continue;
+
+      const occupant = getPieceAtTrackIndex(pieces, cfg.startIndex);
+      if (occupant && occupant.factionId === factionId) {
+        continue; // Bị quân mình chắn ngay ô xuất quân
+      }
+
+      validMoves.push({
+        pieceId: piece.id,
+        pieceIndex: piece.pieceIndex,
+        factionId,
+        type: 'spawn',
+        from: { state: 'stable', slotIndex: piece.pieceIndex },
+        to: { state: 'track', trackIndex: cfg.startIndex, progress: 0 },
+        path: [{ type: 'track', index: cfg.startIndex }],
+        kickTarget: occupant
+          ? {
+              pieceId: occupant.id,
+              factionId: occupant.factionId,
+              pieceIndex: occupant.pieceIndex,
+              trackIndex: occupant.trackIndex,
+              progress: occupant.progress,
+            }
+          : null,
+        description: occupant
+          ? `Xuất quân #${piece.pieceIndex + 1} và ĐÁ quân địch tại ô xuất phát!`
+          : `Xuất quân #${piece.pieceIndex + 1} ra ô xuất phát`,
+      });
+      continue;
+    }
+
+    // 2. Di chuyển trên đường vòng ngoài 56 ô
+    if (piece.state === 'track') {
+      const targetProgress = piece.progress + total;
+
+      // 2a. Vẫn nằm trên đường vòng ngoài (0..55)
+      if (targetProgress <= TRACK_LENGTH - 1) {
+        if (isTrackPathBlocked(pieces, cfg.startIndex, piece.progress, total)) {
+          continue; // Không được nhảy qua đầu quân khác
+        }
+
+        const destIndex = (cfg.startIndex + targetProgress) % TRACK_LENGTH;
+        const occupant = getPieceAtTrackIndex(pieces, destIndex);
+        if (occupant && occupant.factionId === factionId) {
+          continue; // Không đè lên quân mình
+        }
+
+        const path = [];
+        for (let s = 1; s <= total; s++) {
+          path.push({
+            type: 'track',
+            index: (cfg.startIndex + piece.progress + s) % TRACK_LENGTH,
+          });
+        }
+
+        validMoves.push({
+          pieceId: piece.id,
+          pieceIndex: piece.pieceIndex,
+          factionId,
+          type: 'move',
+          from: {
+            state: 'track',
+            trackIndex: piece.trackIndex,
+            progress: piece.progress,
+          },
+          to: {
+            state: 'track',
+            trackIndex: destIndex,
+            progress: targetProgress,
+          },
+          path,
+          kickTarget: occupant
+            ? {
+                pieceId: occupant.id,
+                factionId: occupant.factionId,
+                pieceIndex: occupant.pieceIndex,
+                trackIndex: occupant.trackIndex,
+                progress: occupant.progress,
+              }
+            : null,
+          description: occupant
+            ? `Quân #${piece.pieceIndex + 1} tiến ${total} bước và ĐÁ quân địch!`
+            : `Quân #${piece.pieceIndex + 1} tiến ${total} bước`,
+        });
+        continue;
+      }
+
+      // 2b. Rẽ vào chuồng đích (bậc 1 -> 6)
+      const stepsToEntry = TRACK_LENGTH - 1 - piece.progress; // số bước cần để tới cửa chuồng (progress 55)
+      let outerBlocked = false;
+      for (let s = 1; s <= stepsToEntry; s++) {
+        const midIndex = (cfg.startIndex + piece.progress + s) % TRACK_LENGTH;
+        if (getPieceAtTrackIndex(pieces, midIndex)) {
+          outerBlocked = true;
+          break;
+        }
+      }
+      if (outerBlocked) continue;
+
+      const candidateSteps = [];
+      const exactHomeStep = targetProgress - (TRACK_LENGTH - 1);
+      if (exactHomeStep >= 1 && exactHomeStep <= HOME_STEPS) {
+        candidateSteps.push(exactHomeStep);
+      } else if (piece.progress === TRACK_LENGTH - 1) {
+        // Đứng ngay trước cửa chuồng: nếu tổng > 6 thì ưu tiên vào bậc theo viên lớn hoặc viên nhỏ
+        candidateSteps.push(highDie);
+        if (lowDie !== highDie) candidateSteps.push(lowDie);
+      }
+
+      let chosenHomeStep = null;
+      for (const step of candidateSteps) {
+        if (step >= 1 && step <= HOME_STEPS && !isHomePathBlocked(pieces, factionId, 0, step)) {
+          chosenHomeStep = step;
+          break;
+        }
+      }
+
+      if (chosenHomeStep !== null) {
+        const path = [];
+        for (let s = 1; s <= stepsToEntry; s++) {
+          path.push({
+            type: 'track',
+            index: (cfg.startIndex + piece.progress + s) % TRACK_LENGTH,
+          });
+        }
+        for (let step = 1; step <= chosenHomeStep; step++) {
+          path.push({ type: 'home', step });
+        }
+
+        validMoves.push({
+          pieceId: piece.id,
+          pieceIndex: piece.pieceIndex,
+          factionId,
+          type: 'enter_home',
+          from: {
+            state: 'track',
+            trackIndex: piece.trackIndex,
+            progress: piece.progress,
+          },
+          to: {
+            state: 'home',
+            homeStep: chosenHomeStep,
+          },
+          path,
+          kickTarget: null,
+          description: `Quân #${piece.pieceIndex + 1} vào chuồng đích bậc ${chosenHomeStep}!`,
+        });
+      }
+      continue;
+    }
+
+    // 3. Leo bậc cao hơn trong chuồng đích (bậc 1 -> 6, không nhảy qua hay đè quân mình)
+    if (piece.state === 'home' && piece.homeStep < HOME_STEPS) {
+      const candidates = [total, highDie, lowDie];
+      const tried = new Set();
+      let chosenTargetStep = null;
+
+      for (const inc of candidates) {
+        if (tried.has(inc)) continue;
+        tried.add(inc);
+        const nextStep = piece.homeStep + inc;
+        if (
+          nextStep <= HOME_STEPS &&
+          !isHomePathBlocked(pieces, factionId, piece.homeStep, nextStep)
+        ) {
+          chosenTargetStep = nextStep;
+          break;
+        }
+      }
+
+      if (chosenTargetStep !== null) {
+        const path = [];
+        for (let step = piece.homeStep + 1; step <= chosenTargetStep; step++) {
+          path.push({ type: 'home', step });
+        }
+
+        validMoves.push({
+          pieceId: piece.id,
+          pieceIndex: piece.pieceIndex,
+          factionId,
+          type: 'climb_home',
+          from: { state: 'home', homeStep: piece.homeStep },
+          to: { state: 'home', homeStep: chosenTargetStep },
+          path,
+          kickTarget: null,
+          description: `Quân #${piece.pieceIndex + 1} leo lên bậc ${chosenTargetStep}`,
+        });
+      }
+    }
+  }
+
+  return validMoves;
+}
+
+/**
+ * Thực thi nước đi đã xác thực trên server, xử lý đá ngựa và kiểm tra thắng trận.
+ */
+export function applyMove(gameState, move) {
+  const piece = gameState.pieces.find((p) => p.id === move.pieceId);
+  if (!piece) {
+    throw new Error('Không tìm thấy quân cờ.');
+  }
+
+  let kicked = null;
+
+  if (move.kickTarget) {
+    const victim = gameState.pieces.find((p) => p.id === move.kickTarget.pieceId);
+    if (victim) {
+      kicked = {
+        attackerPieceId: piece.id,
+        attackerFactionId: piece.factionId,
+        victimPieceId: victim.id,
+        victimFactionId: victim.factionId,
+        victimPieceIndex: victim.pieceIndex,
+        atTrackIndex: victim.trackIndex,
+        returnSlotIndex: victim.pieceIndex,
+      };
+      victim.state = 'stable';
+      victim.progress = -1;
+      victim.trackIndex = null;
+      victim.homeStep = 0;
+    }
+  }
+
+  if (move.to.state === 'track') {
+    piece.state = 'track';
+    piece.trackIndex = move.to.trackIndex;
+    piece.progress = move.to.progress;
+    piece.homeStep = 0;
+  } else if (move.to.state === 'home') {
+    piece.state = 'home';
+    piece.trackIndex = null;
+    piece.progress = TRACK_LENGTH - 1 + move.to.homeStep;
+    piece.homeStep = move.to.homeStep;
+  }
+
+  // Đủ 4 quân vào chuồng đích -> Chiến thắng!
+  const myPieces = gameState.pieces.filter((p) => p.factionId === piece.factionId);
+  const allInHome =
+    myPieces.length === PIECES_PER_FACTION && myPieces.every((p) => p.state === 'home');
+
+  if (allInHome) {
+    gameState.winnerFactionId = piece.factionId;
+  }
+
+  return {
+    movedPiece: { ...piece },
+    kicked,
+    winnerFactionId: gameState.winnerFactionId,
+  };
+}
