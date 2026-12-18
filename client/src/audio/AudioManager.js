@@ -54,6 +54,7 @@ class AudioManager {
     this.muted = this.loadMutePref();
     this.bgmVolume = readFloatPref(BGM_VOL_KEY, DEFAULT_BGM_VOLUME);
     this.sfxVolume = readFloatPref(SFX_VOL_KEY, DEFAULT_SFX_VOLUME);
+    this.bgmDucked = false;
     this.unlocked = false;
 
     this.bgmMode = 'lobby'; // 'lobby' | 'match'
@@ -194,16 +195,26 @@ class AudioManager {
   setBgmVolume(vol) {
     this.bgmVolume = Math.max(0, Math.min(1, Number(vol) || 0));
     this.savePref(BGM_VOL_KEY, this.bgmVolume.toFixed(2));
-    if (this.bgmGain && this.ctx) {
-      this.bgmGain.gain.setTargetAtTime(this.bgmVolume, this.ctx.currentTime, 0.04);
-    }
-    if (this.customBgmAudio) {
-      this.customBgmAudio.volume = this.bgmVolume;
-      if (this.bgmVolume > 0.005 && !this.muted && this.customBgmAudio.paused && this.unlocked) {
-        this.customBgmAudio.play().catch(() => {});
-      }
+    this.applyEffectiveBgmVolume();
+    if (this.customBgmAudio && this.bgmVolume > 0.005 && !this.muted && this.customBgmAudio.paused && this.unlocked) {
+      this.customBgmAudio.play().catch(() => {});
     }
     return this.bgmVolume;
+  }
+
+  setBgmDucking(ducked) {
+    this.bgmDucked = Boolean(ducked);
+    this.applyEffectiveBgmVolume();
+  }
+
+  applyEffectiveBgmVolume() {
+    const effective = this.bgmDucked ? this.bgmVolume * 0.16 : this.bgmVolume;
+    if (this.bgmGain && this.ctx) {
+      this.bgmGain.gain.setTargetAtTime(effective, this.ctx.currentTime, 0.08);
+    }
+    if (this.customBgmAudio) {
+      this.customBgmAudio.volume = Math.max(0, Math.min(1, effective));
+    }
   }
 
   setSfxVolume(vol) {

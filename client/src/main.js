@@ -832,8 +832,15 @@ const profileUI = new ProfileUI(lobbyUI.getProfileSlot(), {
 const hudUI = new HudUI(arenaHudEl, toastStageEl, {
   initialGraphicsLevel: sceneManager.graphicsLevel,
   initialMuted: audioManager.isMuted(),
+  initialSkillVideoEnabled: skillCutIn.isVideoEnabled(),
   onChangeGraphics: applyGraphicsChange,
   onToggleAudio: handleToggleAudio,
+  onToggleSkillVideo: (enabled) => {
+    const state = skillCutIn.setVideoEnabled(enabled);
+    hudUI.showFloatingToast(
+      state ? '🎞️ Đã bật Video Hoạt Ảnh Tuyệt Kỹ' : '🃏 Đã chuyển về Cut-in Thẻ Bài nhanh'
+    );
+  },
   onChangeBgmVolume: (vol) => {
     audioManager.setBgmVolume(vol);
   },
@@ -1126,17 +1133,25 @@ socketClient.on('skill:cast', (data) => {
   sceneManager.setSkillTargets([]);
   sceneManager.setTileTargets([]);
 
-  skillCutIn.play(data.casterFactionId, data.skillSlot || 1);
-  audioManager.play(data.skillId);
-  setTimeout(() => {
+  const launchBoardVfx = () => {
+    audioManager.play(data.skillId);
     sceneManager.playSkillCast(data);
-  }, 220);
+    if (data.room) {
+      syncAllUI(data.room);
+    }
+  };
+
+  const { isVideo } = skillCutIn.play(data.casterFactionId, data.skillSlot || 1, {
+    skillId: data.skillId,
+    onComplete: launchBoardVfx,
+  });
+
+  if (!isVideo && data.room) {
+    syncAllUI(data.room);
+  }
 
   hudUI.appendLog(data.summary, 'win');
   hudUI.showFloatingToast(data.summary, { extraClass: 'skill-toast' });
-  if (data.room) {
-    syncAllUI(data.room);
-  }
 });
 
 socketClient.on('skill:counter', (data) => {

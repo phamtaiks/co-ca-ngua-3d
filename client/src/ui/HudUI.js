@@ -79,6 +79,10 @@ export class HudUI {
             <input id="hud-action-cam-toggle" type="checkbox" checked />
             <span>🎬 Camera Điện Ảnh (Rung/Lia)</span>
           </label>
+          <label class="balanced-toggle" style="padding:4px 2px;">
+            <input id="hud-skill-video-toggle" type="checkbox" checked />
+            <span>🎞️ Video Tuyệt Kỹ (Full Hoạt Ảnh)</span>
+          </label>
           <div class="audio-slider-group">
             <div class="audio-slider-row">
               <div class="audio-slider-head">
@@ -211,6 +215,10 @@ export class HudUI {
     this.graphicsSwitcher = this.rootEl.querySelector('#hud-graphics-switcher');
     this.btnResetCam = this.rootEl.querySelector('#hud-btn-reset-cam');
     this.actionCamToggle = this.rootEl.querySelector('#hud-action-cam-toggle');
+    this.skillVideoToggle = this.rootEl.querySelector('#hud-skill-video-toggle');
+    if (this.skillVideoToggle && typeof this.handlers.initialSkillVideoEnabled === 'boolean') {
+      this.skillVideoToggle.checked = this.handlers.initialSkillVideoEnabled;
+    }
     this.bgmSlider = this.rootEl.querySelector('#hud-bgm-slider');
     this.bgmPctEl = this.rootEl.querySelector('#hud-bgm-pct');
     this.sfxSlider = this.rootEl.querySelector('#hud-sfx-slider');
@@ -319,6 +327,10 @@ export class HudUI {
 
     this.actionCamToggle.addEventListener('change', () => {
       this.handlers.onToggleActionCam?.(Boolean(this.actionCamToggle.checked));
+    });
+
+    this.skillVideoToggle?.addEventListener('change', () => {
+      this.handlers.onToggleSkillVideo?.(Boolean(this.skillVideoToggle.checked));
     });
 
     this.bgmSlider?.addEventListener('input', () => {
