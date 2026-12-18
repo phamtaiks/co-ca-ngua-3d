@@ -1,4 +1,5 @@
 import { FACTIONS } from '../../../shared/factions.js';
+import { getSkillDef, SKILL_SLOT_2_UNLOCK_LEVEL } from '../../../shared/skills.js';
 
 export class HudUI {
   constructor(rootEl, toastStageEl, handlers) {
@@ -7,7 +8,7 @@ export class HudUI {
     this.handlers = handlers;
     this.graphicsLevel = handlers.initialGraphicsLevel || 'medium';
     this.isMuted = Boolean(handlers.initialMuted);
-    this.isTargetingSkill = false;
+    this.targetingSlot = null;
 
     this.renderShell();
     this.bindEvents();
@@ -25,6 +26,7 @@ export class HudUI {
             <strong id="hud-room-code">-----</strong>
             <span style="color:#64748b;">•</span>
             <span id="hud-round-label" style="color:#38bdf8; font-weight:700;">Vòng 1</span>
+            <span id="hud-balanced-tag" class="balanced-badge hidden">⚖️ Cân Bằng</span>
             <button id="hud-btn-leave" type="button" class="btn btn-ghost" style="padding:4px 8px; font-size:11px;">
               Rời
             </button>
@@ -71,10 +73,13 @@ export class HudUI {
           <button id="hud-btn-test-rage" type="button" class="btn btn-gold hidden" style="width:100%;">
             ⚡ Test Nộ 100%
           </button>
+          <button id="hud-btn-dev-grant" type="button" class="btn btn-bot hidden" style="width:100%;">
+            ⚡ +500 EXP & +10 Điểm KN
+          </button>
         </div>
       </div>
 
-      <!-- Góc dưới giữa: Trạng thái lượt, chọn mục tiêu/nước đi nhanh, Đổ Xúc Xắc + Thẻ Tuyệt Kỹ -->
+      <!-- Góc dưới giữa: Trạng thái lượt, chọn mục tiêu/nước đi nhanh, Đổ Xúc Xắc + 2 Thẻ Kỹ Năng -->
       <div class="hud-bottom-area">
         <div id="hud-status-strip" class="glass hud-status-strip"></div>
         <div id="hud-moves-bar" class="hud-moves-bar hidden"></div>
@@ -85,21 +90,46 @@ export class HudUI {
             <small id="hud-roll-sub">Chờ tới lượt...</small>
           </button>
 
-          <button type="button" class="skill-card-hud" id="hud-skill-slot">
-            <div class="skill-tooltip" id="hud-skill-tooltip"></div>
-            <div class="skill-card-frame">
-              <img id="hud-skill-img" src="/cards/skill_tutien.png" alt="Thẻ Tuyệt Kỹ" />
-            </div>
-            <div class="skill-card-footer">
-              <div class="rage-bar-track">
-                <div id="hud-skill-rage-fill" class="rage-bar-fill" style="width:0%"></div>
+          <div class="hud-skills-pair">
+            <!-- Skill Slot 1 (100 Nộ) -->
+            <button type="button" class="skill-card-hud" id="hud-skill-1">
+              <div class="skill-tooltip" id="hud-skill1-tooltip"></div>
+              <div class="skill-card-frame" id="hud-skill1-frame">
+                <div class="skill-fallback-art" id="hud-skill1-fallback"></div>
+                <img id="hud-skill1-img" src="/cards/skill_tutien.png" alt="Kỹ năng 1" />
+                <span id="hud-skill1-lv" class="hud-skill-lv-badge">Lv.1</span>
               </div>
-              <div class="skill-card-meta">
-                <span id="hud-skill-status">Nộ</span>
-                <span id="hud-skill-rage-text" class="skill-rage-label">0%</span>
+              <div class="skill-card-footer">
+                <div class="rage-bar-track">
+                  <div id="hud-skill1-rage-fill" class="rage-bar-fill" style="width:0%"></div>
+                </div>
+                <div class="skill-card-meta">
+                  <span id="hud-skill1-status">100 Nộ</span>
+                  <span id="hud-skill1-rage-text" class="skill-rage-label">0%</span>
+                </div>
               </div>
-            </div>
-          </button>
+            </button>
+
+            <!-- Skill Slot 2 (75 Nộ, Mở khóa Lv.5) -->
+            <button type="button" class="skill-card-hud" id="hud-skill-2">
+              <div class="skill-tooltip" id="hud-skill2-tooltip"></div>
+              <div class="skill-card-frame" id="hud-skill2-frame">
+                <div class="skill-fallback-art" id="hud-skill2-fallback"></div>
+                <img id="hud-skill2-img" src="" alt="Kỹ năng 2" />
+                <span id="hud-skill2-lv" class="hud-skill-lv-badge">Lv.1</span>
+                <div id="hud-skill2-lock" class="hud-skill-lock-overlay hidden">🔒 Lv.5</div>
+              </div>
+              <div class="skill-card-footer">
+                <div class="rage-bar-track">
+                  <div id="hud-skill2-rage-fill" class="rage-bar-fill skill2-fill" style="width:0%"></div>
+                </div>
+                <div class="skill-card-meta">
+                  <span id="hud-skill2-status">75 Nộ</span>
+                  <span id="hud-skill2-rage-text" class="skill-rage-label">0/75</span>
+                </div>
+              </div>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -119,6 +149,7 @@ export class HudUI {
 
     this.roomCodeEl = this.rootEl.querySelector('#hud-room-code');
     this.roundLabelEl = this.rootEl.querySelector('#hud-round-label');
+    this.balancedTagEl = this.rootEl.querySelector('#hud-balanced-tag');
     this.eventBannerEl = this.rootEl.querySelector('#hud-event-banner');
     this.btnLeave = this.rootEl.querySelector('#hud-btn-leave');
     this.playersStrip = this.rootEl.querySelector('#hud-players-strip');
@@ -132,20 +163,56 @@ export class HudUI {
     this.graphicsSwitcher = this.rootEl.querySelector('#hud-graphics-switcher');
     this.btnResetCam = this.rootEl.querySelector('#hud-btn-reset-cam');
     this.btnTestRage = this.rootEl.querySelector('#hud-btn-test-rage');
+    this.btnDevGrant = this.rootEl.querySelector('#hud-btn-dev-grant');
+
     const isDevMode =
       typeof window !== 'undefined' &&
       new URLSearchParams(window.location.search).get('dev') === '1';
     this.btnTestRage.classList.toggle('hidden', !isDevMode);
+    this.btnDevGrant.classList.toggle('hidden', !isDevMode);
+
     this.statusStrip = this.rootEl.querySelector('#hud-status-strip');
     this.movesBar = this.rootEl.querySelector('#hud-moves-bar');
     this.btnRoll = this.rootEl.querySelector('#hud-btn-roll');
     this.rollSub = this.rootEl.querySelector('#hud-roll-sub');
-    this.skillSlot = this.rootEl.querySelector('#hud-skill-slot');
-    this.skillImgEl = this.rootEl.querySelector('#hud-skill-img');
-    this.skillTooltip = this.rootEl.querySelector('#hud-skill-tooltip');
-    this.skillRageText = this.rootEl.querySelector('#hud-skill-rage-text');
-    this.skillRageFill = this.rootEl.querySelector('#hud-skill-rage-fill');
-    this.skillStatusEl = this.rootEl.querySelector('#hud-skill-status');
+
+    this.skill1 = {
+      slotBtn: this.rootEl.querySelector('#hud-skill-1'),
+      frame: this.rootEl.querySelector('#hud-skill1-frame'),
+      fallback: this.rootEl.querySelector('#hud-skill1-fallback'),
+      img: this.rootEl.querySelector('#hud-skill1-img'),
+      lv: this.rootEl.querySelector('#hud-skill1-lv'),
+      tooltip: this.rootEl.querySelector('#hud-skill1-tooltip'),
+      rageFill: this.rootEl.querySelector('#hud-skill1-rage-fill'),
+      rageText: this.rootEl.querySelector('#hud-skill1-rage-text'),
+      status: this.rootEl.querySelector('#hud-skill1-status'),
+      lastSrc: '',
+    };
+
+    this.skill2 = {
+      slotBtn: this.rootEl.querySelector('#hud-skill-2'),
+      frame: this.rootEl.querySelector('#hud-skill2-frame'),
+      fallback: this.rootEl.querySelector('#hud-skill2-fallback'),
+      img: this.rootEl.querySelector('#hud-skill2-img'),
+      lv: this.rootEl.querySelector('#hud-skill2-lv'),
+      lockOverlay: this.rootEl.querySelector('#hud-skill2-lock'),
+      tooltip: this.rootEl.querySelector('#hud-skill2-tooltip'),
+      rageFill: this.rootEl.querySelector('#hud-skill2-rage-fill'),
+      rageText: this.rootEl.querySelector('#hud-skill2-rage-text'),
+      status: this.rootEl.querySelector('#hud-skill2-status'),
+      lastSrc: '',
+    };
+
+    // Không hiển thị ảnh vỡ nếu file skill2_<faction>.png chưa có
+    for (const sk of [this.skill1, this.skill2]) {
+      sk.img.addEventListener('error', () => {
+        sk.img.style.display = 'none';
+      });
+      sk.img.addEventListener('load', () => {
+        sk.img.style.display = 'block';
+      });
+    }
+
     this.victoryModal = this.rootEl.querySelector('#hud-victory-modal');
     this.victoryTitle = this.rootEl.querySelector('#hud-victory-title');
     this.victorySub = this.rootEl.querySelector('#hud-victory-sub');
@@ -159,11 +226,10 @@ export class HudUI {
     this.btnVictoryLeave.addEventListener('click', () => this.handlers.onLeaveRoom?.());
     this.btnRematch.addEventListener('click', () => this.handlers.onRematch?.());
     this.btnRoll.addEventListener('click', () => this.handlers.onRollDice?.());
-    this.skillSlot.addEventListener('click', () => this.handlers.onClickSkillCard?.());
+    this.skill1.slotBtn.addEventListener('click', () => this.handlers.onClickSkillCard?.(1));
+    this.skill2.slotBtn.addEventListener('click', () => this.handlers.onClickSkillCard?.(2));
 
-    this.btnAudio.addEventListener('click', () => {
-      this.handlers.onToggleAudio?.();
-    });
+    this.btnAudio.addEventListener('click', () => this.handlers.onToggleAudio?.());
 
     this.emojiRail.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-emoji]');
@@ -196,6 +262,11 @@ export class HudUI {
       this.handlers.onTestFillRage?.();
       this.settingsPopover.classList.add('hidden');
     });
+
+    this.btnDevGrant.addEventListener('click', () => {
+      this.handlers.onDevGrantProgress?.();
+      this.settingsPopover.classList.add('hidden');
+    });
   }
 
   syncGraphicsButtons(level) {
@@ -208,7 +279,9 @@ export class HudUI {
   syncAudioButton(muted) {
     this.isMuted = Boolean(muted);
     this.btnAudio.textContent = this.isMuted ? '🔇' : '🔊';
-    this.btnAudio.title = this.isMuted ? 'Âm thanh đang tắt (Bấm để bật)' : 'Âm thanh đang bật (Bấm để tắt)';
+    this.btnAudio.title = this.isMuted
+      ? 'Âm thanh đang tắt (Bấm để bật)'
+      : 'Âm thanh đang bật (Bấm để tắt)';
   }
 
   appendLog(message, type = '') {
@@ -255,7 +328,7 @@ export class HudUI {
           <span>Đá ngựa (${data.kicksCount}): +${data.kickBonus} EXP</span>
         </div>
         <div style="font-size:11px; color:#94a3b8;">
-          Đăng nhập tại Sảnh Chờ để tích <strong>+${data.gainedExp} EXP</strong>, tăng cấp và mở khóa Background 3D!
+          Đăng nhập tại Sảnh Chờ để tích <strong>+${data.gainedExp} EXP</strong>, tăng cấp và mở khóa kỹ năng mới!
         </div>
       `;
       return;
@@ -295,8 +368,77 @@ export class HudUI {
     `;
   }
 
-  update(room, mySocketId, { targetingSkill = false } = {}) {
-    this.isTargetingSkill = targetingSkill;
+  updateSkillCardView(uiObj, { faction, skillDef, level, rage, unlocked, silenced, isMyRollPhase, targets, isTargeting }) {
+    if (!faction || !skillDef) return;
+
+    uiObj.slotBtn.style.setProperty('--faction-color', faction.hexColor);
+    uiObj.slotBtn.style.setProperty('--faction-glow', `${faction.hexColor}aa`);
+    uiObj.frame.style.background = `linear-gradient(155deg, ${faction.hexColor}66, #080d1b 85%)`;
+    uiObj.fallback.innerHTML = `
+      <span class="skill-fb-icon">${skillDef.icon}</span>
+      <span class="skill-fb-name">${skillDef.name}</span>
+    `;
+
+    if (uiObj.lastSrc !== skillDef.cardImage) {
+      uiObj.lastSrc = skillDef.cardImage;
+      uiObj.img.style.display = 'none';
+      uiObj.img.setAttribute('src', skillDef.cardImage);
+      uiObj.img.setAttribute('alt', skillDef.name);
+    }
+
+    uiObj.lv.textContent = `Lv.${level}`;
+    if (uiObj.lockOverlay) {
+      uiObj.lockOverlay.classList.toggle('hidden', unlocked);
+      uiObj.lockOverlay.textContent = `🔒 Lv.${SKILL_SLOT_2_UNLOCK_LEVEL}`;
+    }
+
+    const statSummary = skillDef
+      .statLines(level)
+      .map((s) => `${s.label}: <strong>${s.value}</strong>`)
+      .join(' • ');
+
+    uiObj.tooltip.innerHTML = `
+      <strong style="color:${faction.hexColor}">${skillDef.icon} ${skillDef.name} (Lv.${level})</strong><br/>
+      ${skillDef.shortDesc}<br/>
+      <span style="color:#fde047;">${statSummary}</span><br/>
+      <span style="color:#94a3b8;">Tiêu hao: ${skillDef.rageCost} Nộ${
+        !unlocked ? ` • Mở khóa ở Lv.${SKILL_SLOT_2_UNLOCK_LEVEL}` : ''
+      }</span>
+    `;
+
+    const pct = Math.min(100, Math.round((rage / skillDef.rageCost) * 100));
+    uiObj.rageFill.style.width = `${pct}%`;
+    uiObj.rageText.textContent =
+      skillDef.rageCost === 100 ? `${Math.min(100, rage)}%` : `${Math.min(75, rage)}/75`;
+
+    const canCast =
+      unlocked && !silenced && isMyRollPhase && rage >= skillDef.rageCost && targets.length > 0;
+
+    uiObj.slotBtn.classList.toggle('skill-ready', canCast && !isTargeting);
+    uiObj.slotBtn.classList.toggle('skill-targeting', isTargeting);
+    uiObj.slotBtn.classList.toggle('skill-locked', !unlocked);
+    uiObj.slotBtn.disabled = !canCast && !isTargeting;
+
+    if (!unlocked) {
+      uiObj.status.textContent = `🔒 Lv.${SKILL_SLOT_2_UNLOCK_LEVEL}`;
+      uiObj.status.style.color = '#94a3b8';
+    } else if (silenced) {
+      uiObj.status.textContent = '📡 EMP';
+      uiObj.status.style.color = '#c084fc';
+    } else if (isTargeting) {
+      uiObj.status.textContent = '🎯 Chọn đích';
+      uiObj.status.style.color = '#fb7185';
+    } else if (canCast) {
+      uiObj.status.textContent = '⚡ SẴN SÀNG';
+      uiObj.status.style.color = '#fde047';
+    } else {
+      uiObj.status.textContent = `${skillDef.rageCost} Nộ`;
+      uiObj.status.style.color = '#94a3b8';
+    }
+  }
+
+  update(room, mySocketId, { targetingSlot = null } = {}) {
+    this.targetingSlot = targetingSlot;
 
     if (!room || room.status === 'waiting') {
       this.rootEl.classList.add('hidden');
@@ -307,8 +449,8 @@ export class HudUI {
     this.rootEl.classList.remove('hidden');
     this.roomCodeEl.textContent = room.code;
     this.roundLabelEl.textContent = `Vòng ${room.roundNumber || 1}`;
+    this.balancedTagEl.classList.toggle('hidden', !room.balancedMode);
 
-    // Banner Sự Kiện Toàn Bản Đồ
     if (room.activeEvent && room.status === 'playing') {
       this.eventBannerEl.classList.remove('hidden');
       this.eventBannerEl.style.borderColor = room.activeEvent.color || '#38bdf8';
@@ -325,8 +467,9 @@ export class HudUI {
     const isPlaying = room.status === 'playing';
     const isFinished = room.status === 'finished';
     const isMyTurn = isPlaying && room.currentTurnPlayerId === mySocketId;
+    const isMyRollPhase = isMyTurn && room.turnPhase === 'waiting_roll';
 
-    // Thanh 4 người chơi trên cùng + thanh Nộ mini
+    // Thanh 4 người chơi trên cùng
     this.playersStrip.innerHTML = '';
     for (const p of room.players) {
       const f = FACTIONS[p.factionId];
@@ -335,6 +478,7 @@ export class HudUI {
       ).length;
       const isActive = isPlaying && p.id === room.currentTurnPlayerId;
       const rageVal = Math.min(100, Math.max(0, p.rage || 0));
+      const silencedTag = (p.silencedTurns || 0) > 0 ? ' • 📡EMP' : '';
 
       const chip = document.createElement('div');
       chip.className = `glass hud-player-chip ${isActive ? 'active-turn' : ''}`;
@@ -347,7 +491,7 @@ export class HudUI {
         <div class="hud-player-meta" style="flex:1; min-width:0;">
           <span class="hud-player-name">${p.name}${tag}</span>
           <span class="hud-player-faction" style="color:${f?.hexColor || '#fff'}">
-            ${f?.icon || ''} ${f?.shortName || p.factionId} • Nộ ${rageVal}%
+            ${f?.icon || ''} ${f?.shortName || p.factionId} • Nộ ${rageVal}%${silencedTag}
           </span>
           <div class="hud-mini-rage">
             <div class="hud-mini-rage-fill" style="width:${rageVal}%"></div>
@@ -358,49 +502,44 @@ export class HudUI {
       this.playersStrip.appendChild(chip);
     }
 
-    // Cập nhật Thẻ Tuyệt Kỹ góc dưới
+    // Cập nhật 2 thẻ kỹ năng cho bản thân
     const me = room.players.find((p) => p.id === mySocketId);
     const myFaction = me ? FACTIONS[me.factionId] : null;
     const myRage = Math.min(100, Math.max(0, me?.rage || 0));
-    const hasTargets = (room.skillTargets || []).length > 0;
-    const canCastSkillNow =
-      isMyTurn && room.turnPhase === 'waiting_roll' && myRage >= 100 && hasTargets;
+    const silenced = (me?.silencedTurns || 0) > 0;
 
-    if (myFaction) {
-      if (this.skillImgEl.getAttribute('src') !== myFaction.cardImage) {
-        this.skillImgEl.setAttribute('src', myFaction.cardImage);
-        this.skillImgEl.setAttribute('alt', `${myFaction.name} - ${myFaction.ultimateName}`);
-      }
-      this.skillSlot.style.setProperty('--faction-color', myFaction.hexColor);
-      this.skillSlot.style.setProperty('--faction-glow', `${myFaction.hexColor}aa`);
-      this.skillTooltip.innerHTML = `
-        <strong style="color:${myFaction.hexColor}">${myFaction.ultimateName}</strong><br/>
-        ${myFaction.ultimateDesc}<br/>
-        <span style="color:#94a3b8;">(Dùng khi đủ 100 Nộ, trước khi đổ xúc xắc)</span>
-      `;
-    }
-    this.skillRageText.textContent = `${myRage}%`;
-    this.skillRageFill.style.width = `${myRage}%`;
+    if (myFaction && me) {
+      const s1Def = getSkillDef(me.factionId, 1);
+      const s2Def = getSkillDef(me.factionId, 2);
+      const targets1 = room.skillTargetsBySlot?.[1] || room.skillTargets || [];
+      const targets2 = room.skillTargetsBySlot?.[2] || [];
 
-    this.skillSlot.classList.toggle('skill-ready', canCastSkillNow && !targetingSkill);
-    this.skillSlot.classList.toggle('skill-targeting', targetingSkill);
-    this.skillSlot.disabled = !canCastSkillNow && !targetingSkill;
+      this.updateSkillCardView(this.skill1, {
+        faction: myFaction,
+        skillDef: s1Def,
+        level: me.skillLevels?.[1] || 1,
+        rage: myRage,
+        unlocked: true,
+        silenced,
+        isMyRollPhase,
+        targets: targets1,
+        isTargeting: targetingSlot === 1,
+      });
 
-    if (targetingSkill) {
-      this.skillStatusEl.textContent = '🎯 Chọn đích';
-      this.skillStatusEl.style.color = '#fb7185';
-    } else if (canCastSkillNow) {
-      this.skillStatusEl.textContent = '⚡ SẴN SÀNG';
-      this.skillStatusEl.style.color = '#fde047';
-    } else if (myRage >= 100) {
-      this.skillStatusEl.textContent = '⚡ Đầy Nộ';
-      this.skillStatusEl.style.color = '#fbbf24';
-    } else {
-      this.skillStatusEl.textContent = 'Nộ';
-      this.skillStatusEl.style.color = '#94a3b8';
+      this.updateSkillCardView(this.skill2, {
+        faction: myFaction,
+        skillDef: s2Def,
+        level: me.skillLevels?.[2] || 1,
+        rage: myRage,
+        unlocked: Boolean(me.skill2Unlocked),
+        silenced,
+        isMyRollPhase,
+        targets: targets2,
+        isTargeting: targetingSlot === 2,
+      });
     }
 
-    // Dòng trạng thái lượt & kết quả xúc xắc gần nhất
+    // Dòng trạng thái lượt
     const activePlayer = room.players.find((p) => p.id === room.currentTurnPlayerId);
     const activeFaction = FACTIONS[room.currentTurnFactionId];
     const rollText = room.lastRoll
@@ -409,11 +548,17 @@ export class HudUI {
         }`
       : 'Đổ Đôi hoặc 1-6 để xuất quân';
 
+    const targetingDef =
+      targetingSlot && me ? getSkillDef(me.factionId, targetingSlot) : null;
+
     let phaseText = '';
     if (isFinished) {
       phaseText = 'Trận đấu đã kết thúc';
-    } else if (targetingSkill) {
-      phaseText = `🎯 Chọn quân mục tiêu phát sáng đỏ cho ${myFaction?.ultimateName || 'Tuyệt Kỹ'}!`;
+    } else if (targetingDef) {
+      phaseText =
+        targetingDef.targetType === 'track_tile'
+          ? `🌋 Click 1 ô phát sáng cam trên đường chính để đặt ${targetingDef.name}!`
+          : `🎯 Chọn mục tiêu phát sáng đỏ cho ${targetingDef.name}!`;
     } else if (room.turnPhase === 'waiting_roll') {
       phaseText = isMyTurn ? '🔥 Tới lượt bạn đổ xúc xắc!' : `Lượt của ${activePlayer?.name || '...'}`;
     } else if (room.turnPhase === 'waiting_move') {
@@ -424,40 +569,59 @@ export class HudUI {
       phaseText = 'Đang thi triển hiệu ứng...';
     }
 
-    this.statusStrip.style.borderColor = targetingSkill
+    this.statusStrip.style.borderColor = targetingSlot
       ? '#f43f5e'
       : activeFaction?.hexColor || 'rgba(148,163,184,0.25)';
     this.statusStrip.innerHTML = `
-      <span style="color:${targetingSkill ? '#fb7185' : isMyTurn ? '#fde047' : '#f1f5f9'}">${phaseText}</span>
+      <span style="color:${targetingSlot ? '#fb7185' : isMyTurn ? '#fde047' : '#f1f5f9'}">${phaseText}</span>
       <span style="color:#94a3b8;">|</span>
       <span style="color:#38bdf8;">${rollText}</span>
     `;
 
     // Nút Đổ Xúc Xắc lớn
-    const canRoll = isMyTurn && room.turnPhase === 'waiting_roll' && !targetingSkill;
+    const canRoll = isMyRollPhase && !targetingSlot;
     this.btnRoll.disabled = !canRoll;
     this.btnRoll.classList.toggle('pulse-ready', canRoll);
-    this.rollSub.textContent = targetingSkill
-      ? 'Đang chọn mục tiêu Tuyệt Kỹ'
+    this.rollSub.textContent = targetingSlot
+      ? 'Đang chọn mục tiêu Kỹ Năng'
       : canRoll
         ? 'Bấm để tung 2 xúc xắc 3D (+20 Nộ)'
         : isMyTurn && room.turnPhase === 'waiting_move'
           ? 'Hãy chọn quân phát sáng'
           : `Chờ ${activePlayer?.name || '...'}`;
 
-    // Dải nút chọn nhanh: mục tiêu Tuyệt Kỹ HOẶC nước đi hợp lệ
-    if (targetingSkill && (room.skillTargets || []).length > 0) {
+    // Dải nút chọn nhanh mục tiêu hoặc nước đi
+    const activeTargets = targetingSlot ? room.skillTargetsBySlot?.[targetingSlot] || [] : [];
+
+    if (targetingSlot && targetingDef) {
       this.movesBar.classList.remove('hidden');
       this.movesBar.innerHTML = '';
 
-      for (const target of room.skillTargets) {
-        const tf = FACTIONS[target.factionId];
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'move-chip kick';
-        btn.textContent = `🎯 ${tf?.icon || ''} ${tf?.shortName || target.factionId} (ô #${target.trackIndex + 1})`;
-        btn.addEventListener('click', () => this.handlers.onSelectSkillTarget?.(target.pieceId));
-        this.movesBar.appendChild(btn);
+      if (targetingDef.targetType === 'track_tile') {
+        const hint = document.createElement('span');
+        hint.className = 'move-chip kick';
+        hint.style.cursor = 'default';
+        hint.textContent = `🌋 Có ${activeTargets.length} ô trống — hãy click trực tiếp 1 ô cam trên bàn cờ 3D`;
+        this.movesBar.appendChild(hint);
+      } else {
+        for (const target of activeTargets) {
+          const tf = FACTIONS[target.factionId];
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'move-chip kick';
+          if (target.kind === 'player') {
+            btn.textContent = `📡 ${target.playerName} (${tf?.shortName || target.factionId})`;
+            btn.addEventListener('click', () =>
+              this.handlers.onSelectSkillTarget?.({ targetPlayerId: target.playerId })
+            );
+          } else {
+            btn.textContent = `🎯 ${tf?.icon || ''} ${tf?.shortName || target.factionId} (ô #${target.trackIndex + 1})`;
+            btn.addEventListener('click', () =>
+              this.handlers.onSelectSkillTarget?.({ targetPieceId: target.pieceId })
+            );
+          }
+          this.movesBar.appendChild(btn);
+        }
       }
 
       const cancelBtn = document.createElement('button');

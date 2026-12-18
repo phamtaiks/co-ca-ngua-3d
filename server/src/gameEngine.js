@@ -37,6 +37,7 @@ export function createInitialGameState(players) {
         trackIndex: null, // 0..55 tọa độ tuyệt đối
         homeStep: 0, // 1..6 bậc thang về đích
         lockedTurns: 0, // Bị khóa chân bởi Vạn Kiếm Quy Tông
+        counterShield: null, // Khiên phản đòn từ Bát Quái Hộ Thể
       });
     }
   }
@@ -317,10 +318,56 @@ export function applyMove(gameState, move) {
   }
 
   let kicked = null;
+  let countered = null;
 
   if (move.kickTarget) {
     const victim = gameState.pieces.find((p) => p.id === move.kickTarget.pieceId);
     if (victim) {
+      // Kiểm tra Khiên Phản Đòn (Bát Quái Hộ Thể): chặn đá & hất lùi kẻ lao vào!
+      if (victim.counterShield && victim.counterShield.turnsLeft > 0) {
+        const impactTrack = victim.trackIndex;
+        const pushSteps = victim.counterShield.counterPush || 1;
+        const cfg = FACTION_TRACK_CONFIG[piece.factionId];
+        const baseProgress = move.to.state === 'track' ? move.to.progress : 0;
+
+        let finalProgress = baseProgress;
+        let finalTrack = impactTrack;
+        for (let delta = pushSteps; delta >= 1; delta--) {
+          const candProg = Math.max(0, baseProgress - delta);
+          const candTrack = (cfg.startIndex + candProg) % TRACK_LENGTH;
+          const occ = gameState.pieces.find(
+            (p) => p.state === 'track' && p.trackIndex === candTrack && p.id !== piece.id
+          );
+          if (!occ) {
+            finalProgress = candProg;
+            finalTrack = candTrack;
+            break;
+          }
+        }
+
+        piece.state = 'track';
+        piece.progress = finalProgress;
+        piece.trackIndex = finalTrack;
+        piece.homeStep = 0;
+
+        countered = {
+          defenderPieceId: victim.id,
+          defenderFactionId: victim.factionId,
+          attackerPieceId: piece.id,
+          attackerFactionId: piece.factionId,
+          impactTrackIndex: impactTrack,
+          attackerToTrackIndex: finalTrack,
+          pushedSteps: Math.max(0, baseProgress - finalProgress),
+        };
+
+        return {
+          movedPiece: { ...piece },
+          kicked: null,
+          countered,
+          winnerFactionId: gameState.winnerFactionId,
+        };
+      }
+
       kicked = {
         attackerPieceId: piece.id,
         attackerFactionId: piece.factionId,
@@ -335,6 +382,7 @@ export function applyMove(gameState, move) {
       victim.trackIndex = null;
       victim.homeStep = 0;
       victim.lockedTurns = 0;
+      victim.counterShield = null;
     }
   }
 
@@ -348,6 +396,7 @@ export function applyMove(gameState, move) {
     piece.trackIndex = null;
     piece.progress = TRACK_LENGTH - 1 + move.to.homeStep;
     piece.homeStep = move.to.homeStep;
+    piece.counterShield = null;
   }
 
   const myPieces = gameState.pieces.filter((p) => p.factionId === piece.factionId);
@@ -361,18 +410,27 @@ export function applyMove(gameState, move) {
   return {
     movedPiece: { ...piece },
     kicked,
+    countered,
     winnerFactionId: gameState.winnerFactionId,
   };
 }
 
 /**
- * Giảm 1 lượt khóa chân của toàn bộ quân thuộc phe vừa kết thúc lượt.
+ * Giảm 1 lượt khóa chân & khiên phản đòn của toàn bộ quân thuộc phe vừa kết thúc lượt.
  */
 export function decayFactionLocks(gameState, factionId) {
   if (!gameState) return;
   for (const p of gameState.pieces) {
-    if (p.factionId === factionId && (p.lockedTurns || 0) > 0) {
-      p.lockedTurns = Math.max(0, p.lockedTurns - 1);
+    if (p.factionId === factionId) {
+      if ((p.lockedTurns || 0) > 0) {
+        p.lockedTurns = Math.max(0, p.lockedTurns - 1);
+      }
+      if (p.counterShield && p.counterShield.turnsLeft > 0) {
+        p.counterShield.turnsLeft -= 1;
+        if (p.counterShield.turnsLeft <= 0) {
+          p.counterShield = null;
+        }
+      }
     }
   }
 }

@@ -56,8 +56,8 @@ class SocketClient {
     });
   }
 
-  createRoom({ playerName, factionId }) {
-    return this.emitWithAck('room:create', { playerName, factionId });
+  createRoom({ playerName, factionId, balancedMode = false }) {
+    return this.emitWithAck('room:create', { playerName, factionId, balancedMode });
   }
 
   joinRoom({ roomCode, playerName, factionId }) {
@@ -84,8 +84,11 @@ class SocketClient {
     return this.emitWithAck('game:move', { pieceId });
   }
 
-  castSkill(targetPieceId = null) {
-    return this.emitWithAck('skill:cast', { targetPieceId });
+  castSkill(payload = {}) {
+    if (typeof payload === 'string' || payload === null) {
+      return this.emitWithAck('skill:cast', { skillSlot: 1, targetPieceId: payload });
+    }
+    return this.emitWithAck('skill:cast', payload);
   }
 
   devFillRage() {

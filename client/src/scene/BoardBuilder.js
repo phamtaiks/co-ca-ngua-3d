@@ -83,12 +83,21 @@ export class BoardBuilder {
     this.destinationRing = null;
     this.destinationBeacon = null;
 
+    /** @type {Map<number, THREE.Mesh>} */
+    this.trackTileMeshes = new Map();
+    /** @type {Map<number, THREE.Mesh>} */
+    this.trapTargetRings = new Map();
+    this.trapVisualGroup = new THREE.Group();
+    this.trapVisualGroup.name = 'board_traps_root';
+    this.trapMeshes = [];
+
     this.buildMarbleBase();
     this.buildCornerStables();
     this.buildOuterTrack();
     this.buildHomeLadders();
     this.buildCenterSanctuary();
     this.buildDestinationMarker();
+    this.root.add(this.trapVisualGroup);
 
     this.scene.add(this.root);
     this.worldEnvironments = new WorldEnvironments(this.scene, preset);
@@ -292,7 +301,27 @@ export class BoardBuilder {
       const tile = new THREE.Mesh(tileGeo, topMat);
       tile.position.set(cell.x, -0.03, cell.z);
       tile.receiveShadow = true;
+      tile.userData.trackIndex = cell.index;
       this.root.add(tile);
+      this.trackTileMeshes.set(cell.index, tile);
+
+      // Vòng highlight chọn ô đặt bẫy Địa Liệt Dung Nham (ẩn mặc định)
+      const pickRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.28, 0.42, 20),
+        new THREE.MeshBasicMaterial({
+          color: 0xf97316,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
+        })
+      );
+      pickRing.rotation.x = -Math.PI / 2;
+      pickRing.position.set(cell.x, 0.015, cell.z);
+      pickRing.userData.trackIndex = cell.index;
+      pickRing.visible = false;
+      this.root.add(pickRing);
+      this.trapTargetRings.set(cell.index, pickRing);
 
       if (cell.startFactionId) {
         const ring = new THREE.Mesh(
@@ -494,6 +523,77 @@ export class BoardBuilder {
     }
   }
 
+  setTrapTargetTiles(trackIndices = []) {
+    const allowed = new Set(trackIndices);
+    for (const [idx, ring] of this.trapTargetRings.entries()) {
+      ring.visible = allowed.has(idx);
+    }
+  }
+
+  getTrapTargetMeshes() {
+    const list = [];
+    for (const [idx, ring] of this.trapTargetRings.entries()) {
+      if (ring.visible) {
+        const tile = this.trackTileMeshes.get(idx);
+        if (tile) list.push(tile);
+        list.push(ring);
+      }
+    }
+    return list;
+  }
+
+  /**
+   * Đồng bộ khắc ấn dung nham nứt phát sáng nằm trực tiếp trên các ô bẫy (boardTraps).
+   */
+  syncBoardTraps(boardTraps = []) {
+    while (this.trapVisualGroup.children.length > 0) {
+      const child = this.trapVisualGroup.children[0];
+      this.trapVisualGroup.remove(child);
+      child.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) o.material.dispose();
+      });
+    }
+    this.trapMeshes = [];
+
+    for (const trap of boardTraps) {
+      const cell = OUTER_TRACK[trap.trackIndex];
+      if (!cell) continue;
+
+      const tGroup = new THREE.Group();
+      tGroup.position.set(cell.x, 0.022, cell.z);
+
+      const core = new THREE.Mesh(
+        new THREE.CircleGeometry(0.36, 12),
+        new THREE.MeshBasicMaterial({
+          color: 0xdc2626,
+          transparent: true,
+          opacity: 0.72,
+          depthWrite: false,
+        })
+      );
+      core.rotation.x = -Math.PI / 2;
+      tGroup.add(core);
+
+      const crackRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.32, 0.44, 6),
+        new THREE.MeshBasicMaterial({
+          color: 0xfde047,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.92,
+          depthWrite: false,
+        })
+      );
+      crackRing.rotation.x = -Math.PI / 2;
+      crackRing.position.y = 0.006;
+      tGroup.add(crackRing);
+
+      this.trapVisualGroup.add(tGroup);
+      this.trapMeshes.push({ group: tGroup, crackRing, core });
+    }
+  }
+
   applyGraphicsPreset(preset) {
     this.worldEnvironments?.applyGraphicsPreset(preset);
   }
@@ -526,6 +626,12 @@ export class BoardBuilder {
       this.destinationBeacon.rotation.y = elapsed * 2.5;
       const pulse = 1 + Math.sin(elapsed * 6) * 0.08;
       this.destinationRing.scale.setScalar(pulse);
+    }
+
+    for (const tm of this.trapMeshes) {
+      tm.crackRing.rotation.z = elapsed * 1.4;
+      const pulse = 0.92 + Math.sin(elapsed * 5.5) * 0.1;
+      tm.core.scale.setScalar(pulse);
     }
 
     this.worldEnvironments?.update(dt, elapsed);

@@ -1,4 +1,5 @@
 import { FACTIONS } from '../../../shared/factions.js';
+import { getSkillDef } from '../../../shared/skills.js';
 
 export class SkillCutIn {
   constructor() {
@@ -7,13 +8,14 @@ export class SkillCutIn {
   }
 
   /**
-   * Hiển thị lớp phủ Cut-in điện ảnh trong 0.85 giây:
-   * nền tối vignette, vệt sáng chéo theo màu phe quét ngang màn hình,
-   * và lá bài tuyệt kỹ phóng to lướt qua giữa màn hình phát hào quang.
+   * Hiển thị lớp phủ Cut-in điện ảnh 0.85s cho cả Skill 1 và Skill 2.
+   * Nếu chưa có ảnh skill2_<faction>.png thì hiển thị khung thẻ thiết kế đẹp theo màu phe.
    */
-  play(factionId) {
+  play(factionId, skillSlot = 1) {
     const faction = FACTIONS[factionId];
     if (!faction) return;
+    const skillDef = getSkillDef(factionId, skillSlot);
+    const cardImage = skillDef?.cardImage || faction.cardImage;
 
     this.clear();
 
@@ -23,8 +25,13 @@ export class SkillCutIn {
 
     overlay.innerHTML = `
       <div class="skill-cutin-slash"></div>
-      <div class="skill-cutin-card-wrap">
-        <img src="${faction.cardImage}" alt="${faction.ultimateName}" />
+      <div class="skill-cutin-card-wrap" style="background: linear-gradient(155deg, ${faction.hexColor}cc, #090e1c 82%);">
+        <div class="skill-cutin-fallback">
+          <div class="skill-cutin-fallback-icon">${skillDef?.icon || faction.icon}</div>
+          <div class="skill-cutin-fallback-faction">${faction.shortName}</div>
+          <div class="skill-cutin-fallback-name">${skillDef?.name || faction.ultimateName}</div>
+        </div>
+        <img src="${cardImage}" alt="${skillDef?.name || faction.ultimateName}" onerror="this.style.display='none'" />
       </div>
     `;
 

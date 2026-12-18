@@ -106,6 +106,27 @@ class AuthClient {
       body: { selectedBg },
     });
   }
+
+  async fetchSkills() {
+    if (!this.getToken()) return { ok: false, unauthenticated: true };
+    return this.request('/api/skills/me', { method: 'GET', auth: true });
+  }
+
+  async upgradeSkill(faction, skillSlot) {
+    return this.request('/api/skills/upgrade', {
+      method: 'POST',
+      auth: true,
+      body: { faction, skillSlot },
+    });
+  }
+
+  async devGrantProgress() {
+    return this.request('/api/dev/grant-progress', {
+      method: 'POST',
+      auth: true,
+      body: {},
+    });
+  }
 }
 
 export const authClient = new AuthClient();

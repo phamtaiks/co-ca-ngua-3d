@@ -29,6 +29,10 @@ export class SceneManager {
     this.animationFrameId = null;
     this.disposed = false;
     this.pointerDownPos = { x: 0, y: 0 };
+    this.tileRaycaster = new THREE.Raycaster();
+    this.tilePointer = new THREE.Vector2();
+    this.tileTargetIndices = [];
+    this.onSelectTileTarget = null;
 
     this.initRenderer();
     this.initScene();
@@ -137,6 +141,18 @@ export class SceneManager {
 
     const dom = this.renderer.domElement;
     this.onPointerMove = (e) => {
+      if (this.tileTargetIndices.length > 0) {
+        const idx = this.pickTrapTile(e.clientX, e.clientY, dom);
+        if (idx !== null) {
+          const coord = getTrackCoord(idx);
+          this.boardBuilder.showDestinationMarker(coord, 0xf97316, true);
+          dom.style.cursor = 'pointer';
+        } else {
+          this.boardBuilder.hideDestinationMarker();
+          dom.style.cursor = 'grab';
+        }
+        return;
+      }
       this.pieceManager.handlePointerMove(e.clientX, e.clientY, dom, this.camera);
     };
     this.onPointerDown = (e) => {
@@ -149,6 +165,13 @@ export class SceneManager {
         e.clientY - this.pointerDownPos.y
       );
       if (dist <= 6) {
+        if (this.tileTargetIndices.length > 0) {
+          const idx = this.pickTrapTile(e.clientX, e.clientY, dom);
+          if (idx !== null && typeof this.onSelectTileTarget === 'function') {
+            this.onSelectTileTarget(idx);
+            return;
+          }
+        }
         this.pieceManager.handleClick(e.clientX, e.clientY, dom, this.camera);
       }
     };
@@ -166,8 +189,39 @@ export class SceneManager {
     this.pieceManager.onSelectMove = callback;
   }
 
+  pickTrapTile(clientX, clientY, domElement) {
+    const meshes = this.boardBuilder.getTrapTargetMeshes();
+    if (meshes.length === 0) return null;
+
+    const rect = domElement.getBoundingClientRect();
+    this.tilePointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.tilePointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+    this.tileRaycaster.setFromCamera(this.tilePointer, this.camera);
+    const hits = this.tileRaycaster.intersectObjects(meshes, false);
+    if (hits.length === 0) return null;
+    const idx = hits[0].object?.userData?.trackIndex;
+    return typeof idx === 'number' ? idx : null;
+  }
+
   setSkillTargetHandler(callback) {
     this.pieceManager.onSelectSkillTarget = callback;
+  }
+
+  setTileTargetHandler(callback) {
+    this.onSelectTileTarget = callback;
+  }
+
+  setTileTargets(trackIndices = []) {
+    this.tileTargetIndices = Array.isArray(trackIndices) ? trackIndices : [];
+    this.boardBuilder.setTrapTargetTiles(this.tileTargetIndices);
+    if (this.tileTargetIndices.length === 0) {
+      this.boardBuilder.hideDestinationMarker();
+    }
+  }
+
+  syncBoardTraps(boardTraps = []) {
+    this.boardBuilder.syncBoardTraps(boardTraps);
   }
 
   syncPieces(serverPieces, isInMatch = false, shieldActive = false) {
@@ -208,11 +262,14 @@ export class SceneManager {
       shakeDelay: skillEvent.skillId === 'thien_thach' ? 0.42 : 0.2,
     });
 
-    // Chuyển động quân cho Xung Điện Plasma và các quân bị đẩy lùi
-    if (skillEvent.skillId === 'xung_plasma' && typeof skillEvent.toTrackIndex === 'number') {
+    // Chuyển động quân cho Xung Điện Plasma, Cổng Không Gian và các quân bị đẩy lùi
+    if (
+      (skillEvent.skillId === 'xung_plasma' || skillEvent.skillId === 'cong_khong_gian') &&
+      typeof skillEvent.toTrackIndex === 'number'
+    ) {
       this.pieceManager.playSkillDisplacement(skillEvent.targetPieceId, skillEvent.toTrackIndex, {
-        arcHeight: 1.05,
-        duration: 0.38,
+        arcHeight: skillEvent.skillId === 'cong_khong_gian' ? 1.55 : 1.05,
+        duration: 0.42,
       });
     }
     if (Array.isArray(skillEvent.pushedPieces)) {
@@ -226,6 +283,33 @@ export class SceneManager {
           }, 360);
         }
       }
+    }
+  }
+
+  playCounterEffect(counterEvent) {
+    const pos = this.vfxManager.playCounterVFX(counterEvent);
+    this.cameraDirector.focusOn(pos, { duration: 1.25, shakeIntensity: 0.3, shakeDelay: 0.1 });
+    if (typeof counterEvent.attackerToTrackIndex === 'number') {
+      setTimeout(() => {
+        this.pieceManager.playSkillDisplacement(
+          counterEvent.attackerPieceId,
+          counterEvent.attackerToTrackIndex,
+          { arcHeight: 0.95, duration: 0.45 }
+        );
+      }, 280);
+    }
+  }
+
+  playTrapEruptEffect(trapEvent) {
+    const pos = this.vfxManager.playTrapEruptVFX(trapEvent);
+    this.cameraDirector.focusOn(pos, { duration: 1.3, shakeIntensity: 0.34, shakeDelay: 0.08 });
+    if (typeof trapEvent.toTrackIndex === 'number') {
+      setTimeout(() => {
+        this.pieceManager.playSkillDisplacement(trapEvent.victimPieceId, trapEvent.toTrackIndex, {
+          arcHeight: 1.1,
+          duration: 0.48,
+        });
+      }, 240);
     }
   }
 

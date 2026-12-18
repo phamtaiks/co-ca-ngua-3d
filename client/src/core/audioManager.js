@@ -235,6 +235,38 @@ class AudioManager {
         break;
       }
 
+      case 'bat_quai': {
+        // Tiếng chuông bát quái vàng ngọc + cộng hưởng hộ thuẫn
+        this.playTone(528, 528, 0.55, 'sine', 0.3, 0);
+        this.playTone(792, 1056, 0.45, 'triangle', 0.22, 0.06);
+        this.playTone(264, 396, 0.5, 'sine', 0.24, 0.1);
+        break;
+      }
+
+      case 'dia_liet': {
+        // Tiếng khắc ấn dung nham sôi & phun trào
+        this.playTone(140, 46, 0.52, 'sawtooth', 0.38, 0);
+        this.playNoise(0.45, 580, 0.35, 0.04, 'lowpass');
+        this.playTone(320, 110, 0.3, 'triangle', 0.22, 0.12);
+        break;
+      }
+
+      case 'xung_emp': {
+        // Tiếng xung nhiễu EMP hạ tần & tĩnh điện
+        this.playTone(1350, 140, 0.42, 'sawtooth', 0.26, 0);
+        this.playNoise(0.32, 2400, 0.25, 0.05, 'bandpass');
+        this.playTone(640, 90, 0.36, 'square', 0.14, 0.1);
+        break;
+      }
+
+      case 'cong_khong_gian': {
+        // Tiếng mở cổng dịch chuyển không gian lấp lánh
+        this.playTone(310, 1180, 0.32, 'sine', 0.25, 0);
+        this.playTone(620, 1560, 0.35, 'triangle', 0.2, 0.08);
+        this.playTone(980, 1960, 0.28, 'sine', 0.18, 0.18);
+        break;
+      }
+
       case 'event': {
         // Hồi kèn thông báo sự kiện toàn bản đồ
         [440, 554.37, 659.25, 880].forEach((f, idx) => {

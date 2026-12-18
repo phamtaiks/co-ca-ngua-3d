@@ -78,6 +78,9 @@ export class ProfileUI {
             </div>
           </div>
           <div class="profile-bar-actions">
+            <button id="prof-btn-skills" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
+              ⚡ Kỹ Năng
+            </button>
             <button id="prof-btn-bg" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
               🌌 Đổi Background
             </button>
@@ -88,6 +91,9 @@ export class ProfileUI {
         </div>
       `;
 
+      this.barContainerEl
+        .querySelector('#prof-btn-skills')
+        .addEventListener('click', () => this.handlers.onOpenSkills?.());
       this.barContainerEl
         .querySelector('#prof-btn-bg')
         .addEventListener('click', () => this.openBgModal());
@@ -120,6 +126,10 @@ export class ProfileUI {
           </div>
         </div>
         <div class="profile-bar-actions">
+          <button id="prof-btn-skills" type="button" class="btn btn-ghost prof-skill-btn" style="padding:7px 11px; font-size:12px;">
+            ⚡ Kỹ Năng
+            ${p.skillPoints > 0 ? `<span class="notif-dot">${p.skillPoints}</span>` : ''}
+          </button>
           <button id="prof-btn-bg" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
             🌌 Đổi Background
           </button>
@@ -130,6 +140,9 @@ export class ProfileUI {
       </div>
     `;
 
+    this.barContainerEl
+      .querySelector('#prof-btn-skills')
+      .addEventListener('click', () => this.handlers.onOpenSkills?.());
     this.barContainerEl
       .querySelector('#prof-btn-bg')
       .addEventListener('click', () => this.openBgModal());

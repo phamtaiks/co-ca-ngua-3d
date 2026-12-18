@@ -16,12 +16,17 @@ import {
   addRage,
   canPlayerCastSkill,
   castFactionSkill,
+  checkAndTriggerBoardTrap,
+  expireOldBoardTraps,
+  getEffectiveSkillLevel,
   getSkillTargets,
+  isSkillSlotUnlockedForPlayer,
   RAGE_GAIN,
   triggerRandomGlobalEvent,
 } from './skillEngine.js';
 import { chooseBestMove, chooseBotSkillAction } from './botAI.js';
 import authRoutes, { verifyAuthToken } from './authRoutes.js';
+import skillRoutes, { loadPlayerSkillData } from './skillRoutes.js';
 import {
   awardPlayerMatchProgression,
   calculateMatchExp,
@@ -61,6 +66,7 @@ const app = express();
 app.use(cors({ origin: corsOriginHandler, credentials: true }));
 app.use(express.json());
 app.use('/api', authRoutes);
+app.use('/api', skillRoutes);
 
 const httpServer = http.createServer(app);
 const io = new Server(httpServer, {
@@ -122,36 +128,57 @@ function serializeRoom(room) {
       ? room.players[room.turnIndex]
       : null;
 
-  const skillTargets =
+  const canCheckSkills =
     room.status === 'playing' &&
     room.turnPhase === 'waiting_roll' &&
     currentTurnPlayer &&
-    (currentTurnPlayer.rage || 0) >= 100
-      ? getSkillTargets(room.gameState, currentTurnPlayer.factionId)
-      : [];
+    (currentTurnPlayer.silencedTurns || 0) <= 0;
+
+  const skillTargetsBySlot = {
+    1:
+      canCheckSkills && (currentTurnPlayer.rage || 0) >= 100
+        ? getSkillTargets(room, currentTurnPlayer, 1)
+        : [],
+    2:
+      canCheckSkills &&
+      isSkillSlotUnlockedForPlayer(currentTurnPlayer, 2) &&
+      (currentTurnPlayer.rage || 0) >= 75
+        ? getSkillTargets(room, currentTurnPlayer, 2)
+        : [],
+  };
 
   return {
     code: room.code,
     hostId: room.hostId,
+    balancedMode: Boolean(room.balancedMode),
     status: room.status,
     roundNumber: room.roundNumber || 1,
     activeEvent: room.activeEvent || null,
+    boardTraps: room.boardTraps || [],
     turnIndex: room.turnIndex,
     turnPhase: room.turnPhase,
     currentTurnPlayerId: currentTurnPlayer ? currentTurnPlayer.id : null,
     currentTurnFactionId: currentTurnPlayer ? currentTurnPlayer.factionId : null,
     lastRoll: room.lastRoll,
     validMoves: room.validMoves || [],
-    skillTargets,
+    skillTargets: skillTargetsBySlot[1],
+    skillTargetsBySlot,
     winner: room.winner || null,
     pieces: room.gameState ? room.gameState.pieces : [],
     players: room.players.map((p) => ({
       id: p.id,
       playerId: p.playerId || null,
+      accountLevel: p.accountLevel || 1,
       name: p.name,
       factionId: p.factionId,
       factionName: FACTIONS[p.factionId]?.name || p.factionId,
       rage: p.rage || 0,
+      silencedTurns: p.silencedTurns || 0,
+      skillLevels: {
+        1: getEffectiveSkillLevel(room, p, 1),
+        2: getEffectiveSkillLevel(room, p, 2),
+      },
+      skill2Unlocked: isSkillSlotUnlockedForPlayer(p, 2),
       kicksCount: p.kicksCount || 0,
       isHost: p.id === room.hostId,
       isBot: Boolean(p.isBot),
@@ -169,9 +196,12 @@ function advanceTurn(room, keepSamePlayer = false) {
   const finishedPlayer = room.players[room.turnIndex];
 
   if (!keepSamePlayer) {
-    // Hết lượt của người vừa đi -> giải khóa chân các quân của họ nếu có
+    // Hết lượt của người vừa đi -> giải khóa chân, giảm lượt khiên phản đòn & câm lặng EMP
     if (finishedPlayer && room.gameState) {
       decayFactionLocks(room.gameState, finishedPlayer.factionId);
+      if ((finishedPlayer.silencedTurns || 0) > 0) {
+        finishedPlayer.silencedTurns = Math.max(0, finishedPlayer.silencedTurns - 1);
+      }
     }
 
     const nextIndex = (room.turnIndex + 1) % room.players.length;
@@ -180,6 +210,7 @@ function advanceTurn(room, keepSamePlayer = false) {
 
     if (wrappedRound) {
       room.roundNumber = (room.roundNumber || 1) + 1;
+      expireOldBoardTraps(room);
 
       // Hết hiệu lực sự kiện vòng cũ
       if (room.activeEvent && room.roundNumber > room.activeEvent.endRound) {
@@ -205,8 +236,8 @@ function advanceTurn(room, keepSamePlayer = false) {
   maybeScheduleBotTurn(room);
 }
 
-function performSkillCast(room, player, targetPieceId = null) {
-  const res = castFactionSkill(room, player, targetPieceId);
+function performSkillCast(room, player, payload = {}) {
+  const res = castFactionSkill(room, player, payload);
   if (!res.ok) return res;
 
   room.turnPhase = 'animating';
@@ -227,9 +258,15 @@ function performSkillCast(room, player, targetPieceId = null) {
     });
   }
 
+  if (res.event.trapTriggered) {
+    io.to(room.code).emit('trap:triggered', {
+      ...res.event.trapTriggered,
+      room: serializeRoom(room),
+    });
+  }
+
   broadcastRoom(room);
 
-  // Chờ hiệu ứng VFX + Camera điện ảnh (~1.55s) rồi trả lại pha đổ xúc xắc cho chính người tung chiêu
   scheduleRoomTimer(
     room,
     () => {
@@ -332,7 +369,40 @@ function performMove(room, player, move) {
   const result = applyMove(room.gameState, move);
   const bonusTurn = Boolean(room.lastRoll?.bonusTurn);
 
-  if (result.kicked) {
+  // Kiểm tra bẫy Địa Liệt Dung Nham sau khi quân di chuyển xong
+  const movedPieceObj = room.gameState.pieces.find((p) => p.id === move.pieceId);
+  const trapTriggered = !result.countered
+    ? checkAndTriggerBoardTrap(room, movedPieceObj, player)
+    : null;
+
+  if (result.countered) {
+    const defenderPlayer = room.players.find(
+      (p) => p.factionId === result.countered.defenderFactionId
+    );
+    const counterPayload = {
+      ...result.countered,
+      defenderName: defenderPlayer?.name || FACTIONS[result.countered.defenderFactionId]?.shortName,
+      attackerName: player.name,
+      summary: `☯️ Bát Quái Hộ Thể của ${
+        defenderPlayer?.name || result.countered.defenderFactionId
+      } chặn đòn và hất lùi ${player.name} ${result.countered.pushedSteps} ô!`,
+    };
+    io.to(room.code).emit('piece:moved', {
+      playerId: player.id,
+      playerName: player.name,
+      factionId: player.factionId,
+      move,
+      movedPiece: result.movedPiece,
+      kicked: null,
+      countered: counterPayload,
+      bonusTurn,
+      room: serializeRoom(room),
+    });
+    io.to(room.code).emit('skill:counter', {
+      ...counterPayload,
+      room: serializeRoom(room),
+    });
+  } else if (result.kicked) {
     player.kicksCount = (player.kicksCount || 0) + 1;
     // +30 Nộ cho kẻ đá, +35 Nộ cho nạn nhân bị đá
     addRage(player, RAGE_GAIN.KICK_ENEMY);
@@ -377,9 +447,20 @@ function performMove(room, player, move) {
     });
   }
 
+  if (trapTriggered) {
+    console.log(`[Room ${room.code}] ${trapTriggered.summary}`);
+    io.to(room.code).emit('trap:triggered', {
+      ...trapTriggered,
+      room: serializeRoom(room),
+    });
+  }
+
   const animDurationMs = Math.min(
-    2600,
-    Math.max(700, move.path.length * 165 + (result.kicked ? 850 : 320))
+    2800,
+    Math.max(
+      700,
+      move.path.length * 165 + (result.kicked || result.countered || trapTriggered ? 900 : 320)
+    )
   );
 
   if (result.winnerFactionId) {
@@ -468,10 +549,10 @@ function maybeScheduleBotTurn(room) {
       const active = room.players[room.turnIndex];
       if (!active || active.id !== current.id) return;
 
-      // Bot kiểm tra tung Tuyệt Kỹ trước khi đổ xúc xắc nếu đủ 100 Nộ
+      // Bot kiểm tra tung Skill 1 (100 Nộ) hoặc Skill 2 (75 Nộ) trước khi đổ xúc xắc
       const skillDecision = chooseBotSkillAction(room, active);
       if (skillDecision.shouldCast) {
-        const castRes = performSkillCast(room, active, skillDecision.targetPieceId);
+        const castRes = performSkillCast(room, active, skillDecision);
         if (castRes.ok) return;
       }
 
@@ -590,9 +671,9 @@ io.on('connection', (socket) => {
     reply({ ok: true, playerId: socket.data.playerId });
   });
 
-  socket.on('room:create', (payload = {}, callback) => {
+  socket.on('room:create', async (payload = {}, callback) => {
     const reply = typeof callback === 'function' ? callback : () => {};
-    const { playerName, factionId } = payload;
+    const { playerName, factionId, balancedMode = false } = payload;
 
     if (!FACTION_IDS.includes(factionId)) {
       return reply({ ok: false, error: 'Phe đã chọn không hợp lệ.' });
@@ -600,13 +681,20 @@ io.on('connection', (socket) => {
 
     leaveCurrentRoom(socket);
 
+    const skillData = socket.data.playerId
+      ? await loadPlayerSkillData(socket.data.playerId)
+      : { level: 1, skillLevels: { [factionId]: { 1: 1, 2: 1 } } };
+
     const code = generateRoomCode();
     const player = {
       id: socket.id,
       playerId: socket.data.playerId || null,
+      accountLevel: skillData.level || 1,
+      skillLevels: skillData.skillLevels?.[factionId] || { 1: 1, 2: 1 },
       name: sanitizeName(playerName),
       factionId,
       rage: 0,
+      silencedTurns: 0,
       kicksCount: 0,
       isBot: false,
     };
@@ -614,9 +702,11 @@ io.on('connection', (socket) => {
     const room = {
       code,
       hostId: socket.id,
+      balancedMode: Boolean(balancedMode),
       status: 'waiting',
       roundNumber: 1,
       activeEvent: null,
+      boardTraps: [],
       turnIndex: 0,
       turnPhase: 'waiting_roll',
       lastRoll: null,
@@ -632,12 +722,16 @@ io.on('connection', (socket) => {
     socket.data.roomCode = code;
 
     const serialized = serializeRoom(room);
-    console.log(`[Room ${code}] ${player.name} (${factionId}) đã tạo phòng.`);
+    console.log(
+      `[Room ${code}] ${player.name} (${factionId}, Lv.${player.accountLevel}) tạo phòng${
+        room.balancedMode ? ' [Chế độ Cân Bằng]' : ''
+      }.`
+    );
     io.to(code).emit('room:update', serialized);
     reply({ ok: true, room: serialized });
   });
 
-  socket.on('room:join', (payload = {}, callback) => {
+  socket.on('room:join', async (payload = {}, callback) => {
     const reply = typeof callback === 'function' ? callback : () => {};
     const roomCode = String(payload.roomCode || '').trim().toUpperCase();
     const { playerName, factionId } = payload;
@@ -674,12 +768,19 @@ io.on('connection', (socket) => {
 
     leaveCurrentRoom(socket);
 
+    const skillData = socket.data.playerId
+      ? await loadPlayerSkillData(socket.data.playerId)
+      : { level: 1, skillLevels: { [factionId]: { 1: 1, 2: 1 } } };
+
     const player = {
       id: socket.id,
       playerId: socket.data.playerId || null,
+      accountLevel: skillData.level || 1,
+      skillLevels: skillData.skillLevels?.[factionId] || { 1: 1, 2: 1 },
       name: sanitizeName(playerName),
       factionId,
       rage: 0,
+      silencedTurns: 0,
       kicksCount: 0,
       isBot: false,
     };
@@ -719,9 +820,14 @@ io.on('connection', (socket) => {
     for (const factionId of missingFactions) {
       room.players.push({
         id: `bot_${factionId}`,
+        playerId: null,
+        accountLevel: 5,
+        skillLevels: { 1: 1, 2: 1 },
         name: `Bot ${FACTIONS[factionId].shortName}`,
         factionId,
         rage: 0,
+        silencedTurns: 0,
+        kicksCount: 0,
         isBot: true,
       });
     }
@@ -741,7 +847,7 @@ io.on('connection', (socket) => {
     reply({ ok: true });
   });
 
-  socket.on('room:start', (_payload, callback) => {
+  socket.on('room:start', async (_payload, callback) => {
     const reply = typeof callback === 'function' ? callback : () => {};
     const roomCode = socket.data.roomCode;
     const room = roomCode ? rooms.get(roomCode) : null;
@@ -757,10 +863,20 @@ io.on('connection', (socket) => {
       return reply({ ok: false, error: 'Cần ít nhất 2 người chơi (hoặc bấm Lấp đầy Bot).' });
     }
 
+    // Nạp lại cấp độ kỹ năng mới nhất từ Supabase trước khi bắt đầu trận (nếu không phải balancedMode)
+    for (const p of room.players) {
+      if (!p.isBot && p.playerId) {
+        const fresh = await loadPlayerSkillData(p.playerId);
+        p.accountLevel = fresh.level;
+        p.skillLevels = fresh.skillLevels?.[p.factionId] || { 1: 1, 2: 1 };
+      }
+    }
+
     clearRoomTimers(room);
     room.status = 'playing';
     room.roundNumber = 1;
     room.activeEvent = null;
+    room.boardTraps = [];
     room.turnIndex = 0;
     room.turnPhase = 'waiting_roll';
     room.lastRoll = null;
@@ -768,6 +884,7 @@ io.on('connection', (socket) => {
     room.winner = null;
     for (const p of room.players) {
       p.rage = 0;
+      p.silencedTurns = 0;
       p.kicksCount = 0;
     }
     room.gameState = createInitialGameState(room.players);
@@ -794,12 +911,18 @@ io.on('connection', (socket) => {
       return reply({ ok: false, error: 'Chưa tới lượt của bạn!' });
     }
 
-    const check = canPlayerCastSkill(room, currentPlayer);
+    const slot = Number(payload.skillSlot) === 2 ? 2 : 1;
+    const check = canPlayerCastSkill(room, currentPlayer, slot);
     if (!check.ok) {
       return reply({ ok: false, error: check.reason });
     }
 
-    const res = performSkillCast(room, currentPlayer, payload.targetPieceId || null);
+    const res = performSkillCast(room, currentPlayer, {
+      skillSlot: slot,
+      targetPieceId: payload.targetPieceId || null,
+      targetTrackIndex: payload.targetTrackIndex ?? null,
+      targetPlayerId: payload.targetPlayerId || null,
+    });
     reply(res);
   });
 

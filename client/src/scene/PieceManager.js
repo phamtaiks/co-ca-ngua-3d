@@ -108,6 +108,22 @@ export class PieceManager {
           shieldDome.visible = false;
           mesh.add(shieldDome);
 
+          // Biểu tượng khiên phản đòn Bát Quái Hộ Thể (vàng-ngọc)
+          const counterRing = new THREE.Mesh(
+            new THREE.RingGeometry(0.5, 0.64, 8),
+            new THREE.MeshBasicMaterial({
+              color: 0xf5d061,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.92,
+              depthWrite: false,
+            })
+          );
+          counterRing.rotation.x = -Math.PI / 2;
+          counterRing.position.set(0, 0.06, 0);
+          counterRing.visible = false;
+          mesh.add(counterRing);
+
           this.scene.add(mesh);
           this.scene.add(selectionRing);
 
@@ -119,7 +135,9 @@ export class PieceManager {
             selectionRing,
             lockRing,
             shieldDome,
+            counterRing,
             lockedTurns: 0,
+            hasCounterShield: false,
             state: 'stable',
             basePos: new THREE.Vector3(slot.x, slot.y, slot.z),
             isAnimating: false,
@@ -151,8 +169,10 @@ export class PieceManager {
         entry.visible = true;
         entry.state = 'stable';
         entry.lockedTurns = 0;
+        entry.hasCounterShield = false;
         entry.lockRing.visible = false;
         entry.shieldDome.visible = false;
+        entry.counterRing.visible = false;
         if (!entry.isAnimating) {
           entry.basePos.set(slot.x, slot.y, slot.z);
           entry.mesh.position.copy(entry.basePos);
@@ -172,6 +192,7 @@ export class PieceManager {
         entry.selectionRing.visible = false;
         entry.lockRing.visible = false;
         entry.shieldDome.visible = false;
+        entry.counterRing.visible = false;
       }
     }
 
@@ -181,8 +202,10 @@ export class PieceManager {
 
       entry.state = sp.state;
       entry.lockedTurns = sp.lockedTurns || 0;
+      entry.hasCounterShield = Boolean(sp.counterShield && sp.counterShield.turnsLeft > 0);
       entry.lockRing.visible = entry.visible && entry.lockedTurns > 0;
       entry.shieldDome.visible = entry.visible && this.shieldActive && sp.state === 'track';
+      entry.counterRing.visible = entry.visible && entry.hasCounterShield && sp.state === 'track';
 
       if (entry.isAnimating) continue;
 
@@ -614,6 +637,9 @@ export class PieceManager {
       if (entry.lockRing.visible) {
         entry.lockRing.rotation.z = elapsed * 2.6;
         entry.lockRing.position.y = 0.58 + Math.sin(elapsed * 4) * 0.06;
+      }
+      if (entry.counterRing.visible) {
+        entry.counterRing.rotation.z = -elapsed * 2.2;
       }
       if (entry.shieldDome.visible) {
         entry.shieldDome.material.opacity = 0.2 + Math.sin(elapsed * 3.5) * 0.08;

@@ -53,6 +53,10 @@ export class LobbyUI {
               <button id="lobby-btn-create" type="button" class="btn btn-gold" style="width:100%;">
                 ✨ Tạo phòng mới
               </button>
+              <label class="balanced-toggle">
+                <input id="lobby-balanced-mode" type="checkbox" />
+                <span>⚖️ Chế độ Cân Bằng (Khóa Skill Lv.1)</span>
+              </label>
             </div>
 
             <div class="field-group">
@@ -71,7 +75,10 @@ export class LobbyUI {
         <div id="lobby-waiting-section" class="waiting-room-panel hidden">
           <div class="waiting-top-bar">
             <div>
-              <div class="field-label">Mã phòng chiến đấu</div>
+              <div class="field-label">
+                Mã phòng chiến đấu
+                <span id="waiting-balanced-badge" class="balanced-badge hidden">⚖️ Cân Bằng (Lv.1)</span>
+              </div>
               <div id="waiting-room-code" class="room-code-big">-----</div>
             </div>
             <div style="display:flex; gap:8px;">
@@ -105,6 +112,8 @@ export class LobbyUI {
     this.factionGrid = this.rootEl.querySelector('#lobby-faction-grid');
     this.nameInput = this.rootEl.querySelector('#lobby-player-name');
     this.codeInput = this.rootEl.querySelector('#lobby-room-code');
+    this.balancedCheckbox = this.rootEl.querySelector('#lobby-balanced-mode');
+    this.waitingBalancedBadge = this.rootEl.querySelector('#waiting-balanced-badge');
     this.btnCreate = this.rootEl.querySelector('#lobby-btn-create');
     this.btnJoin = this.rootEl.querySelector('#lobby-btn-join');
     this.waitingCodeEl = this.rootEl.querySelector('#waiting-room-code');
@@ -128,6 +137,7 @@ export class LobbyUI {
       this.handlers.onCreateRoom?.({
         playerName: this.nameInput.value,
         factionId: this.selectedFactionId,
+        balancedMode: Boolean(this.balancedCheckbox?.checked),
       });
     });
 
@@ -236,6 +246,7 @@ export class LobbyUI {
     this.setupSection.classList.add('hidden');
     this.waitingSection.classList.remove('hidden');
     this.waitingCodeEl.textContent = room.code;
+    this.waitingBalancedBadge?.classList.toggle('hidden', !room.balancedMode);
 
     const isHost = room.hostId === mySocketId;
     this.waitingSlotsGrid.innerHTML = '';

@@ -1,7 +1,9 @@
 import { FACTION_TRACK_CONFIG, TRACK_LENGTH } from '../../shared/boardLayout.js';
+import { getSkillDef, getSkillValue } from '../../shared/skills.js';
 import {
   canPlayerCastSkill,
   circularTrackDistance,
+  getEffectiveSkillLevel,
   getSkillTargets,
 } from './skillEngine.js';
 
@@ -17,83 +19,137 @@ function hasEnemyBehind(pieces, factionId, trackIndex) {
 }
 
 /**
- * Quyết định xem Bot có nên tung Tuyệt Kỹ trước khi đổ xúc xắc hay không.
+ * Quyết định Bot tung Skill 1 (100 Nộ) hoặc Skill 2 (75 Nộ) trước khi đổ xúc xắc.
  */
 export function chooseBotSkillAction(room, botPlayer) {
-  const check = canPlayerCastSkill(room, botPlayer);
-  if (!check.ok) return { shouldCast: false };
-
-  const targets = getSkillTargets(room.gameState, botPlayer.factionId);
-  if (targets.length === 0) return { shouldCast: false };
+  if (!room || !botPlayer || (botPlayer.silencedTurns || 0) > 0) {
+    return { shouldCast: false };
+  }
 
   const pieces = room.gameState.pieces;
   const shieldActive = room.activeEvent?.id === 'sanctuary_shield';
 
-  // Tu Tiên: khóa chân & đẩy lùi quân địch đi xa nhất
-  if (botPlayer.factionId === 'tutien') {
-    const best = targets.reduce((a, b) => (b.progress > a.progress ? b : a));
-    return { shouldCast: true, targetPieceId: best.pieceId };
-  }
+  // 1. Ưu tiên kiểm tra Skill 1 khi đạt 100 Nộ
+  const check1 = canPlayerCastSkill(room, botPlayer, 1);
+  if (check1.ok) {
+    const targets = check1.targets;
+    if (botPlayer.factionId === 'tutien') {
+      const best = targets.reduce((a, b) => (b.progress > a.progress ? b : a));
+      return { shouldCast: true, skillSlot: 1, targetPieceId: best.pieceId };
+    }
 
-  // Sử Thi: tránh lãng phí Thiên Thạch nếu đang có Hộ Thuẫn Thánh Điện; ưu tiên địch đi xa nhất + nhiều địch xung quanh
-  if (botPlayer.factionId === 'suthi') {
-    if (shieldActive) return { shouldCast: false };
-    let bestTarget = targets[0];
-    let bestScore = -1;
-    for (const t of targets) {
-      const nearby = pieces.filter(
-        (p) =>
-          p.id !== t.pieceId &&
-          p.factionId !== botPlayer.factionId &&
-          p.state === 'track' &&
-          circularTrackDistance(p.trackIndex, t.trackIndex) <= 2
-      ).length;
-      const score = t.progress * 3 + nearby * 40;
-      if (score > bestScore) {
-        bestScore = score;
-        bestTarget = t;
+    if (botPlayer.factionId === 'suthi' && !shieldActive) {
+      let bestTarget = targets[0];
+      let bestScore = -1;
+      for (const t of targets) {
+        const nearby = pieces.filter(
+          (p) =>
+            p.id !== t.pieceId &&
+            p.factionId !== botPlayer.factionId &&
+            p.state === 'track' &&
+            circularTrackDistance(p.trackIndex, t.trackIndex) <= 2
+        ).length;
+        const score = t.progress * 3 + nearby * 40;
+        if (score > bestScore) {
+          bestScore = score;
+          bestTarget = t;
+        }
+      }
+      return { shouldCast: true, skillSlot: 1, targetPieceId: bestTarget.pieceId };
+    }
+
+    if (botPlayer.factionId === 'robot') {
+      const cfg = FACTION_TRACK_CONFIG.robot;
+      const sDef = getSkillDef('robot', 1);
+      const dash = getSkillValue(sDef, 'dashSteps', getEffectiveSkillLevel(room, botPlayer, 1));
+      let bestTarget = targets[0];
+      let bestScore = -1;
+
+      for (const t of targets) {
+        const targetProg = Math.min(TRACK_LENGTH - 1, t.progress + dash);
+        const destTrack = (cfg.startIndex + targetProg) % TRACK_LENGTH;
+        const occupant = pieces.find(
+          (p) => p.state === 'track' && p.trackIndex === destTrack && p.id !== t.pieceId
+        );
+        if (occupant && occupant.factionId === botPlayer.factionId) continue;
+
+        let score = t.progress * 3;
+        if (occupant && occupant.factionId !== botPlayer.factionId && !shieldActive) {
+          score += 500 + occupant.progress * 3;
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          bestTarget = t;
+        }
+      }
+
+      if (bestScore >= 0) {
+        return { shouldCast: true, skillSlot: 1, targetPieceId: bestTarget.pieceId };
       }
     }
-    return { shouldCast: true, targetPieceId: bestTarget.pieceId };
+
+    if (botPlayer.factionId === 'vutru') {
+      const leader = targets[0];
+      if (leader && leader.progress >= 3) {
+        return { shouldCast: true, skillSlot: 1, targetPieceId: null };
+      }
+    }
   }
 
-  // Robot: ưu tiên phóng 4 ô đá được địch, hoặc đẩy quân dẫn đầu tiến nhanh về đích
-  if (botPlayer.factionId === 'robot') {
-    const cfg = FACTION_TRACK_CONFIG.robot;
-    let bestTarget = targets[0];
-    let bestScore = -1;
+  // 2. Kiểm tra tung Skill 2 (75 Nộ) thông minh khi tình huống phù hợp
+  const check2 = canPlayerCastSkill(room, botPlayer, 2);
+  if (check2.ok) {
+    const targets = check2.targets;
 
-    for (const t of targets) {
-      const targetProg = Math.min(TRACK_LENGTH - 1, t.progress + 4);
-      const destTrack = (cfg.startIndex + targetProg) % TRACK_LENGTH;
-      const occupant = pieces.find(
-        (p) => p.state === 'track' && p.trackIndex === destTrack && p.id !== t.pieceId
-      );
-      if (occupant && occupant.factionId === botPlayer.factionId) continue;
-
-      let score = t.progress * 3;
-      if (occupant && occupant.factionId !== botPlayer.factionId && !shieldActive) {
-        score += 500 + occupant.progress * 3;
-      }
-      if (score > bestScore) {
-        bestScore = score;
-        bestTarget = t;
+    // Tu Tiên Skill 2 (Bát Quái Hộ Thể): bọc khiên cho quân mình đang bị địch bám đuôi
+    if (botPlayer.factionId === 'tutien') {
+      const endangered = targets.find((t) => {
+        const pc = pieces.find((p) => p.id === t.pieceId);
+        return pc && !pc.counterShield && hasEnemyBehind(pieces, 'tutien', t.trackIndex);
+      });
+      if (endangered) {
+        return { shouldCast: true, skillSlot: 2, targetPieceId: endangered.pieceId };
       }
     }
 
-    if (bestScore >= 0) {
-      return { shouldCast: true, targetPieceId: bestTarget.pieceId };
+    // Sử Thi Skill 2 (Địa Liệt Dung Nham): đặt bẫy trước mặt quân địch dẫn đầu 4–7 ô
+    if (botPlayer.factionId === 'suthi') {
+      const enemies = pieces.filter((p) => p.factionId !== 'suthi' && p.state === 'track');
+      if (enemies.length > 0) {
+        const leader = enemies.reduce((a, b) => (b.progress > a.progress ? b : a));
+        const tileSet = new Set(targets.map((t) => t.trackIndex));
+        for (const ahead of [5, 6, 4, 7, 3]) {
+          const candidateTile = (leader.trackIndex + ahead) % TRACK_LENGTH;
+          if (tileSet.has(candidateTile)) {
+            return { shouldCast: true, skillSlot: 2, targetTrackIndex: candidateTile };
+          }
+        }
+      }
     }
-    return { shouldCast: false };
-  }
 
-  // Vũ Trụ: tự động hút địch dẫn đầu lùi 5 ô + cướp 25 Nộ
-  if (botPlayer.factionId === 'vutru') {
-    const leader = targets[0];
-    if (leader && leader.progress >= 3) {
-      return { shouldCast: true, targetPieceId: null };
+    // Robot Skill 2 (Xung Nhiễu EMP): nhắm vào đối thủ có nhiều Nộ nhất (>= 60 Nộ)
+    if (botPlayer.factionId === 'robot') {
+      const highRageEnemy = room.players
+        .filter((p) => p.factionId !== 'robot' && (p.rage || 0) >= 60)
+        .sort((a, b) => (b.rage || 0) - (a.rage || 0))[0];
+      if (highRageEnemy) {
+        const pieceTarget = targets.find(
+          (t) => t.kind === 'piece' && t.factionId === highRageEnemy.factionId
+        );
+        if (pieceTarget) {
+          return { shouldCast: true, skillSlot: 2, targetPieceId: pieceTarget.pieceId };
+        }
+        return { shouldCast: true, skillSlot: 2, targetPlayerId: highRageEnemy.id };
+      }
     }
-    return { shouldCast: false };
+
+    // Vũ Trụ Skill 2 (Cổng Không Gian): dịch chuyển quân mình tiến gần cửa chuồng hoặc né bẫy
+    if (botPlayer.factionId === 'vutru') {
+      const bestOwn = targets.reduce((a, b) => (b.progress > a.progress ? b : a));
+      if (bestOwn && bestOwn.progress >= 8) {
+        return { shouldCast: true, skillSlot: 2, targetPieceId: bestOwn.pieceId };
+      }
+    }
   }
 
   return { shouldCast: false };
@@ -118,7 +174,13 @@ export function chooseBestMove(gameState, factionId, validMoves) {
     let score = 0;
 
     if (move.kickTarget) {
-      score += 1000 + (move.kickTarget.progress || 0) * 4;
+      // Hạn chế lao đầu vào quân đang bọc Bát Quái Hộ Thể
+      const victim = gameState.pieces.find((p) => p.id === move.kickTarget.pieceId);
+      if (victim?.counterShield?.turnsLeft > 0) {
+        score -= 220;
+      } else {
+        score += 1000 + (move.kickTarget.progress || 0) * 4;
+      }
     }
 
     if (move.type === 'enter_home') {
