@@ -130,14 +130,32 @@ function createDirectionalKickVFX(scene, { impactPos, stablePos, colorHex, accen
 }
 
 export class VfxManager {
-  constructor(scene, particleScale = 1) {
+  constructor(scene, particleScale = 1, maxConcurrent = 8) {
     this.scene = scene;
     this.particleScale = particleScale;
+    this.maxConcurrent = Math.max(2, Number(maxConcurrent) || 8);
     this.effects = [];
   }
 
-  setParticleScale(scale) {
+  setParticleScale(scale, maxConcurrent = null) {
     this.particleScale = scale ?? 1;
+    if (typeof maxConcurrent === 'number') {
+      this.maxConcurrent = Math.max(2, maxConcurrent);
+    }
+  }
+
+  pushEffect(fx) {
+    if (!fx) return;
+    while (this.effects.length >= this.maxConcurrent) {
+      const oldest = this.effects.shift();
+      oldest?.dispose();
+    }
+    this.effects.push(fx);
+  }
+
+  clearAll() {
+    for (const fx of this.effects) fx.dispose();
+    this.effects = [];
   }
 
   playKickVFX(kickData) {
@@ -148,7 +166,7 @@ export class VfxManager {
     const colorHex = attacker ? attacker.color : 0xf97316;
     const accentHex = attacker ? attacker.accentColor : 0xfde047;
 
-    this.effects.push(
+    this.pushEffect(
       createDirectionalKickVFX(
         this.scene,
         { impactPos, stablePos, colorHex, accentHex },
@@ -239,14 +257,14 @@ export class VfxManager {
       shockDelay = 0.18;
     }
 
-    if (fx) this.effects.push(fx);
+    if (fx) this.pushEffect(fx);
 
     const shockwave = createImpactShockwaveVFX(
       this.scene,
       { targetPos: impactCoord, color, accentColor, delay: shockDelay },
       this.particleScale
     );
-    this.effects.push(shockwave);
+    this.pushEffect(shockwave);
 
     return impactCoord;
   }

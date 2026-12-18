@@ -277,14 +277,65 @@ export class PieceManager {
 
   setValidMoves(validMoves = []) {
     this.validMovesMap.clear();
+    const destinations = [];
     for (const move of validMoves) {
       this.validMovesMap.set(move.pieceId, move);
+      const lastStep = move.path?.[move.path.length - 1];
+      if (lastStep) {
+        const pos = getStepWorldPosition(lastStep, move.factionId);
+        destinations.push({ ...pos, isKick: Boolean(move.kickTarget) });
+      }
     }
     this.refreshSelectionRings();
+    this.boardBuilder.showValidDestinations(destinations);
 
     if (!this.validMovesMap.has(this.hoveredPieceId) && this.skillTargetIds.size === 0) {
       this.hoveredPieceId = null;
       this.boardBuilder.hideDestinationMarker();
+    }
+  }
+
+  /**
+   * Dọn sạch hiệu ứng tạm (hạt, gợn sóng, hoạt ảnh dở) khi thoát trận về Sảnh chờ để chống tràn RAM.
+   */
+  clearTransientEffects() {
+    this.moveAnimations = [];
+    this.kickAnimations = [];
+    this.portalAnimations = [];
+    this.validMovesMap.clear();
+    this.skillTargetIds.clear();
+    this.hoveredPieceId = null;
+    this.boardBuilder.hideDestinationMarker();
+    this.boardBuilder.showValidDestinations([]);
+
+    for (const fx of this.burstEffects) {
+      this.scene.remove(fx.group);
+      fx.shockwave.geometry.dispose();
+      fx.shockwave.material.dispose();
+      fx.sparkGeo.dispose();
+      for (const s of fx.sparks) s.mesh.material.dispose();
+    }
+    this.burstEffects = [];
+
+    for (const tp of this.trailParticles) {
+      this.scene.remove(tp.mesh);
+      tp.mesh.material.dispose();
+    }
+    this.trailParticles = [];
+
+    for (const rp of this.landingRipples) {
+      this.scene.remove(rp.mesh);
+      rp.mesh.geometry.dispose();
+      rp.mesh.material.dispose();
+    }
+    this.landingRipples = [];
+
+    for (const entry of this.pieces.values()) {
+      entry.isAnimating = false;
+      entry.settleTimer = 0;
+      entry.mesh.scale.set(1, 1, 1);
+      entry.mesh.rotation.x = 0;
+      entry.mesh.rotation.z = 0;
     }
   }
 

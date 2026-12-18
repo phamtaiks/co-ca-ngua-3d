@@ -226,6 +226,7 @@ export class BoardBuilder {
     this.trapVisualGroup = new THREE.Group();
     this.trapVisualGroup.name = 'board_traps_root';
     this.trapMeshes = [];
+    this.validDestRings = [];
 
     this.buildMarbleBase();
     this.buildCornerStables();
@@ -470,20 +471,37 @@ export class BoardBuilder {
       });
     }
 
+    // Dùng InstancedMesh gộp toàn bộ khung ô thường (giảm ~44 draw calls xuống 1!)
+    const neutralFrameCells = [];
+    const pickRingGeo = new THREE.RingGeometry(0.28, 0.42, 18);
+    const pickRingMat = new THREE.MeshBasicMaterial({
+      color: 0xf97316,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+
     for (const cell of OUTER_TRACK) {
       let topMat = neutralMat;
-      let frameMat = cell.isElbow ? elbowFrameMat : neutralGlowFrameMat;
+      let specialFrameMat = null;
 
       if (cell.startFactionId) {
         topMat = factionTileMats[cell.startFactionId];
-        frameMat = factionGlowMats[cell.startFactionId];
+        specialFrameMat = factionGlowMats[cell.startFactionId];
       } else if (cell.homeEntryFactionId) {
-        frameMat = factionGlowMats[cell.homeEntryFactionId];
+        specialFrameMat = factionGlowMats[cell.homeEntryFactionId];
+      } else if (cell.isElbow) {
+        specialFrameMat = elbowFrameMat;
       }
 
-      const frame = new THREE.Mesh(frameGeo, frameMat);
-      frame.position.set(cell.x, -0.025, cell.z);
-      this.root.add(frame);
+      if (specialFrameMat) {
+        const frame = new THREE.Mesh(frameGeo, specialFrameMat);
+        frame.position.set(cell.x, -0.025, cell.z);
+        this.root.add(frame);
+      } else {
+        neutralFrameCells.push(cell);
+      }
 
       const tile = new THREE.Mesh(tileGeo, topMat);
       tile.position.set(cell.x, -0.03, cell.z);
@@ -492,17 +510,8 @@ export class BoardBuilder {
       this.root.add(tile);
       this.trackTileMeshes.set(cell.index, tile);
 
-      // Vòng highlight chọn ô đặt bẫy Địa Liệt Dung Nham (ẩn mặc định)
-      const pickRing = new THREE.Mesh(
-        new THREE.RingGeometry(0.28, 0.42, 20),
-        new THREE.MeshBasicMaterial({
-          color: 0xf97316,
-          side: THREE.DoubleSide,
-          transparent: true,
-          opacity: 0.85,
-          depthWrite: false,
-        })
-      );
+      // Vòng highlight chọn ô đặt bẫy Địa Liệt Dung Nham (dùng chung geometry & material tiết kiệm RAM)
+      const pickRing = new THREE.Mesh(pickRingGeo, pickRingMat);
       pickRing.rotation.x = -Math.PI / 2;
       pickRing.position.set(cell.x, 0.015, cell.z);
       pickRing.userData.trackIndex = cell.index;
@@ -533,6 +542,22 @@ export class BoardBuilder {
         gateDiamond.position.set(cell.x, 0.005, cell.z);
         this.root.add(gateDiamond);
       }
+    }
+
+    if (neutralFrameCells.length > 0) {
+      const instancedFrames = new THREE.InstancedMesh(
+        frameGeo,
+        neutralGlowFrameMat,
+        neutralFrameCells.length
+      );
+      const dummy = new THREE.Object3D();
+      neutralFrameCells.forEach((cell, i) => {
+        dummy.position.set(cell.x, -0.025, cell.z);
+        dummy.updateMatrix();
+        instancedFrames.setMatrixAt(i, dummy.matrix);
+      });
+      instancedFrames.instanceMatrix.needsUpdate = true;
+      this.root.add(instancedFrames);
     }
   }
 
@@ -577,6 +602,22 @@ export class BoardBuilder {
         stepRim.position.set(rung.x, rung.y - 0.018, rung.z);
         this.root.add(stepRim);
       }
+    }
+
+    if (neutralFrameCells.length > 0) {
+      const instancedFrames = new THREE.InstancedMesh(
+        frameGeo,
+        neutralGlowFrameMat,
+        neutralFrameCells.length
+      );
+      const dummy = new THREE.Object3D();
+      neutralFrameCells.forEach((cell, i) => {
+        dummy.position.set(cell.x, -0.025, cell.z);
+        dummy.updateMatrix();
+        instancedFrames.setMatrixAt(i, dummy.matrix);
+      });
+      instancedFrames.instanceMatrix.needsUpdate = true;
+      this.root.add(instancedFrames);
     }
   }
 
@@ -693,6 +734,37 @@ export class BoardBuilder {
     this.destinationMarker.add(this.destinationBeacon);
 
     this.root.add(this.destinationMarker);
+
+    // Nhóm 4 vòng tô sáng tất cả ô đích hợp lệ (hỗ trợ người chơi Mobile nhìn rõ ngay mọi ô đáp)
+    const destPoolGeo = new THREE.RingGeometry(0.24, 0.39, 22);
+    for (let i = 0; i < 4; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.65,
+        depthWrite: false,
+      });
+      const ring = new THREE.Mesh(destPoolGeo, mat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.visible = false;
+      this.root.add(ring);
+      this.validDestRings.push(ring);
+    }
+  }
+
+  showValidDestinations(destinations = []) {
+    for (let i = 0; i < this.validDestRings.length; i++) {
+      const ring = this.validDestRings[i];
+      const dest = destinations[i];
+      if (!dest) {
+        ring.visible = false;
+        continue;
+      }
+      ring.visible = true;
+      ring.position.set(dest.x, (dest.y || 0) + 0.022, dest.z);
+      ring.material.color.setHex(dest.isKick ? 0xf97316 : 0x38bdf8);
+    }
   }
 
   showDestinationMarker(worldPos, colorHex = 0x38bdf8, isKick = false) {
@@ -843,6 +915,14 @@ export class BoardBuilder {
       tm.crackRing.rotation.z = elapsed * 1.4;
       const pulse = 0.92 + Math.sin(elapsed * 5.5) * 0.1;
       tm.core.scale.setScalar(pulse);
+    }
+
+    for (let i = 0; i < this.validDestRings.length; i++) {
+      const r = this.validDestRings[i];
+      if (r.visible) {
+        const p = 0.94 + Math.sin(elapsed * 5 + i) * 0.1;
+        r.scale.setScalar(p);
+      }
     }
 
     this.worldEnvironments?.update(dt, elapsed);

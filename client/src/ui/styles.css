@@ -3668,3 +3668,425 @@ body {
   cursor: pointer;
   height: 5px;
 }
+
+
+/* ================= PHASE 13D: PRELOADER, SAFE AREA, 100DVH & MOBILE 1-HAND UX ================= */
+html,
+body {
+  height: 100dvh;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+button,
+input,
+.faction-card,
+.skill-card-hud,
+.roll-btn-hero {
+  touch-action: manipulation;
+}
+
+#canvas-container {
+  height: 100dvh;
+}
+
+#lobby-overlay {
+  min-height: 100dvh;
+  padding-top: calc(14px + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(12px + env(safe-area-inset-left, 0px));
+  padding-right: calc(12px + env(safe-area-inset-right, 0px));
+}
+
+#arena-hud {
+  height: 100dvh;
+  padding-top: calc(16px + env(safe-area-inset-top, 0px)) !important;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+  padding-left: calc(12px + env(safe-area-inset-left, 0px)) !important;
+  padding-right: calc(12px + env(safe-area-inset-right, 0px)) !important;
+}
+
+/* Preloader Overlay */
+.preloader-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(circle at 50% 35%, #111c36 0%, #050814 78%);
+  transition: opacity 0.4s ease, visibility 0.4s ease;
+}
+
+.preloader-overlay.fade-out {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.preloader-card {
+  width: min(440px, 92vw);
+  padding: 28px 24px;
+  border-radius: 20px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.preloader-emblems {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.preloader-emblem {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1.5px solid var(--f-col, #38bdf8);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--f-col, #38bdf8) 45%, transparent);
+  animation: preloaderPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes preloaderPulse {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-5px) scale(1.07);
+  }
+}
+
+.preloader-title {
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  background: linear-gradient(135deg, #fef08a, #f59e0b, #38bdf8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.preloader-sub {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  color: #94a3b8;
+  margin-top: -6px;
+}
+
+.preloader-bar-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.preloader-bar-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.95);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+
+.preloader-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981, #38bdf8, #facc15);
+  transition: width 0.25s ease-out;
+}
+
+.preloader-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.preloader-tip {
+  margin-top: 4px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.65);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  font-size: 11.5px;
+  color: #bae6fd;
+  line-height: 1.4;
+}
+
+.preloader-skip {
+  margin-top: 2px;
+  padding: 7px 16px;
+  font-size: 12px;
+}
+
+/* ================= MOBILE 1-HAND THUMB ZONE (<= 768px) ================= */
+@media (max-width: 768px) {
+  .lobby-shell {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .lobby-title-wrap h1 {
+    font-size: 16px;
+  }
+
+  .lobby-title-wrap p {
+    display: none;
+  }
+
+  .faction-cards-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+
+  .lobby-controls-row {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .profile-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .profile-bar-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
+  .profile-bar-actions .btn {
+    padding: 6px 9px !important;
+    font-size: 11px !important;
+  }
+
+  /* 4 thẻ người chơi thu gọn thành 4 chip mini ngang không cắt mép */
+  .hud-top-row {
+    flex-direction: column;
+    gap: 6px;
+    align-items: stretch;
+  }
+
+  .hud-room-pill {
+    align-self: flex-start;
+    padding: 4px 8px;
+    font-size: 11px;
+    gap: 5px;
+  }
+
+  .hud-players-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+    width: 100%;
+  }
+
+  .hud-player-chip {
+    padding: 5px 6px !important;
+    gap: 4px !important;
+    min-width: 0 !important;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .hud-player-chip .avatar-frame-xs {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+  }
+
+  .hud-player-chip .hud-player-name {
+    font-size: 10px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .hud-player-chip .hud-player-faction {
+    display: none;
+  }
+
+  .hud-player-chip .hud-home-score {
+    font-size: 10px !important;
+    padding: 2px 4px !important;
+  }
+
+  /* Thanh nút nổi bên phải gọn gàng dạng nút tròn (ẩn bớt emoji thừa, mở ngăn kéo bằng 💬) */
+  .hud-right-rail {
+    top: auto;
+    bottom: calc(156px + env(safe-area-inset-bottom, 0px));
+    right: calc(8px + env(safe-area-inset-right, 0px));
+    gap: 6px;
+  }
+
+  #hud-emoji-rail [data-emoji] {
+    display: none;
+  }
+
+  .hud-rail-box {
+    flex-direction: column;
+    padding: 4px;
+    border-radius: 999px;
+  }
+
+  .rail-icon-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    font-size: 15px;
+  }
+
+  .cam-mode-btn {
+    width: 38px !important;
+    height: 38px !important;
+    padding: 0 !important;
+    font-size: 10px !important;
+    border-radius: 50% !important;
+  }
+
+  .log-popover,
+  .settings-popover,
+  .match-emote-popover {
+    right: 50px !important;
+    bottom: 0 !important;
+    top: auto !important;
+    max-width: min(290px, 76vw);
+  }
+
+  /* Vùng thao tác ngón cái (Thumb Zone) góc dưới bên phải */
+  .hud-bottom-area {
+    width: 100%;
+    align-items: flex-end;
+    gap: 6px;
+  }
+
+  .hud-status-strip {
+    align-self: center;
+    max-width: 96vw;
+    font-size: 11px;
+    padding: 5px 10px;
+  }
+
+  .hud-moves-bar {
+    justify-content: flex-end;
+    max-width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    padding-bottom: 2px;
+  }
+
+  .hud-bottom-dock {
+    width: 100%;
+    justify-content: flex-end;
+    align-items: flex-end;
+    gap: 8px;
+  }
+
+  .roll-btn-hero {
+    min-height: 60px;
+    min-width: 138px;
+    padding: 10px 14px;
+    font-size: 14px;
+    border-radius: 16px;
+  }
+
+  .roll-btn-hero small {
+    font-size: 10px;
+  }
+
+  .hud-skills-pair {
+    gap: 6px;
+  }
+
+  .skill-card-hud {
+    width: 72px;
+  }
+
+  .skill-card-frame {
+    height: 78px;
+  }
+
+  .world-chat-drawer {
+    left: calc(8px + env(safe-area-inset-left, 0px));
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    width: min(300px, calc(100vw - 16px));
+  }
+}
+
+/* ================= MOBILE LANDSCAPE (Màn hình ngang thấp <= 540px) ================= */
+@media (max-height: 540px) and (orientation: landscape) {
+  #arena-hud {
+    padding-top: calc(8px + env(safe-area-inset-top, 0px)) !important;
+    padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .hud-top-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .hud-players-strip {
+    display: flex;
+    gap: 5px;
+    width: auto;
+  }
+
+  .hud-player-chip {
+    padding: 4px 7px !important;
+  }
+
+  .hud-player-chip .hud-player-faction {
+    display: none;
+  }
+
+  .hud-right-rail {
+    top: calc(48px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+  }
+
+  .hud-bottom-area {
+    align-items: flex-end;
+    gap: 4px;
+  }
+
+  .hud-status-strip {
+    align-self: flex-start;
+    font-size: 11px;
+    padding: 4px 10px;
+  }
+
+  .roll-btn-hero {
+    min-height: 56px;
+    padding: 8px 14px;
+    font-size: 13px;
+  }
+
+  .skill-card-hud {
+    width: 68px;
+  }
+
+  .skill-card-frame {
+    height: 64px;
+  }
+}

@@ -235,7 +235,7 @@ function createMiniSpiritSword(bladeMat, hiltMat) {
  */
 export function attachTouchHitbox(pieceGroup, pieceId = null) {
   const hitbox = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.56, 0.62, 1.62, 12),
+    new THREE.CylinderGeometry(0.68, 0.72, 1.85, 12),
     new THREE.MeshBasicMaterial({
       transparent: true,
       opacity: 0,
@@ -243,7 +243,7 @@ export function attachTouchHitbox(pieceGroup, pieceId = null) {
     })
   );
   hitbox.name = 'touch_hitbox';
-  hitbox.position.y = 0.81;
+  hitbox.position.y = 0.92;
   hitbox.castShadow = false;
   hitbox.receiveShadow = false;
   hitbox.userData.isHitbox = true;

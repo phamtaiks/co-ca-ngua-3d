@@ -20,6 +20,10 @@ import { ShopUI } from './ui/ShopUI.js';
 import { LeaderboardUI } from './ui/LeaderboardUI.js';
 import { ProfileModalUI } from './ui/ProfileModalUI.js';
 import { CheckinUI } from './ui/CheckinUI.js';
+import { PreloaderUI } from './ui/PreloaderUI.js';
+
+const preloaderUI = new PreloaderUI();
+preloaderUI.setProgress(22, 'Đang dựng bàn cờ & 4 Thế Giới 3D...');
 
 const canvasContainer = document.getElementById('canvas-container');
 const toastStageEl = document.getElementById('toast-stage');
@@ -27,6 +31,7 @@ const lobbyOverlayEl = document.getElementById('lobby-overlay');
 const arenaHudEl = document.getElementById('arena-hud');
 
 const sceneManager = new SceneManager(canvasContainer);
+preloaderUI.setProgress(58, 'Đang điêu khắc 16 Tượng Chiến Mã 3D...');
 const skillCutIn = new SkillCutIn();
 
 let currentRoom = null;
@@ -967,11 +972,8 @@ function syncAllUI(room) {
   audioManager.setBgmMode(room && room.status === 'playing' ? 'match' : 'lobby');
 
   if (!room || room.status === 'waiting') {
+    sceneManager.cleanupMatchTransientResources();
     sceneManager.setActiveFaction(null);
-    sceneManager.setValidMoves([]);
-    sceneManager.setSkillTargets([]);
-    sceneManager.setTileTargets([]);
-    sceneManager.syncBoardTraps([]);
     sceneManager.syncPieces([], false, false);
     return;
   }
@@ -1287,3 +1289,11 @@ hudUI.syncCameraControls(sceneManager.getCameraViewMode(), sceneManager.isAction
 hudUI.syncAudioButton(audioManager.isMuted(), audioManager.getBgmVolume(), audioManager.getSfxVolume());
 lobbyUI.syncAudioButton(audioManager.isMuted());
 hudUI.appendLog(`Mức đồ họa khởi động: ${sceneManager.preset.label}`);
+
+preloaderUI.setProgress(86, 'Đang hoàn tất ánh sáng & âm thanh...');
+sceneManager
+  .waitUntilReady()
+  .catch(() => {})
+  .finally(() => {
+    setTimeout(() => preloaderUI.finish(), 220);
+  });

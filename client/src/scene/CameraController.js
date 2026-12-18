@@ -54,6 +54,10 @@ export class CameraController {
 
     this.viewMode = readStoredViewMode();
     this.actionCamEnabled = readStoredActionCam();
+    this.aspect =
+      typeof window !== 'undefined'
+        ? (window.innerWidth || 1280) / Math.max(1, window.innerHeight || 720)
+        : 1.6;
 
     this.focusAnim = null;
     this.transitionAnim = null;
@@ -63,11 +67,71 @@ export class CameraController {
     this.shakeIntensity = 0;
     this.lastShakeOffset = new THREE.Vector3();
 
-    // Đặt camera đúng góc nhìn đã lưu ngay lúc khởi tạo
-    const initial = CAM_PRESETS[this.viewMode] || CAM_PRESETS['3d'];
-    this.camera.position.copy(initial.position);
-    this.controls.target.copy(initial.target);
-    this.controls.update();
+    // Đặt camera đúng góc nhìn & cân khung Dọc/Ngang ngay lúc khởi tạo
+    this.applyPresetForAspect(this.viewMode, { instant: true });
+  }
+
+  /**
+   * Tính vị trí & FOV chuẩn theo tỉ lệ màn hình (Portrait điện thoại tự lùi camera & nới FOV nhẹ
+   * để toàn bộ bàn cờ nằm gọn giữa màn hình mà không bị cắt góc).
+   */
+  getAdaptedPreset(mode = this.viewMode) {
+    const base = CAM_PRESETS[mode] || CAM_PRESETS['3d'];
+    const isPortrait = this.aspect < 0.88;
+    const distScale = isPortrait
+      ? Math.min(1.88, Math.max(1.12, 0.96 / Math.max(0.45, this.aspect)))
+      : this.aspect < 1.15
+        ? 1.1
+        : 1.0;
+
+    const pos = base.position.clone().sub(base.target).multiplyScalar(distScale).add(base.target);
+    const target = base.target.clone();
+    if (isPortrait) {
+      // Kéo tâm nhìn xuống nhẹ chừa chỗ cho thanh chip trên & cụm ngón cái dưới
+      target.z += mode === '2.5d' ? 0.55 : 0.85;
+    }
+    const fov = isPortrait ? 52 : 45;
+    return { position: pos, target, fov };
+  }
+
+  applyPresetForAspect(mode = this.viewMode, { instant = false } = {}) {
+    const adapted = this.getAdaptedPreset(mode);
+    if (Math.abs(this.camera.fov - adapted.fov) > 0.1) {
+      this.camera.fov = adapted.fov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    if (instant) {
+      this.transitionAnim = null;
+      this.camera.position.copy(adapted.position);
+      this.controls.target.copy(adapted.target);
+      this.controls.update();
+      return;
+    }
+
+    this.transitionAnim = {
+      elapsed: 0,
+      duration: 0.52,
+      startPos: this.camera.position.clone(),
+      startTarget: this.controls.target.clone(),
+      endPos: adapted.position,
+      endTarget: adapted.target,
+    };
+  }
+
+  updateViewportAspect(width, height) {
+    const nextAspect = Math.max(0.35, width / Math.max(1, height));
+    const orientationChanged = (this.aspect < 0.88) !== (nextAspect < 0.88);
+    this.aspect = nextAspect;
+
+    const adapted = this.getAdaptedPreset(this.viewMode);
+    if (Math.abs(this.camera.fov - adapted.fov) > 0.1) {
+      this.camera.fov = adapted.fov;
+      this.camera.updateProjectionMatrix();
+    }
+    if (orientationChanged && !this.focusAnim) {
+      this.applyPresetForAspect(this.viewMode, { instant: false });
+    }
   }
 
   getViewMode() {
@@ -101,25 +165,8 @@ export class CameraController {
       window.localStorage?.setItem(VIEW_MODE_KEY, nextMode);
     } catch {}
 
-    const preset = CAM_PRESETS[nextMode];
     this.focusAnim = null;
-
-    if (instant) {
-      this.transitionAnim = null;
-      this.camera.position.copy(preset.position);
-      this.controls.target.copy(preset.target);
-      this.controls.update();
-      return this.viewMode;
-    }
-
-    this.transitionAnim = {
-      elapsed: 0,
-      duration: 0.52,
-      startPos: this.camera.position.clone(),
-      startTarget: this.controls.target.clone(),
-      endPos: preset.position.clone(),
-      endTarget: preset.target.clone(),
-    };
+    this.applyPresetForAspect(nextMode, { instant });
     return this.viewMode;
   }
 

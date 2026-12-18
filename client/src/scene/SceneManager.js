@@ -61,7 +61,11 @@ export class SceneManager {
     this.pieceManager = new PieceManager(this.scene, this.boardBuilder);
     this.pieceManager.setParticleScale(this.preset.particleScale ?? 0.7);
     this.diceRoller = new DiceRoller3D(this.scene);
-    this.vfxManager = new VfxManager(this.scene, this.preset.particleScale ?? 0.7);
+    this.vfxManager = new VfxManager(
+      this.scene,
+      this.preset.particleScale ?? 0.7,
+      this.preset.maxConcurrentVfx ?? 8
+    );
 
     this.bindEvents();
     this.animate();
@@ -142,6 +146,7 @@ export class SceneManager {
   bindEvents() {
     this.handleResize = this.onResize.bind(this);
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener('orientationchange', this.handleResize);
 
     const dom = this.renderer.domElement;
     this.onPointerMove = (e) => {
@@ -417,6 +422,20 @@ export class SceneManager {
     return this.backgroundManager.applyBackground(bgId);
   }
 
+  waitUntilReady() {
+    return this.pieceManager.readyPromise;
+  }
+
+  cleanupMatchTransientResources() {
+    this.hitStopLeft = 0;
+    this.vfxManager.clearAll();
+    this.pieceManager.clearTransientEffects();
+    this.boardBuilder.syncBoardTraps([]);
+    this.boardBuilder.setTrapTargetTiles([]);
+    this.boardBuilder.hideDestinationMarker();
+    this.boardBuilder.showValidDestinations([]);
+  }
+
   setGraphicsLevel(level) {
     const preset = getGraphicsPreset(level);
     this.graphicsLevel = preset.id;
@@ -444,7 +463,7 @@ export class SceneManager {
     this.scene.environmentIntensity = preset.envMapIntensity;
     this.backgroundManager.applyGraphicsPreset(preset);
     this.boardBuilder.applyGraphicsPreset(preset);
-    this.vfxManager.setParticleScale(preset.particleScale ?? 0.7);
+    this.vfxManager.setParticleScale(preset.particleScale ?? 0.7, preset.maxConcurrentVfx ?? 8);
     this.pieceManager.setParticleScale(preset.particleScale ?? 0.7);
 
     return preset;
@@ -460,6 +479,7 @@ export class SceneManager {
     const height = this.container.clientHeight || window.innerHeight;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.cameraController?.updateViewportAspect(width, height);
     this.renderer.setSize(width, height);
     if (this.composer) {
       this.composer.setSize(width, height);
@@ -499,6 +519,7 @@ export class SceneManager {
     this.disposed = true;
     cancelAnimationFrame(this.animationFrameId);
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('orientationchange', this.handleResize);
 
     const dom = this.renderer.domElement;
     dom.removeEventListener('pointermove', this.onPointerMove);
