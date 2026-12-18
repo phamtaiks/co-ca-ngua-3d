@@ -61,6 +61,7 @@ class AudioManager {
     this.bgmTimer = null;
     this.bgmStep = 0;
     this.customBgmAudio = null;
+    this.customBgmUrl = null;
     this.customBgmModeLoaded = new Map(); // mode -> string|null
 
     /** @type {Map<string, AudioBuffer | null>} */
@@ -96,8 +97,10 @@ class AudioManager {
         ctx.resume().catch(() => {});
       }
       this.unlocked = true;
-      if (!this.bgmRunning) {
-        this.startBgmLoop();
+      if (this.customBgmAudio && this.customBgmAudio.paused && !this.muted && this.bgmVolume > 0.005) {
+        this.customBgmAudio.play().catch(() => {});
+      } else if (!this.bgmRunning) {
+        this.setBgmMode(this.bgmMode);
       }
     };
     window.addEventListener('pointerdown', unlock, { passive: true });
@@ -181,6 +184,9 @@ class AudioManager {
     }
     if (this.customBgmAudio) {
       this.customBgmAudio.muted = this.muted;
+      if (!this.muted && this.bgmVolume > 0.005 && this.customBgmAudio.paused) {
+        this.customBgmAudio.play().catch(() => {});
+      }
     }
     return this.muted;
   }
@@ -193,6 +199,9 @@ class AudioManager {
     }
     if (this.customBgmAudio) {
       this.customBgmAudio.volume = this.bgmVolume;
+      if (this.bgmVolume > 0.005 && !this.muted && this.customBgmAudio.paused && this.unlocked) {
+        this.customBgmAudio.play().catch(() => {});
+      }
     }
     return this.bgmVolume;
   }
@@ -206,12 +215,17 @@ class AudioManager {
     return this.sfxVolume;
   }
 
-  // ================= BGM ENGINE (CHILL PENTATONIC + CROSSFADE) =================
+  // ================= BGM ENGINE (CUSTOM MP3 THEME + CHILL PENTATONIC FALLBACK) =================
   async tryAttachCustomBgm(mode) {
     if (this.customBgmModeLoaded.has(mode)) {
       return this.customBgmModeLoaded.get(mode);
     }
-    const candidates = [`/audio/bgm_${mode}.mp3`, `/audio/bgm_${mode}.ogg`];
+    const candidates = [
+      `/audio/bgm_${mode}.mp3`,
+      `/audio/bgm_${mode}.ogg`,
+      '/audio/bgm_theme.mp3',
+      '/audio/bgm_theme.ogg',
+    ];
     for (const url of candidates) {
       try {
         const res = await fetch(url, { method: 'HEAD' });
@@ -228,10 +242,43 @@ class AudioManager {
 
   async setBgmMode(mode = 'lobby') {
     const nextMode = mode === 'match' ? 'match' : 'lobby';
-    if (this.bgmMode === nextMode && this.bgmRunning) return;
+    const sameMode = this.bgmMode === nextMode;
     this.bgmMode = nextMode;
 
-    // Crossfade mượt ~1.5s giữa nhạc Sảnh Chờ và nhạc Trong Trận
+    const customUrl = await this.tryAttachCustomBgm(nextMode);
+    if (customUrl) {
+      this.stopSynthBgmTimer();
+      // Nếu Sảnh Chờ và Trong Trận dùng chung 1 bài (bgm_theme.mp3) -> phát nối liền mượt không bị ngắt đoạn!
+      if (this.customBgmAudio && this.customBgmUrl === customUrl) {
+        this.customBgmAudio.volume = this.bgmVolume;
+        this.customBgmAudio.muted = this.muted;
+        if (this.unlocked && !this.muted && this.bgmVolume > 0.005 && this.customBgmAudio.paused) {
+          this.customBgmAudio.play().catch(() => {});
+        }
+        this.bgmRunning = true;
+        return;
+      }
+
+      if (this.customBgmAudio) {
+        this.customBgmAudio.pause();
+      }
+      const el = new Audio(customUrl);
+      el.loop = true;
+      el.preload = 'auto';
+      el.volume = this.bgmVolume;
+      el.muted = this.muted;
+      if (this.unlocked && !this.muted && this.bgmVolume > 0.005) {
+        el.play().catch(() => {});
+      }
+      this.customBgmAudio = el;
+      this.customBgmUrl = customUrl;
+      this.bgmRunning = true;
+      return;
+    }
+
+    if (sameMode && this.bgmRunning) return;
+
+    // Crossfade mượt ~1.5s giữa nhạc Sảnh Chờ và nhạc Trong Trận (chế độ synth dự phòng)
     if (this.ctx && this.bgmLayerGain) {
       const now = this.ctx.currentTime;
       this.bgmLayerGain.gain.cancelScheduledValues(now);
@@ -240,25 +287,10 @@ class AudioManager {
       this.bgmLayerGain.gain.linearRampToValueAtTime(1.0, now + 1.55);
     }
 
-    const customUrl = await this.tryAttachCustomBgm(nextMode);
-    if (customUrl) {
-      this.stopSynthBgmTimer();
-      if (this.customBgmAudio) {
-        this.customBgmAudio.pause();
-      }
-      const el = new Audio(customUrl);
-      el.loop = true;
-      el.volume = this.bgmVolume;
-      el.muted = this.muted;
-      el.play().catch(() => {});
-      this.customBgmAudio = el;
-      this.bgmRunning = true;
-      return;
-    }
-
     if (this.customBgmAudio) {
       this.customBgmAudio.pause();
       this.customBgmAudio = null;
+      this.customBgmUrl = null;
     }
 
     if (this.unlocked) {

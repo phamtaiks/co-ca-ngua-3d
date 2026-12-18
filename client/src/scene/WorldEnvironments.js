@@ -257,7 +257,9 @@ export class WorldEnvironments {
     this.galaxyRings = [];
     this.outerIslets = [];
     this.outerDustPoints = null;
-    this.outerDustTotalCount = 90;
+    this.outerDustTotalCount = 120;
+    this.astrolabeRings = [];
+    this.starWisps = [];
 
     this.buildZoneLights();
     this.buildTutienCorner();
@@ -345,14 +347,74 @@ export class WorldEnvironments {
     this.outerDustPoints = new THREE.Points(
       geo,
       new THREE.PointsMaterial({
-        size: 0.16,
+        size: 0.22,
         vertexColors: true,
         transparent: true,
-        opacity: 0.52,
+        opacity: 0.58,
+        blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
     this.root.add(this.outerDustPoints);
+
+    // Vòng thiên văn phát sáng dịu ôm bên dưới đấu trường nổi (phong cách hoạt hình 3D kỳ ảo)
+    const astro1 = new THREE.Mesh(
+      new THREE.TorusGeometry(13.6, 0.055, 8, 96),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.32,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    astro1.rotation.x = Math.PI / 2;
+    astro1.position.y = -0.85;
+    this.root.add(astro1);
+    this.astrolabeRings.push({ mesh: astro1, speed: 0.08 });
+
+    const astro2 = new THREE.Mesh(
+      new THREE.TorusGeometry(15.4, 0.04, 8, 96),
+      new THREE.MeshBasicMaterial({
+        color: 0xc084fc,
+        transparent: true,
+        opacity: 0.24,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    astro2.rotation.set(Math.PI / 2 + 0.06, 0, 0.05);
+    astro2.position.y = -1.25;
+    this.root.add(astro2);
+    this.astrolabeRings.push({ mesh: astro2, speed: -0.055 });
+
+    // Đốm sáng linh hồn / sao bay (starlight wisps) lượn vòng ngoài 4 góc
+    const wispGeo = new THREE.SphereGeometry(0.14, 10, 8);
+    for (let i = 0; i < 8; i++) {
+      const col = accents[i % 4];
+      const wisp = new THREE.Mesh(
+        wispGeo,
+        new THREE.MeshBasicMaterial({
+          color: col,
+          transparent: true,
+          opacity: 0.75,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      const radius = 12.2 + (i % 3) * 1.7;
+      const baseAngle = (i / 8) * Math.PI * 2;
+      const baseY = 1.2 + (i % 4) * 0.9;
+      wisp.position.set(Math.cos(baseAngle) * radius, baseY, Math.sin(baseAngle) * radius);
+      this.root.add(wisp);
+      this.starWisps.push({
+        mesh: wisp,
+        radius,
+        baseAngle,
+        baseY,
+        speed: 0.16 + (i % 3) * 0.06,
+      });
+    }
   }
 
   buildZoneLights() {
@@ -850,10 +912,19 @@ export class WorldEnvironments {
       ast.mesh.rotation.y += dt * 0.9 * speed;
     }
 
-    // Các cụm đá nổi phụ & bụi sao không gian trôi chậm
+    // Các cụm đá nổi phụ, vòng thiên văn & bụi sao không gian trôi chậm
     for (const isl of this.outerIslets) {
       isl.group.position.y = isl.baseY + Math.sin(t * 0.75 + isl.phase) * 0.24;
       isl.group.rotation.y += dt * isl.rotSpeed * speed;
+    }
+    for (const ring of this.astrolabeRings) {
+      ring.mesh.rotation.z += dt * ring.speed * speed;
+    }
+    for (const w of this.starWisps) {
+      const a = w.baseAngle + t * w.speed;
+      w.mesh.position.x = Math.cos(a) * w.radius;
+      w.mesh.position.z = Math.sin(a) * w.radius;
+      w.mesh.position.y = w.baseY + Math.sin(t * 1.9 + w.baseAngle) * 0.45;
     }
     if (this.outerDustPoints) {
       this.outerDustPoints.rotation.y = t * 0.028;

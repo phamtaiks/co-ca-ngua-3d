@@ -106,7 +106,7 @@ export class SceneManager {
     const width = this.container.clientWidth || window.innerWidth;
     const height = this.container.clientHeight || window.innerHeight;
 
-    this.camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 160);
+    this.camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 260);
     this.camera.position.copy(DEFAULT_CAM_POS);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -129,18 +129,26 @@ export class SceneManager {
   }
 
   initPostProcessing() {
-    const width = this.container.clientWidth || window.innerWidth;
-    const height = this.container.clientHeight || window.innerHeight;
-    const { composer, bloomPass } = createBloomComposer(
-      this.renderer,
-      this.scene,
-      this.camera,
-      width,
-      height
-    );
-    this.composer = composer;
-    this.bloomPass = bloomPass;
-    this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.preset.maxPixelRatio));
+    try {
+      const width = this.container.clientWidth || window.innerWidth;
+      const height = this.container.clientHeight || window.innerHeight;
+      const { composer, bloomPass } = createBloomComposer(
+        this.renderer,
+        this.scene,
+        this.camera,
+        width,
+        height
+      );
+      this.composer = composer;
+      this.bloomPass = bloomPass;
+      this.composer.setPixelRatio(
+        Math.min(window.devicePixelRatio || 1, this.preset.maxPixelRatio)
+      );
+    } catch (err) {
+      console.warn('[SceneManager] Bloom composer fallback to direct WebGL render:', err);
+      this.composer = null;
+      this.bloomPass = null;
+    }
   }
 
   bindEvents() {

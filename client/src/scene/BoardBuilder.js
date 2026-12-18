@@ -603,22 +603,6 @@ export class BoardBuilder {
         this.root.add(stepRim);
       }
     }
-
-    if (neutralFrameCells.length > 0) {
-      const instancedFrames = new THREE.InstancedMesh(
-        frameGeo,
-        neutralGlowFrameMat,
-        neutralFrameCells.length
-      );
-      const dummy = new THREE.Object3D();
-      neutralFrameCells.forEach((cell, i) => {
-        dummy.position.set(cell.x, -0.025, cell.z);
-        dummy.updateMatrix();
-        instancedFrames.setMatrixAt(i, dummy.matrix);
-      });
-      instancedFrames.instanceMatrix.needsUpdate = true;
-      this.root.add(instancedFrames);
-    }
   }
 
   /**
