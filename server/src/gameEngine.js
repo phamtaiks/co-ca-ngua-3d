@@ -36,6 +36,7 @@ export function createInitialGameState(players) {
         progress: -1, // 0..55 trên đường vòng ngoài
         trackIndex: null, // 0..55 tọa độ tuyệt đối
         homeStep: 0, // 1..6 bậc thang về đích
+        lockedTurns: 0, // Bị khóa chân bởi Vạn Kiếm Quy Tông
       });
     }
   }
@@ -78,14 +79,19 @@ function isHomePathBlocked(pieces, factionId, fromStep, toStep) {
 }
 
 /**
- * Tính danh sách toàn bộ nước đi hợp lệ của 1 phe dựa trên kết quả 2 viên xúc xắc.
+ * Tính danh sách toàn bộ nước đi hợp lệ của 1 phe dựa trên kết quả 2 viên xúc xắc
+ * và các hiệu ứng sự kiện toàn bản đồ (tùy chọn).
  */
-export function computeValidMoves(gameState, factionId, roll) {
+export function computeValidMoves(gameState, factionId, roll, options = {}) {
   const cfg = FACTION_TRACK_CONFIG[factionId];
   if (!cfg) return [];
 
+  const moveBonusSteps = options.moveBonusSteps || 0;
+  const shieldActive = Boolean(options.shieldActive);
+
   const [d1, d2] = roll.dice;
   const total = roll.total;
+  const trackSteps = total + moveBonusSteps;
   const highDie = Math.max(d1, d2);
   const lowDie = Math.min(d1, d2);
 
@@ -94,13 +100,21 @@ export function computeValidMoves(gameState, factionId, roll) {
   const validMoves = [];
 
   for (const piece of myPieces) {
+    // Quân đang bị khóa chân (Vạn Kiếm Quy Tông) không thể di chuyển lượt này
+    if ((piece.lockedTurns || 0) > 0) {
+      continue;
+    }
+
     // 1. Ra chuồng (khi đổ đôi hoặc cặp 1-6)
     if (piece.state === 'stable') {
       if (!roll.canSpawn) continue;
 
       const occupant = getPieceAtTrackIndex(pieces, cfg.startIndex);
       if (occupant && occupant.factionId === factionId) {
-        continue; // Bị quân mình chắn ngay ô xuất quân
+        continue;
+      }
+      if (occupant && occupant.factionId !== factionId && shieldActive) {
+        continue; // Hộ Thuẫn Thánh Điện: không thể đá quân địch
       }
 
       validMoves.push({
@@ -129,28 +143,32 @@ export function computeValidMoves(gameState, factionId, roll) {
 
     // 2. Di chuyển trên đường vòng ngoài 56 ô
     if (piece.state === 'track') {
-      const targetProgress = piece.progress + total;
+      const targetProgress = piece.progress + trackSteps;
 
       // 2a. Vẫn nằm trên đường vòng ngoài (0..55)
       if (targetProgress <= TRACK_LENGTH - 1) {
-        if (isTrackPathBlocked(pieces, cfg.startIndex, piece.progress, total)) {
+        if (isTrackPathBlocked(pieces, cfg.startIndex, piece.progress, trackSteps)) {
           continue; // Không được nhảy qua đầu quân khác
         }
 
         const destIndex = (cfg.startIndex + targetProgress) % TRACK_LENGTH;
         const occupant = getPieceAtTrackIndex(pieces, destIndex);
         if (occupant && occupant.factionId === factionId) {
-          continue; // Không đè lên quân mình
+          continue;
+        }
+        if (occupant && occupant.factionId !== factionId && shieldActive) {
+          continue; // Hộ Thuẫn Thánh Điện bảo vệ địch khỏi bị đá
         }
 
         const path = [];
-        for (let s = 1; s <= total; s++) {
+        for (let s = 1; s <= trackSteps; s++) {
           path.push({
             type: 'track',
             index: (cfg.startIndex + piece.progress + s) % TRACK_LENGTH,
           });
         }
 
+        const bonusTag = moveBonusSteps > 0 ? ` (+${moveBonusSteps} gió)` : '';
         validMoves.push({
           pieceId: piece.id,
           pieceIndex: piece.pieceIndex,
@@ -177,14 +195,14 @@ export function computeValidMoves(gameState, factionId, roll) {
               }
             : null,
           description: occupant
-            ? `Quân #${piece.pieceIndex + 1} tiến ${total} bước và ĐÁ quân địch!`
-            : `Quân #${piece.pieceIndex + 1} tiến ${total} bước`,
+            ? `Quân #${piece.pieceIndex + 1} tiến ${trackSteps} bước${bonusTag} và ĐÁ quân địch!`
+            : `Quân #${piece.pieceIndex + 1} tiến ${trackSteps} bước${bonusTag}`,
         });
         continue;
       }
 
       // 2b. Rẽ vào chuồng đích (bậc 1 -> 6)
-      const stepsToEntry = TRACK_LENGTH - 1 - piece.progress; // số bước cần để tới cửa chuồng (progress 55)
+      const stepsToEntry = TRACK_LENGTH - 1 - piece.progress;
       let outerBlocked = false;
       for (let s = 1; s <= stepsToEntry; s++) {
         const midIndex = (cfg.startIndex + piece.progress + s) % TRACK_LENGTH;
@@ -200,7 +218,6 @@ export function computeValidMoves(gameState, factionId, roll) {
       if (exactHomeStep >= 1 && exactHomeStep <= HOME_STEPS) {
         candidateSteps.push(exactHomeStep);
       } else if (piece.progress === TRACK_LENGTH - 1) {
-        // Đứng ngay trước cửa chuồng: nếu tổng > 6 thì ưu tiên vào bậc theo viên lớn hoặc viên nhỏ
         candidateSteps.push(highDie);
         if (lowDie !== highDie) candidateSteps.push(lowDie);
       }
@@ -247,7 +264,7 @@ export function computeValidMoves(gameState, factionId, roll) {
       continue;
     }
 
-    // 3. Leo bậc cao hơn trong chuồng đích (bậc 1 -> 6, không nhảy qua hay đè quân mình)
+    // 3. Leo bậc cao hơn trong chuồng đích (bậc 1 -> 6)
     if (piece.state === 'home' && piece.homeStep < HOME_STEPS) {
       const candidates = [total, highDie, lowDie];
       const tried = new Set();
@@ -317,6 +334,7 @@ export function applyMove(gameState, move) {
       victim.progress = -1;
       victim.trackIndex = null;
       victim.homeStep = 0;
+      victim.lockedTurns = 0;
     }
   }
 
@@ -332,7 +350,6 @@ export function applyMove(gameState, move) {
     piece.homeStep = move.to.homeStep;
   }
 
-  // Đủ 4 quân vào chuồng đích -> Chiến thắng!
   const myPieces = gameState.pieces.filter((p) => p.factionId === piece.factionId);
   const allInHome =
     myPieces.length === PIECES_PER_FACTION && myPieces.every((p) => p.state === 'home');
@@ -346,4 +363,16 @@ export function applyMove(gameState, move) {
     kicked,
     winnerFactionId: gameState.winnerFactionId,
   };
+}
+
+/**
+ * Giảm 1 lượt khóa chân của toàn bộ quân thuộc phe vừa kết thúc lượt.
+ */
+export function decayFactionLocks(gameState, factionId) {
+  if (!gameState) return;
+  for (const p of gameState.pieces) {
+    if (p.factionId === factionId && (p.lockedTurns || 0) > 0) {
+      p.lockedTurns = Math.max(0, p.lockedTurns - 1);
+    }
+  }
 }

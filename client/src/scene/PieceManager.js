@@ -7,6 +7,7 @@ import {
   getTrackCoord,
 } from '../../../shared/boardLayout.js';
 import { assetLoader } from '../core/assetLoader.js';
+import { audioManager } from '../core/audioManager.js';
 
 function easeInOutQuad(t) {
   return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
@@ -26,24 +27,28 @@ export class PieceManager {
     /** @type {Map<string, object>} */
     this.pieces = new Map();
     this.validMovesMap = new Map(); // pieceId -> move
+    this.skillTargetIds = new Set(); // Khi đang chọn mục tiêu Tuyệt Kỹ
     this.hoveredPieceId = null;
     this.activeFactionId = null;
+    this.shieldActive = false;
+
     this.readyPromise = this.spawnInitialPieces();
 
-    /** @type {Array<object>} */
     this.moveAnimations = [];
-    /** @type {Array<object>} */
     this.kickAnimations = [];
-    /** @type {Array<object>} */
     this.burstEffects = [];
 
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
     this.onSelectMove = null;
+    this.onSelectSkillTarget = null;
   }
 
   async spawnInitialPieces() {
     const tasks = [];
+    const shieldGeo = new THREE.SphereGeometry(0.62, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.65);
+    const lockGeo = new THREE.TorusGeometry(0.46, 0.045, 8, 24);
+
     for (const faction of FACTION_LIST) {
       for (let i = 0; i < 4; i++) {
         const pieceId = `${faction.id}_${i}`;
@@ -62,17 +67,46 @@ export class PieceManager {
             }
           });
 
-          // Vòng tròn chọn phát sáng dưới chân quân đi được
+          // Vòng tròn chọn dưới chân (dùng cho cả chọn nước đi và chọn mục tiêu Tuyệt Kỹ)
           const ringMat = new THREE.MeshBasicMaterial({
             color: 0xfde047,
             side: THREE.DoubleSide,
             transparent: true,
-            opacity: 0.9,
+            opacity: 0.92,
           });
-          const selectionRing = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.62, 28), ringMat);
+          const selectionRing = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.64, 28), ringMat);
           selectionRing.rotation.x = -Math.PI / 2;
           selectionRing.position.set(slot.x, slot.y + 0.025, slot.z);
           selectionRing.visible = false;
+
+          // Biểu tượng vòng xích băng/kiếm khóa chân (Vạn Kiếm Quy Tông)
+          const lockRing = new THREE.Mesh(
+            lockGeo,
+            new THREE.MeshBasicMaterial({
+              color: 0x34d399,
+              transparent: true,
+              opacity: 0.9,
+            })
+          );
+          lockRing.rotation.x = Math.PI / 2;
+          lockRing.position.set(0, 0.62, 0);
+          lockRing.visible = false;
+          mesh.add(lockRing);
+
+          // Biểu tượng Hộ Thuẫn Thánh Điện (khiên năng lượng bọc quanh quân)
+          const shieldDome = new THREE.Mesh(
+            shieldGeo,
+            new THREE.MeshBasicMaterial({
+              color: 0x34d399,
+              transparent: true,
+              opacity: 0.24,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          );
+          shieldDome.position.set(0, 0.2, 0);
+          shieldDome.visible = false;
+          mesh.add(shieldDome);
 
           this.scene.add(mesh);
           this.scene.add(selectionRing);
@@ -83,8 +117,11 @@ export class PieceManager {
             pieceIndex: i,
             mesh,
             selectionRing,
+            lockRing,
+            shieldDome,
+            lockedTurns: 0,
+            state: 'stable',
             basePos: new THREE.Vector3(slot.x, slot.y, slot.z),
-            targetFacing: faction.facingAngle,
             isAnimating: false,
             visible: true,
           });
@@ -96,22 +133,26 @@ export class PieceManager {
     await Promise.all(tasks);
   }
 
-  isAnyAnimating(pieceId) {
-    const entry = this.pieces.get(pieceId);
-    return Boolean(entry?.isAnimating);
+  setShieldActive(active) {
+    this.shieldActive = Boolean(active);
+    for (const entry of this.pieces.values()) {
+      entry.shieldDome.visible = this.shieldActive && entry.visible && entry.state === 'track';
+    }
   }
 
-  /**
-   * Đồng bộ vị trí toàn bộ quân cờ từ trạng thái server.
-   */
-  async syncPieces(serverPieces, isInMatch = false) {
+  async syncPieces(serverPieces, isInMatch = false, shieldActive = false) {
     await this.readyPromise;
+    this.shieldActive = Boolean(shieldActive);
 
     if (!isInMatch || !serverPieces || serverPieces.length === 0) {
       for (const entry of this.pieces.values()) {
         const slot = getStableCoord(entry.factionId, entry.pieceIndex);
         entry.mesh.visible = true;
         entry.visible = true;
+        entry.state = 'stable';
+        entry.lockedTurns = 0;
+        entry.lockRing.visible = false;
+        entry.shieldDome.visible = false;
         if (!entry.isAnimating) {
           entry.basePos.set(slot.x, slot.y, slot.z);
           entry.mesh.position.copy(entry.basePos);
@@ -129,12 +170,21 @@ export class PieceManager {
       entry.mesh.visible = shouldShow;
       if (!shouldShow) {
         entry.selectionRing.visible = false;
+        entry.lockRing.visible = false;
+        entry.shieldDome.visible = false;
       }
     }
 
     for (const sp of serverPieces) {
       const entry = this.pieces.get(sp.id);
-      if (!entry || entry.isAnimating) continue;
+      if (!entry) continue;
+
+      entry.state = sp.state;
+      entry.lockedTurns = sp.lockedTurns || 0;
+      entry.lockRing.visible = entry.visible && entry.lockedTurns > 0;
+      entry.shieldDome.visible = entry.visible && this.shieldActive && sp.state === 'track';
+
+      if (entry.isAnimating) continue;
 
       const worldPos = getPieceWorldPosition(sp);
       entry.basePos.set(worldPos.x, worldPos.y, worldPos.z);
@@ -147,35 +197,67 @@ export class PieceManager {
     this.activeFactionId = factionId;
   }
 
+  refreshSelectionRings() {
+    const targetingSkill = this.skillTargetIds.size > 0;
+
+    for (const entry of this.pieces.values()) {
+      if (!entry.visible) {
+        entry.selectionRing.visible = false;
+        continue;
+      }
+
+      if (targetingSkill) {
+        const isTarget = this.skillTargetIds.has(entry.id);
+        entry.selectionRing.visible = isTarget;
+        if (isTarget) {
+          entry.selectionRing.material.color.setHex(0xf43f5e);
+          entry.selectionRing.position.set(
+            entry.basePos.x,
+            entry.basePos.y + 0.032,
+            entry.basePos.z
+          );
+        }
+      } else {
+        const isSelectable = this.validMovesMap.has(entry.id);
+        entry.selectionRing.visible = isSelectable;
+        if (isSelectable) {
+          const move = this.validMovesMap.get(entry.id);
+          entry.selectionRing.material.color.setHex(move.kickTarget ? 0xf97316 : 0xfde047);
+          entry.selectionRing.position.set(
+            entry.basePos.x,
+            entry.basePos.y + 0.028,
+            entry.basePos.z
+          );
+        }
+      }
+    }
+  }
+
   setValidMoves(validMoves = []) {
     this.validMovesMap.clear();
     for (const move of validMoves) {
       this.validMovesMap.set(move.pieceId, move);
     }
+    this.refreshSelectionRings();
 
-    for (const entry of this.pieces.values()) {
-      const isSelectable = this.validMovesMap.has(entry.id) && entry.visible;
-      entry.selectionRing.visible = isSelectable;
-      if (isSelectable) {
-        const move = this.validMovesMap.get(entry.id);
-        entry.selectionRing.material.color.setHex(move.kickTarget ? 0xf97316 : 0xfde047);
-        entry.selectionRing.position.set(
-          entry.basePos.x,
-          entry.basePos.y + 0.028,
-          entry.basePos.z
-        );
-      }
-    }
-
-    if (!this.validMovesMap.has(this.hoveredPieceId)) {
+    if (!this.validMovesMap.has(this.hoveredPieceId) && this.skillTargetIds.size === 0) {
       this.hoveredPieceId = null;
       this.boardBuilder.hideDestinationMarker();
     }
   }
 
-  /**
-   * Nhảy từng bước theo đường cong parabol qua từng ô và xoay mặt theo hướng đi.
-   */
+  setSkillTargets(targetList = []) {
+    this.skillTargetIds.clear();
+    for (const t of targetList) {
+      this.skillTargetIds.add(typeof t === 'string' ? t : t.pieceId);
+    }
+    this.refreshSelectionRings();
+
+    if (this.skillTargetIds.size === 0) {
+      this.boardBuilder.hideDestinationMarker();
+    }
+  }
+
   async playMoveAnimation(move) {
     await this.readyPromise;
     const entry = this.pieces.get(move.pieceId);
@@ -192,14 +274,14 @@ export class PieceManager {
 
     if (waypoints.length < 2) return;
 
-    // Hủy animation cũ của quân này nếu còn
     this.moveAnimations = this.moveAnimations.filter((a) => a.pieceId !== move.pieceId);
-
     entry.isAnimating = true;
     entry.selectionRing.visible = false;
 
     const stepDuration = move.path.length === 1 ? 0.28 : 0.16;
     const arcHeight = move.type === 'spawn' ? 0.9 : 0.58;
+
+    audioManager.play('hop');
 
     this.moveAnimations.push({
       pieceId: move.pieceId,
@@ -209,13 +291,37 @@ export class PieceManager {
       segmentElapsed: 0,
       stepDuration,
       arcHeight,
-      startAngle: entry.mesh.rotation.y,
+      playHopSound: true,
     });
   }
 
   /**
-   * Hiệu ứng quân bị đá: tia sáng nổ + rung camera + bay vòng cung về chuồng.
+   * Di chuyển mượt cho quân bị đẩy lùi hoặc phóng vọt từ Tuyệt Kỹ (Xung Plasma / Vạn Kiếm / Hố Đen / Thiên Thạch).
    */
+  async playSkillDisplacement(pieceId, toTrackIndex, { arcHeight = 0.85, duration = 0.45 } = {}) {
+    await this.readyPromise;
+    const entry = this.pieces.get(pieceId);
+    if (!entry || typeof toTrackIndex !== 'number') return;
+
+    const dest = getTrackCoord(toTrackIndex);
+    const waypoints = [entry.mesh.position.clone(), new THREE.Vector3(dest.x, dest.y, dest.z)];
+
+    this.moveAnimations = this.moveAnimations.filter((a) => a.pieceId !== pieceId);
+    entry.isAnimating = true;
+    entry.selectionRing.visible = false;
+
+    this.moveAnimations.push({
+      pieceId,
+      entry,
+      waypoints,
+      segmentIndex: 0,
+      segmentElapsed: 0,
+      stepDuration: duration,
+      arcHeight,
+      playHopSound: false,
+    });
+  }
+
   async playKickAnimation(kickData, onCameraShake) {
     await this.readyPromise;
     const entry = this.pieces.get(kickData.victimPieceId);
@@ -230,12 +336,12 @@ export class PieceManager {
     const stableCoord = getStableCoord(kickData.victimFactionId, kickData.returnSlotIndex);
     const endPos = new THREE.Vector3(stableCoord.x, stableCoord.y, stableCoord.z);
 
-    // Chờ nhẹ để quân tấn công gần chạm tới ô rồi mới kích nổ & đá bay
     setTimeout(() => {
+      audioManager.play('kick');
       const attackerFaction = FACTIONS[kickData.attackerFactionId];
       this.spawnKickBurst(startPos, attackerFaction ? attackerFaction.accentColor : 0xf97316);
       if (typeof onCameraShake === 'function') {
-        onCameraShake(0.32, 0.35);
+        onCameraShake(0.32, 0.36);
       }
 
       this.kickAnimations = this.kickAnimations.filter(
@@ -261,7 +367,6 @@ export class PieceManager {
     const group = new THREE.Group();
     group.position.set(origin.x, origin.y + 0.45, origin.z);
 
-    // Vòng sóng xung kích lan rộng
     const shockwave = new THREE.Mesh(
       new THREE.RingGeometry(0.15, 0.34, 24),
       new THREE.MeshBasicMaterial({
@@ -274,7 +379,6 @@ export class PieceManager {
     shockwave.rotation.x = -Math.PI / 2;
     group.add(shockwave);
 
-    // 14 tia sáng nổ bắn tung ra xung quanh
     const sparks = [];
     const sparkGeo = new THREE.OctahedronGeometry(0.11, 0);
     for (let i = 0; i < 14; i++) {
@@ -307,26 +411,27 @@ export class PieceManager {
     });
   }
 
-  getSelectableMeshes() {
-    const meshes = [];
-    for (const pieceId of this.validMovesMap.keys()) {
-      const entry = this.pieces.get(pieceId);
-      if (entry && entry.visible && !entry.isAnimating) {
-        meshes.push(entry.mesh);
-      }
-    }
-    return meshes;
+  getPickableIds() {
+    return this.skillTargetIds.size > 0 ? this.skillTargetIds : new Set(this.validMovesMap.keys());
   }
 
-  pickValidPiece(clientX, clientY, domElement, camera) {
-    if (this.validMovesMap.size === 0) return null;
+  pickInteractablePiece(clientX, clientY, domElement, camera) {
+    const idSet = this.getPickableIds();
+    if (idSet.size === 0) return null;
 
     const rect = domElement.getBoundingClientRect();
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
 
     this.raycaster.setFromCamera(this.pointer, camera);
-    const targets = this.getSelectableMeshes();
+
+    const targets = [];
+    for (const pieceId of idSet) {
+      const entry = this.pieces.get(pieceId);
+      if (entry && entry.visible && !entry.isAnimating) {
+        targets.push(entry.mesh);
+      }
+    }
     if (targets.length === 0) return null;
 
     const hits = this.raycaster.intersectObjects(targets, true);
@@ -334,7 +439,7 @@ export class PieceManager {
 
     let obj = hits[0].object;
     while (obj) {
-      if (obj.userData?.pieceId && this.validMovesMap.has(obj.userData.pieceId)) {
+      if (obj.userData?.pieceId && idSet.has(obj.userData.pieceId)) {
         return obj.userData.pieceId;
       }
       obj = obj.parent;
@@ -343,22 +448,31 @@ export class PieceManager {
   }
 
   handlePointerMove(clientX, clientY, domElement, camera) {
-    const pieceId = this.pickValidPiece(clientX, clientY, domElement, camera);
+    const pieceId = this.pickInteractablePiece(clientX, clientY, domElement, camera);
     if (pieceId === this.hoveredPieceId) {
       return Boolean(pieceId);
     }
 
     this.hoveredPieceId = pieceId;
     if (pieceId) {
-      const move = this.validMovesMap.get(pieceId);
-      const lastNode = move.path[move.path.length - 1];
-      const destPos = getStepWorldPosition(lastNode, move.factionId);
-      const faction = FACTIONS[move.factionId];
-      this.boardBuilder.showDestinationMarker(
-        destPos,
-        faction ? faction.accentColor : 0x38bdf8,
-        Boolean(move.kickTarget)
-      );
+      if (this.skillTargetIds.size > 0) {
+        const entry = this.pieces.get(pieceId);
+        if (entry) {
+          this.boardBuilder.showDestinationMarker(entry.basePos, 0xf43f5e, true);
+        }
+      } else {
+        const move = this.validMovesMap.get(pieceId);
+        if (move) {
+          const lastNode = move.path[move.path.length - 1];
+          const destPos = getStepWorldPosition(lastNode, move.factionId);
+          const faction = FACTIONS[move.factionId];
+          this.boardBuilder.showDestinationMarker(
+            destPos,
+            faction ? faction.accentColor : 0x38bdf8,
+            Boolean(move.kickTarget)
+          );
+        }
+      }
       domElement.style.cursor = 'pointer';
       return true;
     }
@@ -369,8 +483,17 @@ export class PieceManager {
   }
 
   handleClick(clientX, clientY, domElement, camera) {
-    const pieceId = this.pickValidPiece(clientX, clientY, domElement, camera);
+    const pieceId = this.pickInteractablePiece(clientX, clientY, domElement, camera);
     if (!pieceId) return false;
+
+    if (this.skillTargetIds.size > 0) {
+      if (typeof this.onSelectSkillTarget === 'function') {
+        this.onSelectSkillTarget(pieceId);
+        return true;
+      }
+      return false;
+    }
+
     const move = this.validMovesMap.get(pieceId);
     if (move && typeof this.onSelectMove === 'function') {
       this.onSelectMove(move);
@@ -380,7 +503,7 @@ export class PieceManager {
   }
 
   update(dt, elapsed) {
-    // 1. Cập nhật hoạt ảnh nhảy từng ô theo đường cong parabol
+    // 1. Nhảy từng bước parabol
     for (let i = this.moveAnimations.length - 1; i >= 0; i--) {
       const anim = this.moveAnimations[i];
       anim.segmentElapsed += dt;
@@ -397,7 +520,6 @@ export class PieceManager {
 
       anim.entry.mesh.position.set(x, y, z);
 
-      // Xoay mặt quân ngựa theo hướng di chuyển
       const dx = p1.x - p0.x;
       const dz = p1.z - p0.z;
       if (Math.abs(dx) > 0.001 || Math.abs(dz) > 0.001) {
@@ -405,7 +527,6 @@ export class PieceManager {
         anim.entry.mesh.rotation.y = lerpAngle(anim.entry.mesh.rotation.y, targetYaw, 0.35);
       }
 
-      // Co giãn nhẹ khi nhảy/chạm đất
       const stretch = 1 + Math.sin(Math.PI * rawT) * 0.08;
       anim.entry.mesh.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
 
@@ -421,11 +542,13 @@ export class PieceManager {
           anim.entry.selectionRing.position.set(finalPos.x, finalPos.y + 0.028, finalPos.z);
           anim.entry.isAnimating = false;
           this.moveAnimations.splice(i, 1);
+        } else if (anim.playHopSound) {
+          audioManager.play('hop');
         }
       }
     }
 
-    // 2. Cập nhật hoạt ảnh quân bị đá bay vòng cung về chuồng
+    // 2. Quân bị đá bay vòng cung về chuồng
     for (let i = this.kickAnimations.length - 1; i >= 0; i--) {
       const anim = this.kickAnimations[i];
       anim.elapsed += dt;
@@ -454,14 +577,13 @@ export class PieceManager {
       }
     }
 
-    // 3. Cập nhật tia sáng nổ khi đá ngựa
+    // 3. Hiệu ứng nổ khi đá ngựa
     for (let i = this.burstEffects.length - 1; i >= 0; i--) {
       const fx = this.burstEffects[i];
       fx.elapsed += dt;
       const t = Math.min(1, fx.elapsed / fx.duration);
 
-      const waveScale = 1 + t * 4.2;
-      fx.shockwave.scale.setScalar(waveScale);
+      fx.shockwave.scale.setScalar(1 + t * 4.2);
       fx.shockwave.material.opacity = (1 - t) * 0.9;
 
       for (const s of fx.sparks) {
@@ -479,24 +601,37 @@ export class PieceManager {
         fx.shockwave.geometry.dispose();
         fx.shockwave.material.dispose();
         fx.sparkGeo.dispose();
-        for (const s of fx.sparks) {
-          s.mesh.material.dispose();
-        }
+        for (const s of fx.sparks) s.mesh.material.dispose();
         this.burstEffects.splice(i, 1);
       }
     }
 
-    // 4. Nhịp nhấp nhô nhẹ cho quân đi được / quân đang rê chuột
+    // 4. Nhịp nhấp nhô & xoay vòng khóa / hộ thuẫn
+    const targetingSkill = this.skillTargetIds.size > 0;
     for (const entry of this.pieces.values()) {
-      if (!entry.visible || entry.isAnimating) continue;
+      if (!entry.visible) continue;
 
-      const isSelectable = this.validMovesMap.has(entry.id);
+      if (entry.lockRing.visible) {
+        entry.lockRing.rotation.z = elapsed * 2.6;
+        entry.lockRing.position.y = 0.58 + Math.sin(elapsed * 4) * 0.06;
+      }
+      if (entry.shieldDome.visible) {
+        entry.shieldDome.material.opacity = 0.2 + Math.sin(elapsed * 3.5) * 0.08;
+      }
+
+      if (entry.isAnimating) continue;
+
+      const isSelectable = targetingSkill
+        ? this.skillTargetIds.has(entry.id)
+        : this.validMovesMap.has(entry.id);
       const isHovered = this.hoveredPieceId === entry.id;
 
       if (isSelectable) {
-        const ringPulse = isHovered ? 1.2 : 1 + Math.sin(elapsed * 5.5) * 0.09;
+        const ringPulse = isHovered ? 1.24 : 1 + Math.sin(elapsed * 6) * 0.1;
         entry.selectionRing.scale.setScalar(ringPulse);
-        const hoverLift = isHovered ? 0.24 : Math.max(0, Math.sin(elapsed * 4.5 + entry.pieceIndex) * 0.1);
+        const hoverLift = isHovered
+          ? 0.25
+          : Math.max(0, Math.sin(elapsed * 4.5 + entry.pieceIndex) * 0.1);
         entry.mesh.position.y = entry.basePos.y + hoverLift;
       } else if (this.activeFactionId && entry.factionId === this.activeFactionId) {
         entry.mesh.position.y =

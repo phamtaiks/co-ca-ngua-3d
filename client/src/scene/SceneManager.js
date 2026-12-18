@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { FACTION_LIST } from '../../../shared/factions.js';
+import { getTrackCoord } from '../../../shared/boardLayout.js';
 import {
   getDefaultGraphicsLevel,
   getGraphicsPreset,
@@ -10,6 +11,8 @@ import {
 import { BoardBuilder } from './BoardBuilder.js';
 import { PieceManager } from './PieceManager.js';
 import { DiceRoller3D } from './DiceRoller3D.js';
+import { CameraDirector } from './CameraDirector.js';
+import { VfxManager } from './vfx/VfxManager.js';
 
 const DEFAULT_CAM_POS = new THREE.Vector3(0, 17.2, 18.8);
 const DEFAULT_CAM_TARGET = new THREE.Vector3(0, 0.2, 0.5);
@@ -24,16 +27,6 @@ export class SceneManager {
     this.clock = new THREE.Clock();
     this.animationFrameId = null;
     this.disposed = false;
-
-    // Trạng thái rung camera nhẹ khi đá ngựa
-    this.shakeTimeLeft = 0;
-    this.shakeDuration = 0.35;
-    this.shakeIntensity = 0;
-    this.lastShakeOffset = new THREE.Vector3();
-
-    // Chuyển góc camera mượt khi bấm "Đặt lại góc nhìn"
-    this.cameraResetAnim = null;
-
     this.pointerDownPos = { x: 0, y: 0 };
 
     this.initRenderer();
@@ -41,9 +34,16 @@ export class SceneManager {
     this.initCameraAndControls();
     this.initLights();
 
+    this.cameraDirector = new CameraDirector(
+      this.camera,
+      this.controls,
+      DEFAULT_CAM_POS,
+      DEFAULT_CAM_TARGET
+    );
     this.boardBuilder = new BoardBuilder(this.scene, this.preset);
     this.pieceManager = new PieceManager(this.scene, this.boardBuilder);
     this.diceRoller = new DiceRoller3D(this.scene);
+    this.vfxManager = new VfxManager(this.scene, this.preset.particleScale ?? 0.7);
 
     this.rebuildParticles();
     this.bindEvents();
@@ -92,7 +92,7 @@ export class SceneManager {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.07;
     this.controls.target.copy(DEFAULT_CAM_TARGET);
-    this.controls.minDistance = 9;
+    this.controls.minDistance = 8;
     this.controls.maxDistance = 36;
     this.controls.minPolarAngle = 0.18;
     this.controls.maxPolarAngle = Math.PI * 0.45;
@@ -132,7 +132,7 @@ export class SceneManager {
     };
     this.onPointerDown = (e) => {
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
-      this.cameraResetAnim = null;
+      this.cameraDirector.cancelUserOverrides();
     };
     this.onPointerUp = (e) => {
       const dist = Math.hypot(
@@ -150,24 +150,27 @@ export class SceneManager {
   }
 
   resetCamera() {
-    this.cameraResetAnim = {
-      elapsed: 0,
-      duration: 0.65,
-      startPos: this.camera.position.clone(),
-      startTarget: this.controls.target.clone(),
-    };
+    this.cameraDirector.resetToDefault();
   }
 
   setMoveSelectionHandler(callback) {
     this.pieceManager.onSelectMove = callback;
   }
 
-  syncPieces(serverPieces, isInMatch = false) {
-    return this.pieceManager.syncPieces(serverPieces, isInMatch);
+  setSkillTargetHandler(callback) {
+    this.pieceManager.onSelectSkillTarget = callback;
+  }
+
+  syncPieces(serverPieces, isInMatch = false, shieldActive = false) {
+    return this.pieceManager.syncPieces(serverPieces, isInMatch, shieldActive);
   }
 
   setValidMoves(validMoves) {
     this.pieceManager.setValidMoves(validMoves);
+  }
+
+  setSkillTargets(targetList) {
+    this.pieceManager.setSkillTargets(targetList);
   }
 
   playMoveAnimation(move) {
@@ -175,20 +178,51 @@ export class SceneManager {
   }
 
   playKickAnimation(kickData) {
+    if (typeof kickData.atTrackIndex === 'number' && !kickData.fromSkill) {
+      const impactPos = getTrackCoord(kickData.atTrackIndex);
+      this.cameraDirector.focusOn(impactPos, {
+        duration: 1.35,
+        shakeIntensity: 0.3,
+        shakeDelay: 0.18,
+      });
+    }
     return this.pieceManager.playKickAnimation(kickData, (intensity, duration) => {
-      this.triggerCameraShake(intensity, duration);
+      this.cameraDirector.triggerShake(intensity, duration);
     });
+  }
+
+  playSkillCast(skillEvent) {
+    const impactCoord = this.vfxManager.playSkillVFX(skillEvent);
+    this.cameraDirector.focusOn(impactCoord, {
+      duration: 1.45,
+      shakeIntensity: skillEvent.skillId === 'thien_thach' ? 0.38 : 0.24,
+      shakeDelay: skillEvent.skillId === 'thien_thach' ? 0.42 : 0.2,
+    });
+
+    // Chuyển động quân cho Xung Điện Plasma và các quân bị đẩy lùi
+    if (skillEvent.skillId === 'xung_plasma' && typeof skillEvent.toTrackIndex === 'number') {
+      this.pieceManager.playSkillDisplacement(skillEvent.targetPieceId, skillEvent.toTrackIndex, {
+        arcHeight: 1.05,
+        duration: 0.38,
+      });
+    }
+    if (Array.isArray(skillEvent.pushedPieces)) {
+      for (const pushed of skillEvent.pushedPieces) {
+        if (pushed.pushedSteps > 0) {
+          setTimeout(() => {
+            this.pieceManager.playSkillDisplacement(pushed.pieceId, pushed.toTrackIndex, {
+              arcHeight: 0.65,
+              duration: 0.45,
+            });
+          }, 360);
+        }
+      }
+    }
   }
 
   playDiceRoll(d1, d2, factionId) {
     this.boardBuilder.pulseCenterCrystal(factionId);
     this.diceRoller.roll(d1, d2, factionId);
-  }
-
-  triggerCameraShake(intensity = 0.3, duration = 0.35) {
-    this.shakeIntensity = intensity;
-    this.shakeDuration = duration;
-    this.shakeTimeLeft = duration;
   }
 
   rebuildParticles() {
@@ -257,6 +291,7 @@ export class SceneManager {
 
     this.scene.environmentIntensity = preset.envMapIntensity;
     this.boardBuilder.applyGraphicsPreset(preset);
+    this.vfxManager.setParticleScale(preset.particleScale ?? 0.7);
     this.rebuildParticles();
 
     return preset;
@@ -264,10 +299,6 @@ export class SceneManager {
 
   setActiveFaction(factionId) {
     this.pieceManager.setActiveFaction(factionId);
-  }
-
-  pulseDiceEffect(factionId) {
-    this.boardBuilder.pulseCenterCrystal(factionId);
   }
 
   onResize() {
@@ -286,41 +317,11 @@ export class SceneManager {
     const dt = Math.min(0.05, this.clock.getDelta());
     const elapsed = this.clock.elapsedTime;
 
-    if (this.lastShakeOffset.lengthSq() > 0) {
-      this.camera.position.sub(this.lastShakeOffset);
-      this.lastShakeOffset.set(0, 0, 0);
-    }
-
-    if (this.cameraResetAnim) {
-      this.cameraResetAnim.elapsed += dt;
-      const t = Math.min(1, this.cameraResetAnim.elapsed / this.cameraResetAnim.duration);
-      const eased = 1 - Math.pow(1 - t, 3);
-      this.camera.position.lerpVectors(this.cameraResetAnim.startPos, DEFAULT_CAM_POS, eased);
-      this.controls.target.lerpVectors(
-        this.cameraResetAnim.startTarget,
-        DEFAULT_CAM_TARGET,
-        eased
-      );
-      if (t >= 1) this.cameraResetAnim = null;
-    }
-
-    this.controls.update();
-
-    if (this.shakeTimeLeft > 0) {
-      this.shakeTimeLeft = Math.max(0, this.shakeTimeLeft - dt);
-      const decay = this.shakeTimeLeft / this.shakeDuration;
-      const amp = this.shakeIntensity * decay;
-      this.lastShakeOffset.set(
-        (Math.random() - 0.5) * 2 * amp,
-        (Math.random() - 0.5) * 1.4 * amp,
-        (Math.random() - 0.5) * 2 * amp
-      );
-      this.camera.position.add(this.lastShakeOffset);
-    }
-
+    this.cameraDirector.update(dt);
     this.boardBuilder.update(dt, elapsed);
     this.pieceManager.update(dt, elapsed);
     this.diceRoller.update(dt);
+    this.vfxManager.update(dt);
 
     if (this.particles) {
       this.particles.rotation.y = elapsed * 0.035 * (this.preset.envAnimSpeed ?? 1);
@@ -339,6 +340,7 @@ export class SceneManager {
     dom.removeEventListener('pointerdown', this.onPointerDown);
     dom.removeEventListener('pointerup', this.onPointerUp);
 
+    this.vfxManager.dispose();
     this.controls.dispose();
     this.envRT?.dispose();
     this.pmremGenerator?.dispose();

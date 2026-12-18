@@ -8,9 +8,18 @@ import {
   applyMove,
   computeValidMoves,
   createInitialGameState,
+  decayFactionLocks,
   rollDicePair,
 } from './gameEngine.js';
-import { chooseBestMove } from './botAI.js';
+import {
+  addRage,
+  canPlayerCastSkill,
+  castFactionSkill,
+  getSkillTargets,
+  RAGE_GAIN,
+  triggerRandomGlobalEvent,
+} from './skillEngine.js';
+import { chooseBestMove, chooseBotSkillAction } from './botAI.js';
 
 const PORT = Number(process.env.PORT) || 3001;
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -65,22 +74,41 @@ function scheduleRoomTimer(room, fn, delayMs) {
   return timer;
 }
 
+function getMoveRuleOptions(room) {
+  const eventId = room.activeEvent?.id || null;
+  return {
+    moveBonusSteps: eventId === 'gale_boost' ? 2 : 0,
+    shieldActive: eventId === 'sanctuary_shield',
+  };
+}
+
 function serializeRoom(room) {
   const currentTurnPlayer =
     room.status === 'playing' && room.players[room.turnIndex]
       ? room.players[room.turnIndex]
       : null;
 
+  const skillTargets =
+    room.status === 'playing' &&
+    room.turnPhase === 'waiting_roll' &&
+    currentTurnPlayer &&
+    (currentTurnPlayer.rage || 0) >= 100
+      ? getSkillTargets(room.gameState, currentTurnPlayer.factionId)
+      : [];
+
   return {
     code: room.code,
     hostId: room.hostId,
-    status: room.status, // 'waiting' | 'playing' | 'finished'
+    status: room.status,
+    roundNumber: room.roundNumber || 1,
+    activeEvent: room.activeEvent || null,
     turnIndex: room.turnIndex,
-    turnPhase: room.turnPhase, // 'waiting_roll' | 'waiting_move' | 'animating' | 'finished'
+    turnPhase: room.turnPhase,
     currentTurnPlayerId: currentTurnPlayer ? currentTurnPlayer.id : null,
     currentTurnFactionId: currentTurnPlayer ? currentTurnPlayer.factionId : null,
     lastRoll: room.lastRoll,
     validMoves: room.validMoves || [],
+    skillTargets,
     winner: room.winner || null,
     pieces: room.gameState ? room.gameState.pieces : [],
     players: room.players.map((p) => ({
@@ -88,6 +116,7 @@ function serializeRoom(room) {
       name: p.name,
       factionId: p.factionId,
       factionName: FACTIONS[p.factionId]?.name || p.factionId,
+      rage: p.rage || 0,
       isHost: p.id === room.hostId,
       isBot: Boolean(p.isBot),
     })),
@@ -101,18 +130,94 @@ function broadcastRoom(room) {
 function advanceTurn(room, keepSamePlayer = false) {
   if (room.status !== 'playing') return;
 
+  const finishedPlayer = room.players[room.turnIndex];
+
   if (!keepSamePlayer) {
-    room.turnIndex = (room.turnIndex + 1) % room.players.length;
+    // Hết lượt của người vừa đi -> giải khóa chân các quân của họ nếu có
+    if (finishedPlayer && room.gameState) {
+      decayFactionLocks(room.gameState, finishedPlayer.factionId);
+    }
+
+    const nextIndex = (room.turnIndex + 1) % room.players.length;
+    const wrappedRound = nextIndex === 0;
+    room.turnIndex = nextIndex;
+
+    if (wrappedRound) {
+      room.roundNumber = (room.roundNumber || 1) + 1;
+
+      // Hết hiệu lực sự kiện vòng cũ
+      if (room.activeEvent && room.roundNumber > room.activeEvent.endRound) {
+        room.activeEvent = null;
+      }
+
+      // Mỗi 4 vòng đấu kích hoạt 1 Sự Kiện Toàn Bản Đồ ngẫu nhiên
+      if (room.roundNumber % 4 === 0) {
+        const evt = triggerRandomGlobalEvent(room);
+        console.log(`[Room ${room.code}] 🌟 Sự kiện vòng ${room.roundNumber}: ${evt.name}`);
+        io.to(room.code).emit('event:triggered', {
+          event: evt,
+          roundNumber: room.roundNumber,
+          room: serializeRoom(room),
+        });
+      }
+    }
   }
+
   room.turnPhase = 'waiting_roll';
   room.validMoves = [];
   broadcastRoom(room);
   maybeScheduleBotTurn(room);
 }
 
+function performSkillCast(room, player, targetPieceId = null) {
+  const res = castFactionSkill(room, player, targetPieceId);
+  if (!res.ok) return res;
+
+  room.turnPhase = 'animating';
+  const serialized = serializeRoom(room);
+
+  console.log(`[Room ${room.code}] ${res.event.summary}`);
+  io.to(room.code).emit('skill:cast', {
+    ...res.event,
+    room: serialized,
+  });
+
+  if (res.event.kicked) {
+    io.to(room.code).emit('piece:kicked', {
+      ...res.event.kicked,
+      fromSkill: res.event.skillId,
+      timestamp: Date.now(),
+    });
+  }
+
+  broadcastRoom(room);
+
+  // Chờ hiệu ứng VFX + Camera điện ảnh (~1.55s) rồi trả lại pha đổ xúc xắc cho chính người tung chiêu
+  scheduleRoomTimer(
+    room,
+    () => {
+      if (room.status !== 'playing') return;
+      room.turnPhase = 'waiting_roll';
+      broadcastRoom(room);
+      maybeScheduleBotTurn(room);
+    },
+    1550
+  );
+
+  return { ok: true, event: res.event, room: serialized };
+}
+
 function performRoll(room, player) {
   const roll = rollDicePair();
-  const validMoves = computeValidMoves(room.gameState, player.factionId, roll);
+  // +20 Nộ mỗi lần đổ xúc xắc
+  addRage(player, RAGE_GAIN.ROLL);
+
+  const validMoves = computeValidMoves(
+    room.gameState,
+    player.factionId,
+    roll,
+    getMoveRuleOptions(room)
+  );
 
   const rollEvent = {
     playerId: player.id,
@@ -129,7 +234,7 @@ function performRoll(room, player) {
   room.validMoves = validMoves;
 
   console.log(
-    `[Room ${room.code}] ${player.name} đổ [${roll.dice[0]}, ${roll.dice[1]}] = ${roll.total} | ${validMoves.length} nước hợp lệ`
+    `[Room ${room.code}] ${player.name} đổ [${roll.dice[0]}, ${roll.dice[1]}] = ${roll.total} | ${validMoves.length} nước hợp lệ | Nộ: ${player.rage}`
   );
 
   if (validMoves.length === 0) {
@@ -140,7 +245,6 @@ function performRoll(room, player) {
     });
     broadcastRoom(room);
 
-    // Không có nước đi hợp lệ -> tự chuyển lượt sau 1.2 giây
     scheduleRoomTimer(
       room,
       () => {
@@ -162,7 +266,6 @@ function performRoll(room, player) {
   });
   broadcastRoom(room);
 
-  // Nếu là Bot -> tự chọn nước đi thông minh sau 850ms
   if (player.isBot) {
     scheduleRoomTimer(
       room,
@@ -178,7 +281,7 @@ function performRoll(room, player) {
           advanceTurn(room, false);
         }
       },
-      850
+      900
     );
   }
 
@@ -192,34 +295,54 @@ function performMove(room, player, move) {
   const result = applyMove(room.gameState, move);
   const bonusTurn = Boolean(room.lastRoll?.bonusTurn);
 
-  const movePayload = {
-    playerId: player.id,
-    playerName: player.name,
-    factionId: player.factionId,
-    move,
-    movedPiece: result.movedPiece,
-    kicked: result.kicked,
-    bonusTurn,
-    room: serializeRoom(room),
-  };
-
-  io.to(room.code).emit('piece:moved', movePayload);
-
   if (result.kicked) {
+    // +30 Nộ cho kẻ đá, +35 Nộ cho nạn nhân bị đá
+    addRage(player, RAGE_GAIN.KICK_ENEMY);
     const victimPlayer = room.players.find((p) => p.factionId === result.kicked.victimFactionId);
+    if (victimPlayer) {
+      addRage(victimPlayer, RAGE_GAIN.BEING_KICKED);
+    }
+
     const kickPayload = {
       ...result.kicked,
       attackerName: player.name,
       victimName: victimPlayer?.name || FACTIONS[result.kicked.victimFactionId]?.shortName,
       timestamp: Date.now(),
     };
+
+    const movePayload = {
+      playerId: player.id,
+      playerName: player.name,
+      factionId: player.factionId,
+      move,
+      movedPiece: result.movedPiece,
+      kicked: kickPayload,
+      bonusTurn,
+      room: serializeRoom(room),
+    };
+
+    io.to(room.code).emit('piece:moved', movePayload);
     console.log(
       `[Room ${room.code}] 💥 ${kickPayload.attackerName} ĐÁ bay quân của ${kickPayload.victimName} tại ô ${result.kicked.atTrackIndex}!`
     );
     io.to(room.code).emit('piece:kicked', kickPayload);
+  } else {
+    io.to(room.code).emit('piece:moved', {
+      playerId: player.id,
+      playerName: player.name,
+      factionId: player.factionId,
+      move,
+      movedPiece: result.movedPiece,
+      kicked: null,
+      bonusTurn,
+      room: serializeRoom(room),
+    });
   }
 
-  const animDurationMs = Math.min(2400, Math.max(650, move.path.length * 165 + 320));
+  const animDurationMs = Math.min(
+    2600,
+    Math.max(700, move.path.length * 165 + (result.kicked ? 850 : 320))
+  );
 
   if (result.winnerFactionId) {
     room.status = 'finished';
@@ -247,7 +370,6 @@ function performMove(room, player, move) {
 
   broadcastRoom(room);
 
-  // Chờ hoạt ảnh nhảy hoàn tất rồi chuyển lượt (hoặc giữ lượt nếu thưởng lượt)
   scheduleRoomTimer(
     room,
     () => {
@@ -276,6 +398,14 @@ function maybeScheduleBotTurn(room) {
       if (room.status !== 'playing' || room.turnPhase !== 'waiting_roll') return;
       const active = room.players[room.turnIndex];
       if (!active || active.id !== current.id) return;
+
+      // Bot kiểm tra tung Tuyệt Kỹ trước khi đổ xúc xắc nếu đủ 100 Nộ
+      const skillDecision = chooseBotSkillAction(room, active);
+      if (skillDecision.shouldCast) {
+        const castRes = performSkillCast(room, active, skillDecision.targetPieceId);
+        if (castRes.ok) return;
+      }
+
       performRoll(room, active);
     },
     900
@@ -305,7 +435,6 @@ function leaveCurrentRoom(socket, reason = 'left') {
     return;
   }
 
-  // Chuyển quyền chủ phòng sang người chơi thật đầu tiên
   if (room.hostId === removed.id) {
     room.hostId = humanPlayers[0].id;
   }
@@ -316,6 +445,8 @@ function leaveCurrentRoom(socket, reason = 'left') {
       room.status = 'waiting';
       room.turnPhase = 'waiting_roll';
       room.turnIndex = 0;
+      room.roundNumber = 1;
+      room.activeEvent = null;
       room.lastRoll = null;
       room.validMoves = [];
       room.gameState = null;
@@ -323,7 +454,6 @@ function leaveCurrentRoom(socket, reason = 'left') {
         message: `${removed.name} đã ${reason === 'disconnect' ? 'mất kết nối' : 'rời phòng'}. Trận đấu tạm quay về phòng chờ.`,
       });
     } else {
-      // Xóa quân của người rời khỏi bàn
       if (room.gameState) {
         room.gameState.pieces = room.gameState.pieces.filter(
           (p) => p.factionId !== removed.factionId
@@ -382,6 +512,7 @@ io.on('connection', (socket) => {
       id: socket.id,
       name: sanitizeName(playerName),
       factionId,
+      rage: 0,
       isBot: false,
     };
 
@@ -389,6 +520,8 @@ io.on('connection', (socket) => {
       code,
       hostId: socket.id,
       status: 'waiting',
+      roundNumber: 1,
+      activeEvent: null,
       turnIndex: 0,
       turnPhase: 'waiting_roll',
       lastRoll: null,
@@ -450,6 +583,7 @@ io.on('connection', (socket) => {
       id: socket.id,
       name: sanitizeName(playerName),
       factionId,
+      rage: 0,
       isBot: false,
     };
 
@@ -471,21 +605,16 @@ io.on('connection', (socket) => {
     const roomCode = socket.data.roomCode;
     const room = roomCode ? rooms.get(roomCode) : null;
 
-    if (!room) {
-      return reply({ ok: false, error: 'Bạn chưa ở trong phòng nào.' });
-    }
-
+    if (!room) return reply({ ok: false, error: 'Bạn chưa ở trong phòng nào.' });
     if (room.hostId !== socket.id) {
       return reply({ ok: false, error: 'Chỉ chủ phòng mới có quyền thêm Bot.' });
     }
-
     if (room.status !== 'waiting') {
       return reply({ ok: false, error: 'Chỉ có thể thêm Bot khi đang ở phòng chờ.' });
     }
 
     const takenFactions = new Set(room.players.map((p) => p.factionId));
     const missingFactions = FACTION_IDS.filter((id) => !takenFactions.has(id));
-
     if (missingFactions.length === 0) {
       return reply({ ok: false, error: 'Phòng đã đủ cả 4 phe!' });
     }
@@ -495,6 +624,7 @@ io.on('connection', (socket) => {
         id: `bot_${factionId}`,
         name: `Bot ${FACTIONS[factionId].shortName}`,
         factionId,
+        rage: 0,
         isBot: true,
       });
     }
@@ -519,29 +649,29 @@ io.on('connection', (socket) => {
     const roomCode = socket.data.roomCode;
     const room = roomCode ? rooms.get(roomCode) : null;
 
-    if (!room) {
-      return reply({ ok: false, error: 'Bạn chưa ở trong phòng nào.' });
-    }
-
+    if (!room) return reply({ ok: false, error: 'Bạn chưa ở trong phòng nào.' });
     if (room.hostId !== socket.id) {
       return reply({ ok: false, error: 'Chỉ chủ phòng mới có quyền bắt đầu trận.' });
     }
-
     if (room.status === 'playing') {
       return reply({ ok: false, error: 'Trận đấu đã bắt đầu.' });
     }
-
     if (room.players.length < 2) {
       return reply({ ok: false, error: 'Cần ít nhất 2 người chơi (hoặc bấm Lấp đầy Bot).' });
     }
 
     clearRoomTimers(room);
     room.status = 'playing';
+    room.roundNumber = 1;
+    room.activeEvent = null;
     room.turnIndex = 0;
     room.turnPhase = 'waiting_roll';
     room.lastRoll = null;
     room.validMoves = [];
     room.winner = null;
+    for (const p of room.players) {
+      p.rage = 0;
+    }
     room.gameState = createInitialGameState(room.players);
 
     const serialized = serializeRoom(room);
@@ -552,15 +682,56 @@ io.on('connection', (socket) => {
     reply({ ok: true, room: serialized });
   });
 
+  socket.on('skill:cast', (payload = {}, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    const roomCode = socket.data.roomCode;
+    const room = roomCode ? rooms.get(roomCode) : null;
+
+    if (!room || room.status !== 'playing') {
+      return reply({ ok: false, error: 'Trận đấu không hoạt động.' });
+    }
+
+    const currentPlayer = room.players[room.turnIndex];
+    if (!currentPlayer || currentPlayer.id !== socket.id) {
+      return reply({ ok: false, error: 'Chưa tới lượt của bạn!' });
+    }
+
+    const check = canPlayerCastSkill(room, currentPlayer);
+    if (!check.ok) {
+      return reply({ ok: false, error: check.reason });
+    }
+
+    const res = performSkillCast(room, currentPlayer, payload.targetPieceId || null);
+    reply(res);
+  });
+
+  socket.on('dev:fillRage', (_payload, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    const roomCode = socket.data.roomCode;
+    const room = roomCode ? rooms.get(roomCode) : null;
+
+    if (!room || room.status !== 'playing') {
+      return reply({ ok: false, error: 'Cần đang trong trận đấu để test Nộ 100%.' });
+    }
+
+    const player = room.players.find((p) => p.id === socket.id);
+    if (!player) {
+      return reply({ ok: false, error: 'Không tìm thấy người chơi.' });
+    }
+
+    player.rage = 100;
+    const serialized = serializeRoom(room);
+    console.log(`[Room ${roomCode}] ⚡ [DEV] ${player.name} đã nạp nhanh 100% Nộ.`);
+    io.to(roomCode).emit('room:update', serialized);
+    reply({ ok: true, room: serialized });
+  });
+
   socket.on('game:roll', (_payload, callback) => {
     const reply = typeof callback === 'function' ? callback : () => {};
     const roomCode = socket.data.roomCode;
     const room = roomCode ? rooms.get(roomCode) : null;
 
-    if (!room) {
-      return reply({ ok: false, error: 'Bạn chưa ở trong phòng nào.' });
-    }
-
+    if (!room) return reply({ ok: false, error: 'Bạn chưa ở trong phòng nào.' });
     if (room.status !== 'playing') {
       return reply({ ok: false, error: 'Trận đấu chưa bắt đầu.' });
     }
@@ -611,9 +782,7 @@ io.on('connection', (socket) => {
     const roomCode = socket.data.roomCode;
     const room = roomCode ? rooms.get(roomCode) : null;
 
-    if (!room) {
-      return reply({ ok: false, error: 'Bạn cần vào phòng để thả emoji.' });
-    }
+    if (!room) return reply({ ok: false, error: 'Bạn cần vào phòng để thả emoji.' });
 
     const emoji = String(payload.emoji || '').trim();
     if (!ALLOWED_EMOJIS.has(emoji)) {
@@ -621,19 +790,15 @@ io.on('connection', (socket) => {
     }
 
     const player = room.players.find((p) => p.id === socket.id);
-    if (!player) {
-      return reply({ ok: false, error: 'Không tìm thấy thông tin người chơi.' });
-    }
+    if (!player) return reply({ ok: false, error: 'Không tìm thấy người chơi.' });
 
-    const eventData = {
+    io.to(roomCode).emit('chat:emoji', {
       playerId: player.id,
       playerName: player.name,
       factionId: player.factionId,
       emoji,
       timestamp: Date.now(),
-    };
-
-    io.to(roomCode).emit('chat:emoji', eventData);
+    });
     reply({ ok: true });
   });
 

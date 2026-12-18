@@ -207,103 +207,70 @@ body {
   flex-wrap: wrap;
 }
 
-/* 4 Thẻ phe lớn */
+/* 4 Lá bài chọn phe nguyên vẹn tỷ lệ 3/4 */
 .faction-cards-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
+  gap: 14px;
 }
 
 .faction-card {
   position: relative;
   border-radius: 14px;
-  border: 2px solid var(--border-subtle);
-  background: rgba(12, 19, 36, 0.9);
+  border: 2px solid rgba(148, 163, 184, 0.28);
+  background: #070b16;
+  padding: 0;
   overflow: hidden;
   cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  text-align: left;
-  color: var(--text-main);
-  transition: transform 0.16s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease,
+    box-shadow 0.24s ease;
 }
 
 .faction-card:hover {
-  transform: translateY(-3px);
-  border-color: rgba(255, 255, 255, 0.45);
+  transform: translateY(-6px) scale(1.02);
+  border-color: var(--faction-color, #38bdf8);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65), 0 0 22px var(--faction-glow, rgba(56, 189, 248, 0.6));
 }
 
 .faction-card.selected {
-  transform: translateY(-3px);
-  box-shadow: 0 0 24px var(--faction-glow, rgba(56, 189, 248, 0.4));
+  transform: translateY(-6px) scale(1.03);
+  border-color: var(--faction-color, #f5d061);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.72), 0 0 30px var(--faction-glow, rgba(245, 208, 97, 0.75));
 }
 
-.faction-card-art {
+.faction-card-poster {
   position: relative;
-  height: 108px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  width: 100%;
+  aspect-ratio: 3 / 4;
   overflow: hidden;
 }
 
-.faction-card-art img {
-  position: absolute;
-  inset: 0;
+.faction-card-poster img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  z-index: 2;
 }
 
-.faction-card-emblem {
-  font-size: 40px;
-  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.65));
-  z-index: 1;
-}
-
-.faction-card-badge {
+.faction-card-check {
   position: absolute;
   top: 8px;
   right: 8px;
-  z-index: 3;
-  font-size: 10px;
-  font-weight: 800;
-  padding: 3px 7px;
-  border-radius: 999px;
-  background: rgba(6, 10, 22, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--faction-color, #f5d061);
+  color: #060a16;
+  font-size: 15px;
+  font-weight: 900;
   display: none;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
 }
 
-.faction-card.selected .faction-card-badge {
-  display: inline-block;
-  color: var(--gold);
-  border-color: var(--gold);
-}
-
-.faction-card-body {
-  padding: 10px 12px 12px;
+.faction-card.selected .faction-card-check {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.faction-card-name {
-  font-size: 14px;
-  font-weight: 800;
-}
-
-.faction-card-ult {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--gold);
-}
-
-.faction-card-desc {
-  font-size: 11px;
-  color: var(--text-muted);
-  line-height: 1.35;
 }
 
 /* Hàng nhập tên & Tạo/Vào phòng */
@@ -645,8 +612,8 @@ body {
 .hud-bottom-dock {
   pointer-events: auto;
   display: flex;
-  align-items: stretch;
-  gap: 12px;
+  align-items: flex-end;
+  gap: 14px;
 }
 
 .roll-btn-hero {
@@ -701,46 +668,276 @@ body {
   }
 }
 
-/* Khung Thẻ Tuyệt Kỹ (chuẩn bị sẵn cho Giai đoạn 5) */
-.skill-card-slot {
-  width: 205px;
-  border-radius: 14px;
-  padding: 9px 12px;
+/* Lá bài Tuyệt Kỹ tỷ lệ 3/4 + Thanh Nộ bên dưới */
+.skill-card-hud {
+  width: 102px;
+  padding: 5px;
+  border-radius: 13px;
+  border: 2px solid var(--border-subtle);
+  background: rgba(8, 13, 25, 0.92);
+  color: var(--text-main);
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 4px;
-  border: 1px dashed rgba(148, 163, 184, 0.4);
-  background: rgba(10, 16, 30, 0.88);
+  gap: 5px;
   position: relative;
-  overflow: hidden;
+  cursor: not-allowed;
+  transition: transform 0.16s ease, box-shadow 0.22s ease, border-color 0.2s ease;
 }
 
-.skill-card-head {
+.skill-card-frame {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #060a16;
+}
+
+.skill-card-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: saturate(0.75) brightness(0.85);
+  transition: filter 0.22s ease;
+}
+
+.skill-card-hud.skill-ready {
+  cursor: pointer;
+  border-color: var(--faction-color, var(--gold));
+  animation: skillCardGlow 1.35s infinite ease-in-out;
+}
+
+.skill-card-hud.skill-ready .skill-card-frame img,
+.skill-card-hud.skill-targeting .skill-card-frame img {
+  filter: saturate(1.18) brightness(1.08);
+}
+
+.skill-card-hud.skill-ready:hover {
+  transform: translateY(-6px) scale(1.05);
+}
+
+.skill-card-hud.skill-targeting {
+  cursor: pointer;
+  border-color: #f43f5e;
+  box-shadow: 0 0 26px rgba(244, 63, 94, 0.85);
+  transform: translateY(-4px);
+}
+
+@keyframes skillCardGlow {
+  0%,
+  100% {
+    box-shadow: 0 0 14px var(--faction-glow, rgba(245, 208, 97, 0.65)),
+      0 6px 20px rgba(0, 0, 0, 0.65);
+  }
+  50% {
+    box-shadow: 0 0 32px var(--faction-glow, rgba(245, 208, 97, 1)),
+      0 0 12px rgba(255, 255, 255, 0.6);
+  }
+}
+
+.skill-card-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.skill-card-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-}
-
-.skill-card-name {
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--gold);
-}
-
-.skill-lock-tag {
   font-size: 10px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.16);
-  color: var(--text-muted);
+  font-weight: 800;
 }
 
-.skill-card-status {
+.skill-rage-label {
+  font-size: 10px;
+  font-weight: 800;
+  color: #fbbf24;
+}
+
+.rage-bar-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  overflow: hidden;
+}
+
+.rage-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f59e0b, #ef4444, #fde047);
+  transition: width 0.35s ease;
+}
+
+.skill-tooltip {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 248px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(6, 10, 22, 0.96);
+  border: 1px solid var(--gold-dim);
+  color: #e2e8f0;
   font-size: 11px;
-  color: var(--text-muted);
+  line-height: 1.4;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+  z-index: 40;
+}
+
+.skill-card-hud:hover .skill-tooltip {
+  opacity: 1;
+}
+
+/* ===== SKILL CUT-IN ĐIỆN ẢNH (0.85s) ===== */
+.skill-cutin-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: radial-gradient(circle at center, rgba(6, 10, 22, 0.25), rgba(2, 4, 12, 0.86));
+  animation: cutinFade 0.85s ease forwards;
+}
+
+.skill-cutin-slash {
+  position: absolute;
+  width: 170vw;
+  height: 220px;
+  transform: rotate(-14deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--cutin-color, #f5d061) 35%,
+    rgba(255, 255, 255, 0.92) 50%,
+    var(--cutin-color, #f5d061) 65%,
+    transparent 100%
+  );
+  opacity: 0.72;
+  filter: blur(2px);
+  box-shadow: 0 0 60px var(--cutin-color, #f5d061);
+  animation: cutinSlashSweep 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.skill-cutin-card-wrap {
+  position: relative;
+  width: min(270px, 56vw);
+  aspect-ratio: 3 / 4;
+  border-radius: 18px;
+  border: 3px solid var(--cutin-color, #f5d061);
+  overflow: hidden;
+  box-shadow: 0 0 55px var(--cutin-color, #f5d061), 0 0 110px rgba(255, 255, 255, 0.35);
+  animation: cutinCardFly 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.skill-cutin-card-wrap img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+@keyframes cutinFade {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes cutinSlashSweep {
+  0% {
+    transform: translateX(-65vw) rotate(-14deg) scaleY(0.4);
+    opacity: 0;
+  }
+  28% {
+    transform: translateX(0) rotate(-14deg) scaleY(1.1);
+    opacity: 0.85;
+  }
+  80% {
+    transform: translateX(18vw) rotate(-14deg) scaleY(0.85);
+    opacity: 0.6;
+  }
+  100% {
+    transform: translateX(70vw) rotate(-14deg) scaleY(0.2);
+    opacity: 0;
+  }
+}
+
+@keyframes cutinCardFly {
+  0% {
+    opacity: 0;
+    transform: translateX(-28vw) scale(0.65) rotate(-8deg);
+  }
+  26% {
+    opacity: 1;
+    transform: translateX(0) scale(1.12) rotate(0deg);
+  }
+  72% {
+    opacity: 1;
+    transform: translateX(0) scale(1.04) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(22vw) scale(1.25) rotate(6deg);
+  }
+}
+
+.hud-mini-rage {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  margin-top: 3px;
+  overflow: hidden;
+}
+
+.hud-mini-rage-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f59e0b, #fde047);
+  transition: width 0.3s ease;
+}
+
+.hud-event-banner {
+  align-self: center;
+  pointer-events: auto;
+  margin-top: 6px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-width: 1.5px;
+}
+
+.floating-toast.event-toast {
+  border-color: #38bdf8;
+  background: rgba(12, 74, 110, 0.94);
+  color: #e0f2fe;
+}
+
+.floating-toast.skill-toast {
+  border-color: #f5d061;
+  background: rgba(67, 20, 7, 0.94);
+  color: #fef08a;
 }
 
 /* Modal thắng trận */
@@ -834,10 +1031,9 @@ body {
     padding: 5px 8px;
   }
   .hud-bottom-dock {
-    flex-direction: column;
-    align-items: center;
+    align-items: flex-end;
   }
-  .skill-card-slot {
-    width: 210px;
+  .skill-card-hud {
+    width: 82px;
   }
 }

@@ -159,21 +159,14 @@ export class LobbyUI {
       const card = document.createElement('button');
       card.type = 'button';
       card.className = `faction-card ${isSelected ? 'selected' : ''}`;
-      card.style.setProperty('--faction-glow', `${f.hexColor}66`);
-      if (isSelected) {
-        card.style.borderColor = f.hexColor;
-      }
+      card.title = `${f.name} — ${f.ultimateName}: ${f.ultimateDesc}`;
+      card.style.setProperty('--faction-color', f.hexColor);
+      card.style.setProperty('--faction-glow', `${f.hexColor}88`);
 
       card.innerHTML = `
-        <div class="faction-card-art" style="background: linear-gradient(145deg, ${f.hexColor}55, #090e1c 85%);">
-          <img src="/cards/skill_${f.id}.png" alt="${f.name}" onerror="this.style.display='none'" />
-          <span class="faction-card-emblem">${f.icon}</span>
-          <span class="faction-card-badge">ĐÃ CHỌN</span>
-        </div>
-        <div class="faction-card-body">
-          <div class="faction-card-name" style="color:${f.hexColor}">${f.name}</div>
-          <div class="faction-card-ult">✦ ${f.ultimateName}</div>
-          <div class="faction-card-desc">${f.ultimateDesc}</div>
+        <div class="faction-card-poster" style="background: linear-gradient(145deg, ${f.hexColor}44, #090e1c 88%);">
+          <img src="${f.cardImage}" alt="${f.name} - ${f.ultimateName}" loading="eager" />
+          <span class="faction-card-check" aria-hidden="true">✓</span>
         </div>
       `;
 

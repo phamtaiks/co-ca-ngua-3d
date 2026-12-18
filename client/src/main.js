@@ -2,8 +2,10 @@ import './ui/styles.css';
 import { FACTIONS } from '../../shared/factions.js';
 import { SceneManager } from './scene/SceneManager.js';
 import { socketClient } from './network/socketClient.js';
+import { audioManager } from './core/audioManager.js';
 import { LobbyUI } from './ui/LobbyUI.js';
 import { HudUI } from './ui/HudUI.js';
+import { SkillCutIn } from './ui/SkillCutIn.js';
 
 const canvasContainer = document.getElementById('canvas-container');
 const toastStageEl = document.getElementById('toast-stage');
@@ -11,7 +13,9 @@ const lobbyOverlayEl = document.getElementById('lobby-overlay');
 const arenaHudEl = document.getElementById('arena-hud');
 
 const sceneManager = new SceneManager(canvasContainer);
+const skillCutIn = new SkillCutIn();
 let currentRoom = null;
+let isTargetingSkill = false;
 
 function applyGraphicsChange(level) {
   const preset = sceneManager.setGraphicsLevel(level);
@@ -31,6 +35,54 @@ async function submitMove(pieceId) {
     hudUI.showFloatingToast(res.error);
     if (currentRoom) syncAllUI(currentRoom);
   }
+}
+
+async function submitSkillCast(targetPieceId = null) {
+  isTargetingSkill = false;
+  sceneManager.setSkillTargets([]);
+  if (!currentRoom) return;
+
+  const res = await socketClient.castSkill(targetPieceId);
+  if (!res.ok) {
+    hudUI.showFloatingToast(res.error);
+    if (currentRoom) syncAllUI(currentRoom);
+  }
+}
+
+function cancelSkillTargeting() {
+  if (!isTargetingSkill) return;
+  isTargetingSkill = false;
+  sceneManager.setSkillTargets([]);
+  if (currentRoom) syncAllUI(currentRoom);
+}
+
+function handleClickSkillCard() {
+  if (!currentRoom || currentRoom.status !== 'playing') return;
+  if (currentRoom.currentTurnPlayerId !== socketClient.id) return;
+  if (currentRoom.turnPhase !== 'waiting_roll') return;
+
+  if (isTargetingSkill) {
+    cancelSkillTargeting();
+    return;
+  }
+
+  const me = currentRoom.players.find((p) => p.id === socketClient.id);
+  const myFaction = me ? FACTIONS[me.factionId] : null;
+  if (!me || !myFaction || (me.rage || 0) < 100) return;
+
+  if (!myFaction.requiresTarget) {
+    submitSkillCast(null);
+    return;
+  }
+
+  const targets = currentRoom.skillTargets || [];
+  if (targets.length === 0) {
+    hudUI.showFloatingToast('Hiện chưa có mục tiêu hợp lệ trên đường đi chính.');
+    return;
+  }
+
+  isTargetingSkill = true;
+  syncAllUI(currentRoom);
 }
 
 const lobbyUI = new LobbyUI(lobbyOverlayEl, {
@@ -64,6 +116,7 @@ const lobbyUI = new LobbyUI(lobbyOverlayEl, {
     }
   },
   onLeaveRoom: async () => {
+    isTargetingSkill = false;
     await socketClient.leaveRoom();
     hudUI.appendLog('Bạn đã rời phòng.');
     syncAllUI(null);
@@ -86,12 +139,29 @@ const lobbyUI = new LobbyUI(lobbyOverlayEl, {
 
 const hudUI = new HudUI(arenaHudEl, toastStageEl, {
   initialGraphicsLevel: sceneManager.graphicsLevel,
+  initialMuted: audioManager.isMuted(),
   onChangeGraphics: applyGraphicsChange,
+  onToggleAudio: () => {
+    const muted = audioManager.toggleMute();
+    hudUI.syncAudioButton(muted);
+    hudUI.showFloatingToast(muted ? '🔇 Đã tắt âm thanh' : '🔊 Đã bật âm thanh');
+  },
   onResetCamera: () => {
     sceneManager.resetCamera();
     hudUI.showFloatingToast('🎥 Đã đặt lại góc nhìn chuẩn');
   },
+  onTestFillRage: async () => {
+    const res = await socketClient.devFillRage();
+    if (!res.ok) {
+      hudUI.showFloatingToast(res.error);
+      return;
+    }
+    audioManager.play('event');
+    hudUI.showFloatingToast('⚡ [TEST] Đã nạp đầy 100% Nộ!', { extraClass: 'skill-toast' });
+    if (res.room) syncAllUI(res.room);
+  },
   onLeaveRoom: async () => {
+    isTargetingSkill = false;
     await socketClient.leaveRoom();
     hudUI.appendLog('Bạn đã rời trận.');
     syncAllUI(null);
@@ -103,11 +173,15 @@ const hudUI = new HudUI(arenaHudEl, toastStageEl, {
     }
   },
   onRollDice: async () => {
+    cancelSkillTargeting();
     const res = await socketClient.rollDice();
     if (!res.ok) {
       hudUI.showFloatingToast(res.error);
     }
   },
+  onClickSkillCard: handleClickSkillCard,
+  onSelectSkillTarget: (pieceId) => submitSkillCast(pieceId),
+  onCancelSkillTarget: cancelSkillTargeting,
   onSelectMove: (pieceId) => submitMove(pieceId),
   onSendEmoji: async (emoji) => {
     const res = await socketClient.sendEmoji(emoji);
@@ -118,39 +192,58 @@ const hudUI = new HudUI(arenaHudEl, toastStageEl, {
 });
 
 sceneManager.setMoveSelectionHandler((move) => submitMove(move.pieceId));
+sceneManager.setSkillTargetHandler((pieceId) => submitSkillCast(pieceId));
 
 function syncAllUI(room) {
   currentRoom = room;
   const myId = socketClient.id;
 
+  // Thoát chế độ chọn mục tiêu nếu hết pha chờ đổ xúc xắc hoặc không phải lượt mình
+  if (
+    !room ||
+    room.status !== 'playing' ||
+    room.currentTurnPlayerId !== myId ||
+    room.turnPhase !== 'waiting_roll'
+  ) {
+    isTargetingSkill = false;
+  }
+
   lobbyUI.update(room, myId);
-  hudUI.update(room, myId);
+  hudUI.update(room, myId, { targetingSkill: isTargetingSkill });
 
   if (!room || room.status === 'waiting') {
     sceneManager.setActiveFaction(null);
     sceneManager.setValidMoves([]);
-    sceneManager.syncPieces([], false);
+    sceneManager.setSkillTargets([]);
+    sceneManager.syncPieces([], false, false);
     return;
   }
 
-  sceneManager.syncPieces(room.pieces, true);
+  const shieldActive = room.activeEvent?.id === 'sanctuary_shield';
+  sceneManager.syncPieces(room.pieces, true, shieldActive);
   sceneManager.setActiveFaction(room.status === 'playing' ? room.currentTurnFactionId : null);
 
-  const isMyMovePhase =
-    room.status === 'playing' &&
-    room.currentTurnPlayerId === myId &&
-    room.turnPhase === 'waiting_move';
-
-  sceneManager.setValidMoves(isMyMovePhase ? room.validMoves || [] : []);
+  if (isTargetingSkill) {
+    sceneManager.setValidMoves([]);
+    sceneManager.setSkillTargets(room.skillTargets || []);
+  } else {
+    sceneManager.setSkillTargets([]);
+    const isMyMovePhase =
+      room.status === 'playing' &&
+      room.currentTurnPlayerId === myId &&
+      room.turnPhase === 'waiting_move';
+    sceneManager.setValidMoves(isMyMovePhase ? room.validMoves || [] : []);
+  }
 }
 
-// Sự kiện Socket.io (giữ nguyên toàn bộ giao thức Giai đoạn 3)
+// Sự kiện Socket.io
 socketClient.on('connect', () => {
   lobbyUI.setConnectionState('online', 'Đã kết nối Server');
   hudUI.appendLog('Kết nối thành công tới server.');
 });
 
 socketClient.on('disconnect', () => {
+  isTargetingSkill = false;
   lobbyUI.setConnectionState('offline', 'Mất kết nối');
   hudUI.appendLog('Mất kết nối với server.');
   syncAllUI(null);
@@ -169,6 +262,7 @@ socketClient.on('room:notice', ({ message }) => {
 });
 
 socketClient.on('game:started', (room) => {
+  isTargetingSkill = false;
   hudUI.appendLog('⚔️ Trận đấu Tứ Giới Đại Chiến đã bắt đầu!', 'win');
   sceneManager.resetCamera();
   syncAllUI(room);
@@ -176,11 +270,43 @@ socketClient.on('game:started', (room) => {
 
 socketClient.on('game:rolled', (data) => {
   const [d1, d2] = data.dice;
+  audioManager.play('dice');
   sceneManager.playDiceRoll(d1, d2, data.factionId);
 
   const extra = data.bonusTurn ? ' (ĐÔI / 1-6 - Thưởng lượt!)' : '';
   const noMoveText = data.noMoves ? ' — Hết nước đi!' : '';
   hudUI.appendLog(`🎲 ${data.playerName} tung [${d1}, ${d2}] = ${data.total}${extra}${noMoveText}`);
+  if (data.room) {
+    syncAllUI(data.room);
+  }
+});
+
+socketClient.on('skill:cast', (data) => {
+  isTargetingSkill = false;
+  sceneManager.setSkillTargets([]);
+
+  // Cut-in điện ảnh 0.85s + âm thanh tuyệt kỹ, sau đó nổ VFX 3D & rung camera khớp nhịp
+  skillCutIn.play(data.casterFactionId);
+  audioManager.play(data.skillId);
+  setTimeout(() => {
+    sceneManager.playSkillCast(data);
+  }, 220);
+
+  hudUI.appendLog(data.summary, 'win');
+  hudUI.showFloatingToast(data.summary, { extraClass: 'skill-toast' });
+  if (data.room) {
+    syncAllUI(data.room);
+  }
+});
+
+socketClient.on('event:triggered', (data) => {
+  const evt = data.event;
+  audioManager.play('event');
+  const text = `${evt.icon} SỰ KIỆN VÒNG ${data.roundNumber}: ${evt.name} — ${evt.description}`;
+  hudUI.appendLog(text, 'win');
+  hudUI.showFloatingToast(`${evt.icon} ${evt.name}! ${evt.description}`, {
+    extraClass: 'event-toast',
+  });
   if (data.room) {
     syncAllUI(data.room);
   }
@@ -200,6 +326,7 @@ socketClient.on('piece:kicked', (data) => {
 });
 
 socketClient.on('game:finished', (data) => {
+  audioManager.play('victory');
   const text = `🏆 ${data.winner.playerName} (${data.winner.factionName}) ĐÃ CHIẾN THẮNG!`;
   hudUI.appendLog(text, 'win');
   hudUI.showFloatingToast(text, { borderColor: '#f5d061' });

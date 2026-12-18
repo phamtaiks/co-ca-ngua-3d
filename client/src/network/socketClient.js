@@ -72,6 +72,14 @@ class SocketClient {
     return this.emitWithAck('game:move', { pieceId });
   }
 
+  castSkill(targetPieceId = null) {
+    return this.emitWithAck('skill:cast', { targetPieceId });
+  }
+
+  devFillRage() {
+    return this.emitWithAck('dev:fillRage');
+  }
+
   sendEmoji(emoji) {
     return this.emitWithAck('chat:emoji', { emoji });
   }
