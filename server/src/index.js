@@ -5,6 +5,7 @@ import express from 'express';
 import cors from 'cors';
 import { Server } from 'socket.io';
 import { FACTIONS, FACTION_IDS } from '../../shared/factions.js';
+import { isEmoteUnlocked, isQuickChatValid } from '../../shared/social.js';
 import {
   applyMove,
   computeValidMoves,
@@ -28,11 +29,23 @@ import { chooseBestMove, chooseBotSkillAction } from './botAI.js';
 import authRoutes, { verifyAuthToken } from './authRoutes.js';
 import skillRoutes, { loadPlayerSkillData } from './skillRoutes.js';
 import missionRoutes from './missionRoutes.js';
+import { createSocialRouter } from './socialRoutes.js';
 import {
   awardPlayerMatchProgression,
   calculateMatchExp,
 } from './progressionEngine.js';
 import { recordMatchMissions } from './missionEngine.js';
+import {
+  broadcastFriendPresence,
+  emitToPlayer,
+  getPlayerPresence,
+  registerPlayerSocket,
+  saveDirectMessage,
+  saveWorldChatMessage,
+  setPlayerPresenceState,
+  touchFriendshipStreak,
+  unregisterPlayerSocket,
+} from './socialEngine.js';
 
 const PORT = Number(process.env.PORT) || 3001;
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -79,6 +92,8 @@ const io = new Server(httpServer, {
     credentials: true,
   },
 });
+
+app.use('/api', createSocialRouter(io));
 
 /** @type {Map<string, object>} */
 const rooms = new Map();
@@ -486,6 +501,33 @@ function performMove(room, player, move) {
         });
         broadcastRoom(room);
 
+        // Cập nhật Giữ Chuỗi Bạn Bè khi cùng hoàn thành 1 ván cờ & trả trạng thái Presence về online
+        const loggedInHumans = room.players.filter((p) => !p.isBot && p.playerId);
+        for (let i = 0; i < loggedInHumans.length; i++) {
+          for (let j = i + 1; j < loggedInHumans.length; j++) {
+            const pA = loggedInHumans[i];
+            const pB = loggedInHumans[j];
+            const streak = await touchFriendshipStreak(pA.playerId, pB.playerId);
+            if (streak) {
+              emitToPlayer(io, pA.playerId, 'social:streak_updated', {
+                friendId: pB.playerId,
+                ...streak,
+              });
+              emitToPlayer(io, pB.playerId, 'social:streak_updated', {
+                friendId: pA.playerId,
+                ...streak,
+              });
+            }
+          }
+        }
+
+        for (const p of room.players) {
+          if (!p.isBot && p.playerId) {
+            setPlayerPresenceState(p.playerId, 'online', room.code);
+            broadcastFriendPresence(io, p.playerId);
+          }
+        }
+
         // Cộng EXP, lên cấp & cập nhật tiến độ Nhiệm Vụ + Thống kê trọn đời cho người chơi đã đăng nhập
         for (const p of room.players) {
           if (p.isBot) continue;
@@ -587,6 +629,10 @@ function leaveCurrentRoom(socket, reason = 'left') {
   if (playerIdx === -1) return;
 
   const [removed] = room.players.splice(playerIdx, 1);
+  if (removed?.playerId) {
+    setPlayerPresenceState(removed.playerId, 'online', null);
+    broadcastFriendPresence(io, removed.playerId);
+  }
   const humanPlayers = room.players.filter((p) => !p.isBot);
 
   if (humanPlayers.length === 0) {
@@ -659,6 +705,13 @@ io.on('connection', (socket) => {
   const initialToken = socket.handshake.auth?.token;
   const decodedAuth = verifyAuthToken(initialToken);
   socket.data.playerId = decodedAuth?.playerId || null;
+  socket.data.lastWorldMsgAt = 0;
+  socket.data.lastMatchEmoteAt = 0;
+
+  if (socket.data.playerId) {
+    registerPlayerSocket(socket.data.playerId, socket.id);
+    broadcastFriendPresence(io, socket.data.playerId);
+  }
 
   console.log(
     `[Socket] Kết nối mới: ${socket.id}${socket.data.playerId ? ` (playerId=${socket.data.playerId})` : ' (Khách)'}`
@@ -666,10 +719,21 @@ io.on('connection', (socket) => {
 
   socket.on('auth:sync', (payload = {}, callback) => {
     const reply = typeof callback === 'function' ? callback : () => {};
+    const prevPlayerId = socket.data.playerId;
     const decoded = verifyAuthToken(payload.token);
-    socket.data.playerId = decoded?.playerId || null;
+    const nextPlayerId = decoded?.playerId || null;
 
-    // Cập nhật playerId nếu người chơi đang ở phòng chờ
+    if (prevPlayerId && prevPlayerId !== nextPlayerId) {
+      unregisterPlayerSocket(prevPlayerId, socket.id);
+      broadcastFriendPresence(io, prevPlayerId);
+    }
+
+    socket.data.playerId = nextPlayerId;
+    if (nextPlayerId) {
+      registerPlayerSocket(nextPlayerId, socket.id);
+      broadcastFriendPresence(io, nextPlayerId);
+    }
+
     const roomCode = socket.data.roomCode;
     const room = roomCode ? rooms.get(roomCode) : null;
     if (room) {
@@ -901,6 +965,13 @@ io.on('connection', (socket) => {
     }
     room.gameState = createInitialGameState(room.players);
 
+    for (const p of room.players) {
+      if (!p.isBot && p.playerId) {
+        setPlayerPresenceState(p.playerId, 'in_match', room.code);
+        broadcastFriendPresence(io, p.playerId);
+      }
+    }
+
     const serialized = serializeRoom(room);
     console.log(`[Room ${roomCode}] Trận đấu bắt đầu với ${room.players.length} phe.`);
     io.to(roomCode).emit('game:started', serialized);
@@ -1035,9 +1106,149 @@ io.on('connection', (socket) => {
     reply({ ok: true });
   });
 
+  // ===== PHASE 10 REALTIME SOCIAL SOCKETS =====
+
+  // 1. Chat Thế Giới (yêu cầu đăng nhập, chống spam 3s, tối đa 200 ký tự)
+  socket.on('world:send', async (payload = {}, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    if (!socket.data.playerId) {
+      return reply({ ok: false, error: 'Hãy đăng nhập tài khoản để nhắn Chat Thế Giới!' });
+    }
+
+    const now = Date.now();
+    if (now - (socket.data.lastWorldMsgAt || 0) < 3000) {
+      return reply({ ok: false, error: 'Nhắn chậm lại chút nhé (3 giây/tin)!' });
+    }
+    socket.data.lastWorldMsgAt = now;
+
+    const saved = await saveWorldChatMessage(socket.data.playerId, payload.content);
+    if (!saved.ok) return reply(saved);
+
+    io.emit('world:message', saved.message);
+    return reply({ ok: true, message: saved.message });
+  });
+
+  // 2. Chat Riêng 1-1 & Cập nhật Chuỗi Lửa 🔥
+  socket.on('dm:send', async (payload = {}, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    const senderId = socket.data.playerId;
+    const receiverId = String(payload.receiverId || '').trim();
+    if (!senderId) {
+      return reply({ ok: false, error: 'Vui lòng đăng nhập để nhắn tin riêng.' });
+    }
+
+    const saved = await saveDirectMessage(senderId, receiverId, payload.content);
+    if (!saved.ok) return reply(saved);
+
+    const dmPayload = {
+      message: saved.message,
+      streak: saved.streak,
+    };
+
+    emitToPlayer(io, senderId, 'dm:receive', dmPayload);
+    emitToPlayer(io, receiverId, 'dm:receive', dmPayload);
+
+    if (saved.streak) {
+      emitToPlayer(io, senderId, 'social:streak_updated', {
+        friendId: receiverId,
+        ...saved.streak,
+      });
+      emitToPlayer(io, receiverId, 'social:streak_updated', {
+        friendId: senderId,
+        ...saved.streak,
+      });
+    }
+
+    return reply({ ok: true, ...dmPayload });
+  });
+
+  // 3. Mời bạn bè vào phòng trực tiếp
+  socket.on('social:invite_room', (payload = {}, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    const senderId = socket.data.playerId;
+    const targetPlayerId = String(payload.targetPlayerId || '').trim();
+    const roomCode = String(payload.roomId || socket.data.roomCode || '').trim().toUpperCase();
+
+    if (!senderId) {
+      return reply({ ok: false, error: 'Vui lòng đăng nhập để mời bạn bè.' });
+    }
+    const room = rooms.get(roomCode);
+    if (!room || room.status !== 'waiting') {
+      return reply({ ok: false, error: 'Phòng chờ không hợp lệ hoặc đã bắt đầu trận.' });
+    }
+    const targetPres = getPlayerPresence(targetPlayerId);
+    if (targetPres.status === 'offline') {
+      return reply({ ok: false, error: 'Người bạn này hiện đang Offline.' });
+    }
+
+    const meInRoom = room.players.find((p) => p.id === socket.id);
+    emitToPlayer(io, targetPlayerId, 'social:room_invite', {
+      roomCode: room.code,
+      balancedMode: Boolean(room.balancedMode),
+      fromPlayerId: senderId,
+      fromName: meInRoom?.name || 'Bạn bè',
+      playersCount: room.players.length,
+      timestamp: Date.now(),
+    });
+    return reply({ ok: true });
+  });
+
+  // 4. Chat Nhanh & Emote theo Level trong trận (chống spam 2s/lần)
+  socket.on('match:emote', (payload = {}, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    const roomCode = String(payload.roomId || socket.data.roomCode || '').trim().toUpperCase();
+    const room = roomCode ? rooms.get(roomCode) : null;
+    if (!room) {
+      return reply({ ok: false, error: 'Bạn chưa ở trong phòng đấu.' });
+    }
+
+    const player = room.players.find((p) => p.id === socket.id);
+    if (!player) {
+      return reply({ ok: false, error: 'Không tìm thấy người chơi trong phòng.' });
+    }
+
+    const now = Date.now();
+    if (now - (socket.data.lastMatchEmoteAt || 0) < 2000) {
+      return reply({ ok: false, error: 'Chờ 2 giây trước khi gửi tiếp!' });
+    }
+
+    const kind = payload.kind === 'text' ? 'text' : 'emote';
+    const value = String(payload.value || '').trim();
+
+    if (kind === 'text') {
+      if (!isQuickChatValid(value)) {
+        return reply({ ok: false, error: 'Câu chat nhanh không hợp lệ.' });
+      }
+    } else {
+      if (!isEmoteUnlocked(value, player.accountLevel || 1)) {
+        return reply({ ok: false, error: 'Bạn chưa đủ Level để mở khóa Emote này!' });
+      }
+    }
+
+    socket.data.lastMatchEmoteAt = now;
+    const evt = {
+      roomCode: room.code,
+      playerId: player.id,
+      playerName: player.name,
+      factionId: player.factionId,
+      accountLevel: player.accountLevel || 1,
+      kind,
+      value,
+      timestamp: now,
+    };
+
+    io.to(room.code).emit('match:emote', evt);
+    return reply({ ok: true, event: evt });
+  });
+
   socket.on('disconnect', () => {
     console.log(`[Socket] Ngắt kết nối: ${socket.id}`);
+    const pid = socket.data.playerId;
     leaveCurrentRoom(socket, 'disconnect');
+    if (pid) {
+      unregisterPlayerSocket(pid, socket.id);
+      broadcastFriendPresence(io, pid);
+    }
   });
 });
 

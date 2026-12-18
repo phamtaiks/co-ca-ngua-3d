@@ -40,13 +40,13 @@ export class HudUI {
         <div id="hud-event-banner" class="glass hud-event-banner hidden"></div>
       </div>
 
-      <!-- Góc phải: 5 Emoji nhanh + Âm thanh + Nhật ký + Cài đặt -->
-      <div class="hud-right-rail">
+      <!-- Góc phải: Chat nhanh/Emote + Âm thanh + Nhật ký + Cài đặt -->
+      <div class="hud-right-rail" id="hud-right-rail">
         <div class="glass hud-rail-box" id="hud-emoji-rail">
+          <button id="hud-btn-match-emote" type="button" class="rail-icon-btn" title="Chat nhanh & Bộ Icon theo cấp">💬</button>
           <button type="button" class="rail-icon-btn" data-emoji="😂" title="Cười lớn">😂</button>
           <button type="button" class="rail-icon-btn" data-emoji="🔥" title="Cháy lên">🔥</button>
           <button type="button" class="rail-icon-btn" data-emoji="👏" title="Vỗ tay">👏</button>
-          <button type="button" class="rail-icon-btn" data-emoji="😡" title="Căng thẳng">😡</button>
           <button type="button" class="rail-icon-btn" data-emoji="😎" title="Quá ngầu">😎</button>
         </div>
 
@@ -159,6 +159,8 @@ export class HudUI {
     this.eventBannerEl = this.rootEl.querySelector('#hud-event-banner');
     this.btnLeave = this.rootEl.querySelector('#hud-btn-leave');
     this.playersStrip = this.rootEl.querySelector('#hud-players-strip');
+    this.rightRailEl = this.rootEl.querySelector('#hud-right-rail');
+    this.btnMatchEmote = this.rootEl.querySelector('#hud-btn-match-emote');
     this.emojiRail = this.rootEl.querySelector('#hud-emoji-rail');
     this.btnAudio = this.rootEl.querySelector('#hud-btn-audio');
     this.btnLog = this.rootEl.querySelector('#hud-btn-log');
@@ -312,6 +314,39 @@ export class HudUI {
     while (this.logScroll.children.length > 45) {
       this.logScroll.removeChild(this.logScroll.lastChild);
     }
+  }
+
+  getRightRailEl() {
+    return this.rightRailEl;
+  }
+
+  getMatchEmoteTriggerBtn() {
+    return this.btnMatchEmote;
+  }
+
+  closeRightPopovers() {
+    this.settingsPopover.classList.add('hidden');
+    this.logPopover.classList.add('hidden');
+  }
+
+  /**
+   * Hiển thị bong bóng Chat Nhanh hoặc Emote phóng to ngay trên thẻ người chơi tương ứng.
+   */
+  showPlayerEmoteBubble(evt) {
+    const chip = this.playersStrip?.querySelector(`[data-player-id="${evt.playerId}"]`);
+    if (!chip) {
+      this.showFloatingToast(`${evt.playerName}: ${evt.value}`);
+      return;
+    }
+
+    const existing = chip.querySelector('.hud-emote-bubble');
+    if (existing) existing.remove();
+
+    const bubble = document.createElement('div');
+    bubble.className = `hud-emote-bubble ${evt.kind === 'emote' ? 'kind-emote' : 'kind-text'}`;
+    bubble.textContent = evt.value;
+    chip.appendChild(bubble);
+    setTimeout(() => bubble.remove(), 2700);
   }
 
   showFloatingToast(text, { borderColor = '', extraClass = '' } = {}) {
@@ -506,6 +541,8 @@ export class HudUI {
 
       const chip = document.createElement('div');
       chip.className = `glass hud-player-chip ${isActive ? 'active-turn' : ''}`;
+      chip.dataset.playerId = p.id;
+      chip.style.position = 'relative';
       if (!isActive && f) {
         chip.style.borderColor = `${f.hexColor}55`;
       }

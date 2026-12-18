@@ -98,6 +98,22 @@ class SocketClient {
   sendEmoji(emoji) {
     return this.emitWithAck('chat:emoji', { emoji });
   }
+
+  sendWorldMessage(content) {
+    return this.emitWithAck('world:send', { content });
+  }
+
+  sendDirectMessage(receiverId, content) {
+    return this.emitWithAck('dm:send', { receiverId, content });
+  }
+
+  inviteFriendToRoom(targetPlayerId, roomId) {
+    return this.emitWithAck('social:invite_room', { targetPlayerId, roomId });
+  }
+
+  sendMatchEmote({ roomId, kind, value }) {
+    return this.emitWithAck('match:emote', { roomId, kind, value });
+  }
 }
 
 export const socketClient = new SocketClient();

@@ -283,6 +283,19 @@ class AudioManager {
         break;
       }
 
+      case 'notify': {
+        // Âm thanh chuông nhẹ thông báo mời phòng / tin nhắn riêng
+        this.playTone(660, 880, 0.16, 'sine', 0.22, 0);
+        this.playTone(880, 1174, 0.22, 'sine', 0.18, 0.11);
+        break;
+      }
+
+      case 'emote': {
+        // Tiếng pop ngắn vui tai khi thả chat nhanh / emote trong trận
+        this.playTone(460, 780, 0.11, 'sine', 0.2, 0);
+        break;
+      }
+
       default:
         break;
     }

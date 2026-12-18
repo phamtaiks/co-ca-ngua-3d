@@ -12,6 +12,7 @@ export class ProfileUI {
     this.profile = null;
     this.selectedBgId = 'default_four_realms';
     this.unclaimedMissions = 0;
+    this.socialBadgeCount = 0;
 
     this.createBgModal();
     this.renderProfileBar();
@@ -61,6 +62,11 @@ export class ProfileUI {
     this.renderProfileBar();
   }
 
+  setSocialBadgeCount(count = 0) {
+    this.socialBadgeCount = Math.max(0, Number(count) || 0);
+    this.renderProfileBar();
+  }
+
   setSelectedBackground(bgId) {
     this.selectedBgId = bgId;
     if (!this.bgModalEl.classList.contains('hidden')) {
@@ -94,6 +100,9 @@ export class ProfileUI {
             </div>
           </div>
           <div class="profile-bar-actions">
+            <button id="prof-btn-social" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
+              👥 Bạn Bè
+            </button>
             <button id="prof-btn-missions" type="button" class="btn btn-ghost" style="padding:7px 11px; font-size:12px;">
               📜 Nhiệm Vụ
             </button>
@@ -110,6 +119,9 @@ export class ProfileUI {
         </div>
       `;
 
+      this.barContainerEl
+        .querySelector('#prof-btn-social')
+        .addEventListener('click', () => this.handlers.onOpenSocial?.());
       this.barContainerEl
         .querySelector('#prof-btn-missions')
         .addEventListener('click', () => this.handlers.onOpenMissions?.());
@@ -167,6 +179,10 @@ export class ProfileUI {
           </div>
         </div>
         <div class="profile-bar-actions">
+          <button id="prof-btn-social" type="button" class="btn btn-ghost prof-skill-btn" style="padding:7px 11px; font-size:12px;">
+            👥 Bạn Bè
+            ${this.socialBadgeCount > 0 ? `<span class="notif-dot">${this.socialBadgeCount}</span>` : ''}
+          </button>
           <button id="prof-btn-missions" type="button" class="btn btn-ghost prof-skill-btn" style="padding:7px 11px; font-size:12px;">
             📜 Nhiệm Vụ
             ${this.unclaimedMissions > 0 ? `<span class="notif-dot">${this.unclaimedMissions}</span>` : ''}
@@ -186,6 +202,9 @@ export class ProfileUI {
       </div>
     `;
 
+    this.barContainerEl
+      .querySelector('#prof-btn-social')
+      .addEventListener('click', () => this.handlers.onOpenSocial?.());
     this.barContainerEl
       .querySelector('#prof-btn-missions')
       .addEventListener('click', () => this.handlers.onOpenMissions?.());

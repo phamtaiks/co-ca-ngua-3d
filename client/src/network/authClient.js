@@ -156,6 +156,61 @@ class AuthClient {
       body: { targetLevel },
     });
   }
+
+  // ===== PHASE 10 SOCIAL REST APIs =====
+  async fetchWorldChat() {
+    return this.request('/api/social/world-chat', { method: 'GET', auth: false });
+  }
+
+  async searchPlayers(query) {
+    return this.request(`/api/social/search?q=${encodeURIComponent(query)}`, {
+      method: 'GET',
+      auth: true,
+    });
+  }
+
+  async fetchFriends() {
+    if (!this.getToken()) return { ok: false, unauthenticated: true };
+    return this.request('/api/social/friends', { method: 'GET', auth: true });
+  }
+
+  async sendFriendRequest(targetPlayerId) {
+    return this.request('/api/social/friends/request', {
+      method: 'POST',
+      auth: true,
+      body: { targetPlayerId },
+    });
+  }
+
+  async respondFriendRequest(friendshipId, action) {
+    return this.request('/api/social/friends/respond', {
+      method: 'POST',
+      auth: true,
+      body: { friendshipId, action },
+    });
+  }
+
+  async removeFriend(id) {
+    return this.request(`/api/social/friends/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      auth: true,
+    });
+  }
+
+  async fetchDirectMessages(friendId) {
+    return this.request(`/api/social/dm/${encodeURIComponent(friendId)}`, {
+      method: 'GET',
+      auth: true,
+    });
+  }
+
+  async devAddStreak(friendId, days) {
+    return this.request('/api/dev/add-streak', {
+      method: 'POST',
+      auth: true,
+      body: { friendId, days },
+    });
+  }
 }
 
 export const authClient = new AuthClient();

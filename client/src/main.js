@@ -1,5 +1,5 @@
 import './ui/styles.css';
-import { FACTIONS } from '../../shared/factions.js';
+import { FACTIONS, FACTION_IDS } from '../../shared/factions.js';
 import { getBackgroundById } from '../../shared/backgrounds.js';
 import { createDefaultSkillLevels, getSkillDef } from '../../shared/skills.js';
 import { SceneManager } from './scene/SceneManager.js';
@@ -13,6 +13,9 @@ import { AuthUI } from './ui/AuthUI.js';
 import { ProfileUI } from './ui/ProfileUI.js';
 import { SkillUpgradeUI } from './ui/SkillUpgradeUI.js';
 import { MissionUI } from './ui/MissionUI.js';
+import { WorldChatUI } from './ui/WorldChatUI.js';
+import { SocialUI } from './ui/SocialUI.js';
+import { MatchEmoteUI } from './ui/MatchEmoteUI.js';
 
 const canvasContainer = document.getElementById('canvas-container');
 const toastStageEl = document.getElementById('toast-stage');
@@ -103,9 +106,53 @@ function applyProfileState(profile, skillLevels = null) {
   sceneManager.setBackground(bgId);
   profileUI.setProfile(currentProfile, bgId);
   skillUpgradeUI.setState({ profile: currentProfile, skillLevels: currentSkillLevels });
+  worldChatUI.setProfile(currentProfile);
+  socialUI.setContext({ profile: currentProfile });
+  matchEmoteUI.setAccountLevel(currentProfile?.level || 1);
   if (currentProfile?.displayName) {
     lobbyUI.setDefaultPlayerName(currentProfile.displayName);
   }
+}
+
+async function refreshSocialOverview() {
+  if (!authClient.getToken()) {
+    socialUI.setOverview(null);
+    profileUI.setSocialBadgeCount(0);
+    return;
+  }
+  const res = await authClient.fetchFriends();
+  if (res.ok) {
+    socialUI.setOverview(res);
+    profileUI.setSocialBadgeCount(res.badgeCount || 0);
+  }
+}
+
+async function loadWorldChat() {
+  const res = await authClient.fetchWorldChat();
+  if (res.ok) {
+    worldChatUI.setMessages(res.messages || []);
+  }
+}
+
+async function joinRoomFromInvite(roomCode) {
+  const name = currentProfile?.displayName || '';
+  const preferred = lobbyUI.selectedFactionId || FACTION_IDS[0];
+  const tryOrder = [preferred, ...FACTION_IDS.filter((id) => id !== preferred)];
+
+  for (const factionId of tryOrder) {
+    const res = await socketClient.joinRoom({ roomCode, playerName: name, factionId });
+    if (res.ok) {
+      socialUI.close();
+      hudUI.showFloatingToast(`🎮 Đã vào phòng ${res.room.code}!`);
+      syncAllUI(res.room);
+      return;
+    }
+    if (!String(res.error || '').includes('đã có người chọn')) {
+      hudUI.showFloatingToast(res.error || 'Không thể vào phòng.');
+      return;
+    }
+  }
+  hudUI.showFloatingToast('Phòng đã đầy hoặc không còn chỗ trống.');
 }
 
 async function refreshSkillLevels() {
@@ -312,7 +359,7 @@ const authUI = new AuthUI({
     const res = await authClient.login({ username, password });
     if (res.ok && res.profile) {
       applyProfileState(res.profile);
-      await Promise.all([refreshSkillLevels(), refreshMissions()]);
+      await Promise.all([refreshSkillLevels(), refreshMissions(), refreshSocialOverview()]);
       await socketClient.syncAuth(authClient.getToken());
       hudUI.showFloatingToast(`👋 Chào mừng trở lại, ${res.profile.displayName}!`);
     }
@@ -322,7 +369,7 @@ const authUI = new AuthUI({
     const res = await authClient.register({ username, password, displayName });
     if (res.ok && res.profile) {
       applyProfileState(res.profile, createDefaultSkillLevels());
-      await refreshMissions();
+      await Promise.all([refreshMissions(), refreshSocialOverview()]);
       await socketClient.syncAuth(authClient.getToken());
       hudUI.showFloatingToast(`🎉 Đăng ký thành công! Chào ${res.profile.displayName}!`);
     }
@@ -400,8 +447,83 @@ const missionUI = new MissionUI({
   },
 });
 
+const worldChatUI = new WorldChatUI({
+  onSendMessage: (content) => socketClient.sendWorldMessage(content),
+  onQuickAddFriend: async (targetPlayerId) => {
+    const res = await authClient.sendFriendRequest(targetPlayerId);
+    if (res.ok) {
+      hudUI.showFloatingToast('🤝 Đã gửi lời mời kết bạn!');
+      await refreshSocialOverview();
+    } else {
+      hudUI.showFloatingToast(res.error || 'Không gửi được lời mời kết bạn.');
+    }
+  },
+});
+
+const socialUI = new SocialUI({
+  onSearchPlayers: (q) => authClient.searchPlayers(q),
+  onSendFriendRequest: async (targetPlayerId) => {
+    const res = await authClient.sendFriendRequest(targetPlayerId);
+    if (res.ok) {
+      socialUI.setOverview(res);
+      profileUI.setSocialBadgeCount(res.badgeCount || 0);
+      hudUI.showFloatingToast('🤝 Đã gửi lời mời kết bạn!');
+    }
+    return res;
+  },
+  onRespondRequest: async (friendshipId, action) => {
+    const res = await authClient.respondFriendRequest(friendshipId, action);
+    if (res.ok) {
+      socialUI.setOverview(res);
+      profileUI.setSocialBadgeCount(res.badgeCount || 0);
+      hudUI.showFloatingToast(
+        action === 'accept' ? '🎉 Đã kết bạn thành công!' : 'Đã từ chối lời mời.'
+      );
+    }
+    return res;
+  },
+  onRemoveFriend: async (id) => {
+    const res = await authClient.removeFriend(id);
+    if (res.ok) {
+      socialUI.setOverview(res);
+      profileUI.setSocialBadgeCount(res.badgeCount || 0);
+      hudUI.showFloatingToast('Đã hủy kết bạn.');
+    }
+    return res;
+  },
+  onLoadDm: async (friendId) => {
+    const res = await authClient.fetchDirectMessages(friendId);
+    if (res.ok) {
+      profileUI.setSocialBadgeCount(socialUI.getBadgeCount());
+    }
+    return res;
+  },
+  onSendDm: (receiverId, content) => socketClient.sendDirectMessage(receiverId, content),
+  onInviteFriend: async (targetPlayerId, roomId) => {
+    const res = await socketClient.inviteFriendToRoom(targetPlayerId, roomId);
+    if (res.ok) {
+      hudUI.showFloatingToast('📨 Đã gửi lời mời vào phòng!');
+    } else {
+      hudUI.showFloatingToast(res.error || 'Không gửi được lời mời.');
+    }
+  },
+  onAcceptRoomInvite: (roomCode) => joinRoomFromInvite(roomCode),
+  onDevAddStreak: async (friendId, days) => {
+    const res = await authClient.devAddStreak(friendId, days);
+    if (res.ok) {
+      hudUI.showFloatingToast(`🔥 [DEV] Đã tăng chuỗi lên ${res.streakCount} ngày!`);
+    } else {
+      hudUI.showFloatingToast(res.error || 'Lỗi cộng chuỗi test.');
+    }
+  },
+});
+
 const profileUI = new ProfileUI(lobbyUI.getProfileSlot(), {
   onOpenAuth: (mode) => authUI.open(mode),
+  onOpenSocial: async () => {
+    await refreshSocialOverview();
+    socialUI.open('friends');
+  },
   onOpenMissions: async () => {
     await refreshMissions();
     missionUI.open();
@@ -415,7 +537,9 @@ const profileUI = new ProfileUI(lobbyUI.getProfileSlot(), {
     authClient.clearToken();
     applyProfileState(null);
     profileUI.setUnclaimedMissions(0);
+    profileUI.setSocialBadgeCount(0);
     missionUI.setState({ isLoggedIn: false, missions: null });
+    socialUI.setOverview(null);
     await socketClient.syncAuth('');
     hudUI.showFloatingToast('🚪 Đã đăng xuất (chuyển về Chế độ Khách).');
   },
@@ -498,6 +622,25 @@ const hudUI = new HudUI(arenaHudEl, toastStageEl, {
   },
 });
 
+const matchEmoteUI = new MatchEmoteUI(
+  hudUI.getRightRailEl(),
+  hudUI.getMatchEmoteTriggerBtn(),
+  {
+    onOpen: () => hudUI.closeRightPopovers(),
+    onSendMatchEmote: async ({ kind, value }) => {
+      if (!currentRoom) return;
+      const res = await socketClient.sendMatchEmote({
+        roomId: currentRoom.code,
+        kind,
+        value,
+      });
+      if (!res.ok) {
+        hudUI.showFloatingToast(res.error || 'Chờ chút trước khi gửi tiếp!');
+      }
+    },
+  }
+);
+
 sceneManager.setMoveSelectionHandler((move) => submitMove(move.pieceId));
 sceneManager.setSkillTargetHandler((pieceId) => {
   if (!targetingSlot) return;
@@ -523,6 +666,8 @@ function syncAllUI(room) {
 
   lobbyUI.update(room, myId);
   hudUI.update(room, myId, { targetingSlot });
+  socialUI.setContext({ currentRoom: room });
+  worldChatUI.setVisible(!room || room.status === 'waiting');
 
   if (!room || room.status === 'waiting') {
     sceneManager.setActiveFaction(null);
@@ -566,12 +711,13 @@ function syncAllUI(room) {
 async function restoreSavedSession() {
   sceneManager.setBackground(authClient.getGuestBackground());
   profileUI.setProfile(null, authClient.getGuestBackground());
+  loadWorldChat();
 
   if (!authClient.getToken()) return;
   const res = await authClient.fetchSkills();
   if (res.ok && res.profile) {
     applyProfileState(res.profile, res.skillLevels);
-    await refreshMissions();
+    await Promise.all([refreshMissions(), refreshSocialOverview()]);
     if (socketClient.connected) {
       socketClient.syncAuth(authClient.getToken());
     }
@@ -721,6 +867,57 @@ socketClient.on('chat:emoji', (data) => {
     borderColor: faction?.hexColor || '',
   });
   hudUI.appendLog(`${data.playerName} thả ${data.emoji}`);
+});
+
+// ===== PHASE 10 REALTIME SOCIAL LISTENERS =====
+socketClient.on('world:message', (msg) => {
+  worldChatUI.appendMessage(msg);
+});
+
+socketClient.on('social:friend_status', (data) => {
+  socialUI.updateFriendStatus(data);
+});
+
+socketClient.on('social:friend_request', (data) => {
+  audioManager.play('notify');
+  hudUI.showFloatingToast(`🤝 ${data.fromDisplayName} (Lv.${data.fromLevel}) gửi lời mời kết bạn!`);
+  refreshSocialOverview();
+});
+
+socketClient.on('social:friend_accepted', (data) => {
+  audioManager.play('notify');
+  hudUI.showFloatingToast(`🎉 ${data.byDisplayName} đã chấp nhận kết bạn!`);
+  refreshSocialOverview();
+});
+
+socketClient.on('social:friend_removed', () => {
+  refreshSocialOverview();
+});
+
+socketClient.on('social:streak_updated', (data) => {
+  socialUI.updateFriendStreak(data);
+});
+
+socketClient.on('dm:receive', (data) => {
+  socialUI.receiveRealtimeDm(data);
+  if (currentProfile && data.message?.senderId !== currentProfile.id) {
+    audioManager.play('notify');
+    profileUI.setSocialBadgeCount(socialUI.getBadgeCount());
+    if (!socialUI.isOpen()) {
+      hudUI.showFloatingToast(`💬 Tin nhắn riêng mới: "${data.message.content.slice(0, 32)}"`);
+    }
+  }
+});
+
+socketClient.on('social:room_invite', (invite) => {
+  audioManager.play('notify');
+  socialUI.showRoomInvite(invite);
+});
+
+socketClient.on('match:emote', (evt) => {
+  audioManager.play('emote');
+  hudUI.showPlayerEmoteBubble(evt);
+  hudUI.appendLog(`${evt.playerName}: ${evt.value}`);
 });
 
 if (socketClient.connected) {
