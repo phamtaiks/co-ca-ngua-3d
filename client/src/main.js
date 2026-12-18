@@ -1,11 +1,15 @@
 import './ui/styles.css';
 import { FACTIONS } from '../../shared/factions.js';
+import { getBackgroundById } from '../../shared/backgrounds.js';
 import { SceneManager } from './scene/SceneManager.js';
 import { socketClient } from './network/socketClient.js';
+import { authClient } from './network/authClient.js';
 import { audioManager } from './core/audioManager.js';
 import { LobbyUI } from './ui/LobbyUI.js';
 import { HudUI } from './ui/HudUI.js';
 import { SkillCutIn } from './ui/SkillCutIn.js';
+import { AuthUI } from './ui/AuthUI.js';
+import { ProfileUI } from './ui/ProfileUI.js';
 
 const canvasContainer = document.getElementById('canvas-container');
 const toastStageEl = document.getElementById('toast-stage');
@@ -14,7 +18,9 @@ const arenaHudEl = document.getElementById('arena-hud');
 
 const sceneManager = new SceneManager(canvasContainer);
 const skillCutIn = new SkillCutIn();
+
 let currentRoom = null;
+let currentProfile = null;
 let isTargetingSkill = false;
 
 function applyGraphicsChange(level) {
@@ -22,6 +28,16 @@ function applyGraphicsChange(level) {
   lobbyUI.syncGraphicsButtons(preset.id);
   hudUI.syncGraphicsButtons(preset.id);
   hudUI.appendLog(`Đồ họa chuyển sang mức: ${preset.label}`);
+}
+
+function applyProfileState(profile) {
+  currentProfile = profile || null;
+  const bgId = currentProfile ? currentProfile.selectedBg : authClient.getGuestBackground();
+  sceneManager.setBackground(bgId);
+  profileUI.setProfile(currentProfile, bgId);
+  if (currentProfile?.displayName) {
+    lobbyUI.setDefaultPlayerName(currentProfile.displayName);
+  }
 }
 
 async function submitMove(pieceId) {
@@ -89,7 +105,8 @@ const lobbyUI = new LobbyUI(lobbyOverlayEl, {
   initialGraphicsLevel: sceneManager.graphicsLevel,
   onChangeGraphics: applyGraphicsChange,
   onCreateRoom: async ({ playerName, factionId }) => {
-    const res = await socketClient.createRoom({ playerName, factionId });
+    const finalName = playerName?.trim() || currentProfile?.displayName || '';
+    const res = await socketClient.createRoom({ playerName: finalName, factionId });
     if (!res.ok) {
       lobbyUI.setError(res.error);
       return;
@@ -98,7 +115,8 @@ const lobbyUI = new LobbyUI(lobbyOverlayEl, {
     syncAllUI(res.room);
   },
   onJoinRoom: async ({ roomCode, playerName, factionId }) => {
-    const res = await socketClient.joinRoom({ roomCode, playerName, factionId });
+    const finalName = playerName?.trim() || currentProfile?.displayName || '';
+    const res = await socketClient.joinRoom({ roomCode, playerName: finalName, factionId });
     if (!res.ok) {
       lobbyUI.setError(res.error);
       return;
@@ -137,6 +155,54 @@ const lobbyUI = new LobbyUI(lobbyOverlayEl, {
   },
 });
 
+const authUI = new AuthUI({
+  onLogin: async ({ username, password }) => {
+    const res = await authClient.login({ username, password });
+    if (res.ok && res.profile) {
+      applyProfileState(res.profile);
+      await socketClient.syncAuth(authClient.getToken());
+      hudUI.showFloatingToast(`👋 Chào mừng trở lại, ${res.profile.displayName}!`);
+    }
+    return res;
+  },
+  onRegister: async ({ username, password, displayName }) => {
+    const res = await authClient.register({ username, password, displayName });
+    if (res.ok && res.profile) {
+      applyProfileState(res.profile);
+      await socketClient.syncAuth(authClient.getToken());
+      hudUI.showFloatingToast(`🎉 Đăng ký thành công! Chào ${res.profile.displayName}!`);
+    }
+    return res;
+  },
+});
+
+const profileUI = new ProfileUI(lobbyUI.getProfileSlot(), {
+  onOpenAuth: (mode) => authUI.open(mode),
+  onLogout: async () => {
+    authClient.clearToken();
+    applyProfileState(null);
+    await socketClient.syncAuth('');
+    hudUI.showFloatingToast('🚪 Đã đăng xuất (chuyển về Chế độ Khách).');
+  },
+  onSelectBackground: async (bgId) => {
+    const bg = getBackgroundById(bgId);
+    if (currentProfile) {
+      const res = await authClient.updateBackground(bgId);
+      if (!res.ok) return res;
+      applyProfileState(res.profile);
+      hudUI.showFloatingToast(`${bg.icon} Đã chuyển không gian: ${bg.name}`);
+      return res;
+    }
+
+    // Chế độ Khách: lưu local cho các nền Lv.1
+    authClient.setGuestBackground(bgId);
+    sceneManager.setBackground(bgId);
+    profileUI.setSelectedBackground(bgId);
+    hudUI.showFloatingToast(`${bg.icon} Đã chuyển không gian: ${bg.name}`);
+    return { ok: true };
+  },
+});
+
 const hudUI = new HudUI(arenaHudEl, toastStageEl, {
   initialGraphicsLevel: sceneManager.graphicsLevel,
   initialMuted: audioManager.isMuted(),
@@ -162,11 +228,13 @@ const hudUI = new HudUI(arenaHudEl, toastStageEl, {
   },
   onLeaveRoom: async () => {
     isTargetingSkill = false;
+    hudUI.setProgressionSummary(null);
     await socketClient.leaveRoom();
     hudUI.appendLog('Bạn đã rời trận.');
     syncAllUI(null);
   },
   onRematch: async () => {
+    hudUI.setProgressionSummary(null);
     const res = await socketClient.startGame();
     if (!res.ok) {
       hudUI.showFloatingToast(res.error);
@@ -198,7 +266,6 @@ function syncAllUI(room) {
   currentRoom = room;
   const myId = socketClient.id;
 
-  // Thoát chế độ chọn mục tiêu nếu hết pha chờ đổ xúc xắc hoặc không phải lượt mình
   if (
     !room ||
     room.status !== 'playing' ||
@@ -236,10 +303,29 @@ function syncAllUI(room) {
   }
 }
 
+async function restoreSavedSession() {
+  // Áp dụng nền đã lưu local ngay lập tức trong lúc chờ API
+  sceneManager.setBackground(authClient.getGuestBackground());
+  profileUI.setProfile(null, authClient.getGuestBackground());
+
+  if (!authClient.getToken()) return;
+  const res = await authClient.fetchProfile();
+  if (res.ok && res.profile) {
+    applyProfileState(res.profile);
+    if (socketClient.connected) {
+      socketClient.syncAuth(authClient.getToken());
+    }
+  }
+}
+
 // Sự kiện Socket.io
 socketClient.on('connect', () => {
   lobbyUI.setConnectionState('online', 'Đã kết nối Server');
   hudUI.appendLog('Kết nối thành công tới server.');
+  const token = authClient.getToken();
+  if (token) {
+    socketClient.syncAuth(token);
+  }
 });
 
 socketClient.on('disconnect', () => {
@@ -263,6 +349,7 @@ socketClient.on('room:notice', ({ message }) => {
 
 socketClient.on('game:started', (room) => {
   isTargetingSkill = false;
+  hudUI.setProgressionSummary(null);
   hudUI.appendLog('⚔️ Trận đấu Tứ Giới Đại Chiến đã bắt đầu!', 'win');
   sceneManager.resetCamera();
   syncAllUI(room);
@@ -285,7 +372,6 @@ socketClient.on('skill:cast', (data) => {
   isTargetingSkill = false;
   sceneManager.setSkillTargets([]);
 
-  // Cut-in điện ảnh 0.85s + âm thanh tuyệt kỹ, sau đó nổ VFX 3D & rung camera khớp nhịp
   skillCutIn.play(data.casterFactionId);
   audioManager.play(data.skillId);
   setTimeout(() => {
@@ -335,6 +421,20 @@ socketClient.on('game:finished', (data) => {
   }
 });
 
+socketClient.on('progression:updated', (data) => {
+  hudUI.setProgressionSummary(data);
+  if (!data.isGuest && data.profile) {
+    applyProfileState(data.profile);
+    if (data.levelUp) {
+      audioManager.play('event');
+      hudUI.showFloatingToast(
+        `🎉 LÊN CẤP Lv.${data.newLevel}! (+${data.levelsGained} Điểm Kỹ Năng)`,
+        { extraClass: 'skill-toast' }
+      );
+    }
+  }
+});
+
 socketClient.on('chat:emoji', (data) => {
   const faction = FACTIONS[data.factionId];
   hudUI.showFloatingToast(`${data.emoji} ${data.playerName}`, {
@@ -346,4 +446,5 @@ socketClient.on('chat:emoji', (data) => {
 if (socketClient.connected) {
   lobbyUI.setConnectionState('online', 'Đã kết nối Server');
 }
+restoreSavedSession();
 hudUI.appendLog(`Mức đồ họa khởi động: ${sceneManager.preset.label}`);

@@ -1,0 +1,134 @@
+import { BACKGROUND_LIST, getExpForNextLevel } from '../../shared/backgrounds.js';
+import { isSupabaseConfigured, supabase } from './db/supabase.js';
+
+export const MATCH_EXP = {
+  WINNER: 80,
+  PARTICIPANT: 40,
+  PER_KICK: 10,
+  MAX_KICK_BONUS: 50,
+};
+
+export function calculateMatchExp({ isWinner = false, kicksCount = 0 }) {
+  const baseExp = isWinner ? MATCH_EXP.WINNER : MATCH_EXP.PARTICIPANT;
+  const kickBonus = Math.min(MATCH_EXP.MAX_KICK_BONUS, Math.max(0, kicksCount) * MATCH_EXP.PER_KICK);
+  return {
+    baseExp,
+    kickBonus,
+    totalGained: baseExp + kickBonus,
+  };
+}
+
+/**
+ * Cộng EXP và xử lý tự động tăng cấp (hỗ trợ lên nhiều cấp cùng lúc, mỗi cấp +1 skill_points).
+ */
+export function applyExpGain(profile, gainedExp) {
+  const prevLevel = Math.max(1, Number(profile.level) || 1);
+  let level = prevLevel;
+  let exp = Math.max(0, Number(profile.exp) || 0) + Math.max(0, Number(gainedExp) || 0);
+  let skillPoints = Math.max(0, Number(profile.skill_points) || 0);
+  let levelsGained = 0;
+
+  while (exp >= getExpForNextLevel(level)) {
+    exp -= getExpForNextLevel(level);
+    level += 1;
+    skillPoints += 1;
+    levelsGained += 1;
+  }
+
+  const newlyUnlockedBackgrounds = BACKGROUND_LIST.filter(
+    (bg) => bg.unlockLevel > prevLevel && bg.unlockLevel <= level
+  ).map((bg) => ({
+    id: bg.id,
+    name: bg.name,
+    icon: bg.icon,
+    unlockLevel: bg.unlockLevel,
+  }));
+
+  return {
+    prevLevel,
+    newLevel: level,
+    levelUp: levelsGained > 0,
+    levelsGained,
+    newExp: exp,
+    nextLevelExp: getExpForNextLevel(level),
+    newSkillPoints: skillPoints,
+    newlyUnlockedBackgrounds,
+  };
+}
+
+export function formatPublicProfile(row) {
+  if (!row) return null;
+  const level = Math.max(1, Number(row.level) || 1);
+  return {
+    id: row.id,
+    username: row.username,
+    displayName: row.display_name,
+    level,
+    exp: Math.max(0, Number(row.exp) || 0),
+    nextLevelExp: getExpForNextLevel(level),
+    skillPoints: Math.max(0, Number(row.skill_points) || 0),
+    wins: Math.max(0, Number(row.wins) || 0),
+    matches: Math.max(0, Number(row.matches) || 0),
+    selectedBg: row.selected_bg || 'default_four_realms',
+    createdAt: row.created_at,
+  };
+}
+
+/**
+ * Lưu thưởng EXP, số trận, số trận thắng và lên cấp vào Supabase cho 1 người chơi đã đăng nhập.
+ */
+export async function awardPlayerMatchProgression(playerId, { isWinner = false, kicksCount = 0 }) {
+  if (!playerId || !isSupabaseConfigured || !supabase) {
+    return null;
+  }
+
+  const { data: row, error: fetchErr } = await supabase
+    .from('players')
+    .select('*')
+    .eq('id', playerId)
+    .maybeSingle();
+
+  if (fetchErr || !row) {
+    console.error('[Progression] Không đọc được hồ sơ người chơi:', fetchErr?.message);
+    return null;
+  }
+
+  const expCalc = calculateMatchExp({ isWinner, kicksCount });
+  const levelCalc = applyExpGain(row, expCalc.totalGained);
+
+  const nextWins = (Number(row.wins) || 0) + (isWinner ? 1 : 0);
+  const nextMatches = (Number(row.matches) || 0) + 1;
+
+  const { data: updated, error: updateErr } = await supabase
+    .from('players')
+    .update({
+      level: levelCalc.newLevel,
+      exp: levelCalc.newExp,
+      skill_points: levelCalc.newSkillPoints,
+      wins: nextWins,
+      matches: nextMatches,
+    })
+    .eq('id', playerId)
+    .select('*')
+    .single();
+
+  if (updateErr) {
+    console.error('[Progression] Không cập nhật được EXP lên Supabase:', updateErr.message);
+    return null;
+  }
+
+  return {
+    playerId,
+    isWinner,
+    kicksCount,
+    baseExp: expCalc.baseExp,
+    kickBonus: expCalc.kickBonus,
+    gainedExp: expCalc.totalGained,
+    prevLevel: levelCalc.prevLevel,
+    newLevel: levelCalc.newLevel,
+    levelUp: levelCalc.levelUp,
+    levelsGained: levelCalc.levelsGained,
+    newlyUnlockedBackgrounds: levelCalc.newlyUnlockedBackgrounds,
+    profile: formatPublicProfile(updated),
+  };
+}

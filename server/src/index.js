@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import express from 'express';
@@ -20,6 +21,11 @@ import {
   triggerRandomGlobalEvent,
 } from './skillEngine.js';
 import { chooseBestMove, chooseBotSkillAction } from './botAI.js';
+import authRoutes, { verifyAuthToken } from './authRoutes.js';
+import {
+  awardPlayerMatchProgression,
+  calculateMatchExp,
+} from './progressionEngine.js';
 
 const PORT = Number(process.env.PORT) || 3001;
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -54,6 +60,7 @@ const corsOriginHandler =
 const app = express();
 app.use(cors({ origin: corsOriginHandler, credentials: true }));
 app.use(express.json());
+app.use('/api', authRoutes);
 
 const httpServer = http.createServer(app);
 const io = new Server(httpServer, {
@@ -140,10 +147,12 @@ function serializeRoom(room) {
     pieces: room.gameState ? room.gameState.pieces : [],
     players: room.players.map((p) => ({
       id: p.id,
+      playerId: p.playerId || null,
       name: p.name,
       factionId: p.factionId,
       factionName: FACTIONS[p.factionId]?.name || p.factionId,
       rage: p.rage || 0,
+      kicksCount: p.kicksCount || 0,
       isHost: p.id === room.hostId,
       isBot: Boolean(p.isBot),
     })),
@@ -210,6 +219,7 @@ function performSkillCast(room, player, targetPieceId = null) {
   });
 
   if (res.event.kicked) {
+    player.kicksCount = (player.kicksCount || 0) + 1;
     io.to(room.code).emit('piece:kicked', {
       ...res.event.kicked,
       fromSkill: res.event.skillId,
@@ -323,6 +333,7 @@ function performMove(room, player, move) {
   const bonusTurn = Boolean(room.lastRoll?.bonusTurn);
 
   if (result.kicked) {
+    player.kicksCount = (player.kicksCount || 0) + 1;
     // +30 Nộ cho kẻ đá, +35 Nộ cho nạn nhân bị đá
     addRage(player, RAGE_GAIN.KICK_ENEMY);
     const victimPlayer = room.players.find((p) => p.factionId === result.kicked.victimFactionId);
@@ -383,12 +394,43 @@ function performMove(room, player, move) {
 
     scheduleRoomTimer(
       room,
-      () => {
+      async () => {
         io.to(room.code).emit('game:finished', {
           winner: room.winner,
           room: serializeRoom(room),
         });
         broadcastRoom(room);
+
+        // Cộng EXP & lên cấp cho từng người chơi thật đã đăng nhập (kể cả đấu với Bot hay Online)
+        for (const p of room.players) {
+          if (p.isBot) continue;
+          const isWinner = p.factionId === result.winnerFactionId;
+          const kicksCount = p.kicksCount || 0;
+
+          if (p.playerId) {
+            const prog = await awardPlayerMatchProgression(p.playerId, {
+              isWinner,
+              kicksCount,
+            });
+            if (prog) {
+              io.to(p.id).emit('progression:updated', {
+                isGuest: false,
+                ...prog,
+              });
+            }
+          } else {
+            const potential = calculateMatchExp({ isWinner, kicksCount });
+            io.to(p.id).emit('progression:updated', {
+              isGuest: true,
+              isWinner,
+              kicksCount,
+              baseExp: potential.baseExp,
+              kickBonus: potential.kickBonus,
+              gainedExp: potential.totalGained,
+              levelUp: false,
+            });
+          }
+        }
       },
       animDurationMs
     );
@@ -522,7 +564,31 @@ app.get('/health', (_req, res) => {
 });
 
 io.on('connection', (socket) => {
-  console.log(`[Socket] Kết nối mới: ${socket.id}`);
+  const initialToken = socket.handshake.auth?.token;
+  const decodedAuth = verifyAuthToken(initialToken);
+  socket.data.playerId = decodedAuth?.playerId || null;
+
+  console.log(
+    `[Socket] Kết nối mới: ${socket.id}${socket.data.playerId ? ` (playerId=${socket.data.playerId})` : ' (Khách)'}`
+  );
+
+  socket.on('auth:sync', (payload = {}, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    const decoded = verifyAuthToken(payload.token);
+    socket.data.playerId = decoded?.playerId || null;
+
+    // Cập nhật playerId nếu người chơi đang ở phòng chờ
+    const roomCode = socket.data.roomCode;
+    const room = roomCode ? rooms.get(roomCode) : null;
+    if (room) {
+      const p = room.players.find((item) => item.id === socket.id);
+      if (p) {
+        p.playerId = socket.data.playerId;
+        broadcastRoom(room);
+      }
+    }
+    reply({ ok: true, playerId: socket.data.playerId });
+  });
 
   socket.on('room:create', (payload = {}, callback) => {
     const reply = typeof callback === 'function' ? callback : () => {};
@@ -537,9 +603,11 @@ io.on('connection', (socket) => {
     const code = generateRoomCode();
     const player = {
       id: socket.id,
+      playerId: socket.data.playerId || null,
       name: sanitizeName(playerName),
       factionId,
       rage: 0,
+      kicksCount: 0,
       isBot: false,
     };
 
@@ -608,9 +676,11 @@ io.on('connection', (socket) => {
 
     const player = {
       id: socket.id,
+      playerId: socket.data.playerId || null,
       name: sanitizeName(playerName),
       factionId,
       rage: 0,
+      kicksCount: 0,
       isBot: false,
     };
 
@@ -698,6 +768,7 @@ io.on('connection', (socket) => {
     room.winner = null;
     for (const p of room.players) {
       p.rage = 0;
+      p.kicksCount = 0;
     }
     room.gameState = createInitialGameState(room.players);
 

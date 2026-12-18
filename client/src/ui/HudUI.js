@@ -108,6 +108,7 @@ export class HudUI {
         <div class="glass victory-box">
           <h2 id="hud-victory-title">🏆 CHIẾN THẮNG!</h2>
           <p id="hud-victory-sub" style="font-size:13px; color:#cbd5e1;"></p>
+          <div id="hud-victory-exp" class="victory-exp-card hidden"></div>
           <div style="display:flex; gap:10px; justify-content:center; margin-top:6px;">
             <button id="hud-btn-rematch" type="button" class="btn btn-success hidden">🔄 Đấu lại trận mới</button>
             <button id="hud-btn-victory-leave" type="button" class="btn btn-ghost">🚪 Về Sảnh Chờ</button>
@@ -148,6 +149,7 @@ export class HudUI {
     this.victoryModal = this.rootEl.querySelector('#hud-victory-modal');
     this.victoryTitle = this.rootEl.querySelector('#hud-victory-title');
     this.victorySub = this.rootEl.querySelector('#hud-victory-sub');
+    this.victoryExpEl = this.rootEl.querySelector('#hud-victory-exp');
     this.btnRematch = this.rootEl.querySelector('#hud-btn-rematch');
     this.btnVictoryLeave = this.rootEl.querySelector('#hud-btn-victory-leave');
   }
@@ -233,6 +235,64 @@ export class HudUI {
     toast.style.left = `calc(50% + ${randomOffset}px)`;
     this.toastStageEl.appendChild(toast);
     setTimeout(() => toast.remove(), 2350);
+  }
+
+  setProgressionSummary(data) {
+    if (!this.victoryExpEl) return;
+    if (!data) {
+      this.victoryExpEl.classList.add('hidden');
+      this.victoryExpEl.innerHTML = '';
+      return;
+    }
+
+    this.victoryExpEl.classList.remove('hidden');
+
+    if (data.isGuest) {
+      this.victoryExpEl.innerHTML = `
+        <div class="exp-summary-head">👤 Chế độ Khách (Không lưu EXP)</div>
+        <div class="exp-breakdown">
+          <span>Thưởng trận: +${data.baseExp} EXP</span>
+          <span>Đá ngựa (${data.kicksCount}): +${data.kickBonus} EXP</span>
+        </div>
+        <div style="font-size:11px; color:#94a3b8;">
+          Đăng nhập tại Sảnh Chờ để tích <strong>+${data.gainedExp} EXP</strong>, tăng cấp và mở khóa Background 3D!
+        </div>
+      `;
+      return;
+    }
+
+    const p = data.profile;
+    const pct = Math.min(100, Math.round((p.exp / Math.max(1, p.nextLevelExp)) * 100));
+    const unlocksHtml =
+      data.newlyUnlockedBackgrounds?.length > 0
+        ? `<div class="exp-unlock-note">🌌 Mở khóa không gian mới: ${data.newlyUnlockedBackgrounds
+            .map((b) => `${b.icon} <strong>${b.name}</strong>`)
+            .join(', ')}</div>`
+        : '';
+
+    this.victoryExpEl.innerHTML = `
+      <div class="exp-summary-head">
+        <span>✨ Nhận thưởng trận đấu</span>
+        <strong style="color:#fde047;">+${data.gainedExp} EXP</strong>
+      </div>
+      <div class="exp-breakdown">
+        <span>${data.isWinner ? '🏆 Về Nhất' : '⚔️ Hoàn thành'}: +${data.baseExp} EXP</span>
+        <span>💥 Đá ngựa (${data.kicksCount}): +${data.kickBonus} EXP</span>
+      </div>
+      ${
+        data.levelUp
+          ? `<div class="levelup-banner">🎉 CHÚC MỪNG LÊN CẤP! Lv.${data.prevLevel} → Lv.${data.newLevel} (+${data.levelsGained} Điểm Kỹ Năng)</div>`
+          : ''
+      }
+      ${unlocksHtml}
+      <div class="profile-exp-row" style="margin-top:4px;">
+        <span class="level-badge" style="font-size:11px; padding:2px 8px;">Lv.${p.level}</span>
+        <div class="profile-exp-track">
+          <div class="profile-exp-fill" style="width:${pct}%"></div>
+        </div>
+        <span class="profile-exp-text">${p.exp}/${p.nextLevelExp}</span>
+      </div>
+    `;
   }
 
   update(room, mySocketId, { targetingSkill = false } = {}) {

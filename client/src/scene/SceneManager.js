@@ -13,6 +13,7 @@ import { PieceManager } from './PieceManager.js';
 import { DiceRoller3D } from './DiceRoller3D.js';
 import { CameraDirector } from './CameraDirector.js';
 import { VfxManager } from './vfx/VfxManager.js';
+import { BackgroundManager } from './BackgroundManager.js';
 
 const DEFAULT_CAM_POS = new THREE.Vector3(0, 17.2, 18.8);
 const DEFAULT_CAM_TARGET = new THREE.Vector3(0, 0.2, 0.5);
@@ -40,12 +41,20 @@ export class SceneManager {
       DEFAULT_CAM_POS,
       DEFAULT_CAM_TARGET
     );
+    this.backgroundManager = new BackgroundManager(
+      this.scene,
+      {
+        hemiLight: this.hemiLight,
+        dirLight: this.dirLight,
+        rimLight: this.rimLight,
+      },
+      this.preset
+    );
     this.boardBuilder = new BoardBuilder(this.scene, this.preset);
     this.pieceManager = new PieceManager(this.scene, this.boardBuilder);
     this.diceRoller = new DiceRoller3D(this.scene);
     this.vfxManager = new VfxManager(this.scene, this.preset.particleScale ?? 0.7);
 
-    this.rebuildParticles();
     this.bindEvents();
     this.animate();
   }
@@ -269,6 +278,10 @@ export class SceneManager {
     this.scene.add(this.particles);
   }
 
+  setBackground(bgId) {
+    return this.backgroundManager.applyBackground(bgId);
+  }
+
   setGraphicsLevel(level) {
     const preset = getGraphicsPreset(level);
     this.graphicsLevel = preset.id;
@@ -290,9 +303,9 @@ export class SceneManager {
     this.renderer.shadowMap.needsUpdate = true;
 
     this.scene.environmentIntensity = preset.envMapIntensity;
+    this.backgroundManager.applyGraphicsPreset(preset);
     this.boardBuilder.applyGraphicsPreset(preset);
     this.vfxManager.setParticleScale(preset.particleScale ?? 0.7);
-    this.rebuildParticles();
 
     return preset;
   }
@@ -318,14 +331,11 @@ export class SceneManager {
     const elapsed = this.clock.elapsedTime;
 
     this.cameraDirector.update(dt);
+    this.backgroundManager.update(dt, elapsed);
     this.boardBuilder.update(dt, elapsed);
     this.pieceManager.update(dt, elapsed);
     this.diceRoller.update(dt);
     this.vfxManager.update(dt);
-
-    if (this.particles) {
-      this.particles.rotation.y = elapsed * 0.035 * (this.preset.envAnimSpeed ?? 1);
-    }
 
     this.renderer.render(this.scene, this.camera);
   }

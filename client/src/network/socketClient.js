@@ -1,4 +1,5 @@
 import { io } from 'socket.io-client';
+import { authClient } from './authClient.js';
 
 const RAW_SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:3001';
 export const SERVER_URL = String(RAW_SERVER_URL).trim().replace(/\/+$/, '');
@@ -8,11 +9,19 @@ class SocketClient {
     this.socket = io(SERVER_URL, {
       autoConnect: true,
       transports: ['polling', 'websocket'],
+      auth: {
+        token: authClient.getToken() || '',
+      },
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1500,
       reconnectionDelayMax: 5000,
     });
+  }
+
+  syncAuth(token = '') {
+    this.socket.auth = { token: token || '' };
+    return this.emitWithAck('auth:sync', { token: token || '' });
   }
 
   get id() {

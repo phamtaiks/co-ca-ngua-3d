@@ -256,11 +256,6 @@ export class WorldEnvironments {
     this.asteroidOrbiters = [];
     this.galaxyRings = [];
 
-    this.starPoints = null;
-    this.starMaxCount = 720;
-    this.nebulaClouds = [];
-
-    this.buildSkyAndStars();
     this.buildZoneLights();
     this.buildTutienCorner();
     this.buildSuthiCorner();
@@ -269,90 +264,6 @@ export class WorldEnvironments {
 
     this.scene.add(this.root);
     this.applyGraphicsPreset(preset);
-  }
-
-  buildSkyAndStars() {
-    // Vòm bầu trời đêm sâu chuyển sắc
-    const skyCanvas = document.createElement('canvas');
-    skyCanvas.width = 64;
-    skyCanvas.height = 256;
-    const sctx = skyCanvas.getContext('2d');
-    const grad = sctx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, '#040712');
-    grad.addColorStop(0.45, '#0b1430');
-    grad.addColorStop(0.75, '#131b38');
-    grad.addColorStop(1, '#070a14');
-    sctx.fillStyle = grad;
-    sctx.fillRect(0, 0, 64, 256);
-
-    const skyTex = new THREE.CanvasTexture(skyCanvas);
-    skyTex.colorSpace = THREE.SRGBColorSpace;
-    const skyDome = new THREE.Mesh(
-      new THREE.SphereGeometry(72, 24, 16),
-      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
-    );
-    this.root.add(skyDome);
-
-    // Trường sao động xoay chậm
-    const positions = new Float32Array(this.starMaxCount * 3);
-    const colors = new Float32Array(this.starMaxCount * 3);
-    const starPalette = [
-      new THREE.Color(0xffffff),
-      new THREE.Color(0x93c5fd),
-      new THREE.Color(0xfde68a),
-      new THREE.Color(0xf0abfc),
-      new THREE.Color(0x6ee7b7),
-    ];
-
-    for (let i = 0; i < this.starMaxCount; i++) {
-      const r = 34 + Math.random() * 28;
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
-      positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-      positions[i * 3 + 1] = Math.abs(r * Math.cos(phi)) * 0.85 - 4;
-      positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
-
-      const c = starPalette[i % starPalette.length];
-      colors[i * 3] = c.r;
-      colors[i * 3 + 1] = c.g;
-      colors[i * 3 + 2] = c.b;
-    }
-
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    starGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-
-    const starMat = new THREE.PointsMaterial({
-      size: 0.24,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.85,
-      fog: false,
-      depthWrite: false,
-    });
-
-    this.starPoints = new THREE.Points(starGeo, starMat);
-    this.root.add(this.starPoints);
-
-    // Dải mây tinh vân mờ phía xa
-    const cloudMatColors = [0x10b981, 0xef4444, 0x3b82f6, 0xa855f7];
-    for (let i = 0; i < 8; i++) {
-      const angle = (i / 8) * Math.PI * 2;
-      const cloud = new THREE.Mesh(
-        new THREE.SphereGeometry(5.5 + (i % 3) * 1.8, 12, 8),
-        new THREE.MeshBasicMaterial({
-          color: cloudMatColors[i % 4],
-          transparent: true,
-          opacity: 0.055,
-          depthWrite: false,
-          fog: false,
-        })
-      );
-      cloud.scale.set(2.2, 0.5, 1.4);
-      cloud.position.set(Math.cos(angle) * 28, 3 + (i % 3) * 3.5, Math.sin(angle) * 28);
-      this.root.add(cloud);
-      this.nebulaClouds.push({ mesh: cloud, baseAngle: angle, radius: 28, speed: 0.012 + (i % 3) * 0.004 });
-    }
   }
 
   buildZoneLights() {
@@ -758,35 +669,15 @@ export class WorldEnvironments {
       light.visible = Boolean(preset.enableZoneLights);
     }
 
-    if (this.starPoints) {
-      const count = Math.min(this.starMaxCount, preset.starCount ?? 380);
-      this.starPoints.geometry.setDrawRange(0, count);
-    }
-
     if (this.emberPoints) {
       const emberCount = Math.max(8, Math.floor(this.emberTotalCount * (preset.envParticleFactor ?? 0.65)));
       this.emberPoints.geometry.setDrawRange(0, emberCount);
-    }
-
-    for (const c of this.nebulaClouds) {
-      c.mesh.visible = preset.id !== 'low';
     }
   }
 
   update(dt, elapsed) {
     const speed = this.preset?.envAnimSpeed ?? 1;
     const t = elapsed * speed;
-
-    // Bầu trời sao & mây tinh vân
-    if (this.starPoints) {
-      this.starPoints.rotation.y = t * 0.015;
-    }
-    for (const c of this.nebulaClouds) {
-      if (!c.mesh.visible) continue;
-      const a = c.baseAngle + t * c.speed;
-      c.mesh.position.x = Math.cos(a) * c.radius;
-      c.mesh.position.z = Math.sin(a) * c.radius;
-    }
 
     // Tu Tiên: núi lơ lửng + bát quái + phi kiếm + mây
     if (this.baguaDisc) {
