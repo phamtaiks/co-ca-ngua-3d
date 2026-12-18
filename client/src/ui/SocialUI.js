@@ -3,9 +3,13 @@ import {
   ANIME_STICKER_PACKS,
   EMOTE_PACKS,
   formatStickerToken,
+  formatVoiceToken,
   getStreakTier,
   parseStickerToken,
+  parseVoiceToken,
 } from '../../../shared/social.js';
+import { authClient } from '../network/authClient.js';
+import { voiceManager } from '../network/voiceManager.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -13,6 +17,15 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function formatTimeHHMM(iso) {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
 }
 
 export class SocialUI {
@@ -32,6 +45,7 @@ export class SocialUI {
     this.showEmotePicker = false;
     this.pickerTab = 'sticker'; // 'sticker' | 'emote'
     this.activeHeroTab = ANIME_STICKER_PACKS[0].id;
+    this.recordingVoice = false;
     this.isDevMode =
       typeof window !== 'undefined' &&
       new URLSearchParams(window.location.search).get('dev') === '1';
@@ -410,15 +424,47 @@ export class SocialUI {
 
     const bubblesHtml =
       this.dmMessages.length === 0
-        ? `<div class="dm-empty">Hãy gửi lời chào để bắt đầu chuỗi lửa 🔥 cùng ${escapeHtml(p.displayName)}!</div>`
+        ? `<div class="dm-empty">Hãy gửi lời chào, Sticker Anime hoặc Tin nhắn thoại 🎤 để bắt đầu chuỗi lửa 🔥 cùng ${escapeHtml(p.displayName)}!</div>`
         : this.dmMessages
             .map((m) => {
               const mine = m.senderId === this.profile.id;
+              const timeStr = formatTimeHHMM(m.createdAt);
+              const metaHtml = `<div class="dm-bubble-meta ${mine ? 'mine' : 'theirs'}">${timeStr ? `<span>${timeStr}</span>` : ''}${mine ? '<span class="dm-read-tick">✓✓</span>' : ''}</div>`;
+
               const sticker = parseStickerToken(m.content);
               if (sticker) {
-                return `<div class="dm-bubble dm-bubble-sticker ${mine ? 'mine' : 'theirs'}"><img class="chat-sticker-img dm-sticker-img" src="${sticker.src}" alt="${escapeHtml(sticker.label)}" title="${escapeHtml(sticker.label)}" loading="lazy" /></div>`;
+                return `
+                  <div class="dm-msg-wrap ${mine ? 'mine' : 'theirs'}">
+                    <div class="dm-bubble dm-bubble-sticker ${mine ? 'mine' : 'theirs'}">
+                      <img class="chat-sticker-img dm-sticker-img" src="${sticker.src}" alt="${escapeHtml(sticker.label)}" title="${escapeHtml(sticker.label)}" loading="lazy" />
+                    </div>
+                    ${metaHtml}
+                  </div>
+                `;
               }
-              return `<div class="dm-bubble ${mine ? 'mine' : 'theirs'}">${escapeHtml(m.content)}</div>`;
+
+              const voice = parseVoiceToken(m.content);
+              if (voice) {
+                const url = authClient.getVoiceNoteUrl(voice.id);
+                return `
+                  <div class="dm-msg-wrap ${mine ? 'mine' : 'theirs'}">
+                    <div class="dm-bubble dm-bubble-voice ${mine ? 'mine' : 'theirs'}">
+                      <div class="voice-note-card">
+                        <span class="voice-note-badge">🎤 ${voice.durationSec}s</span>
+                        <audio class="voice-note-audio" controls preload="none" src="${escapeHtml(url)}"></audio>
+                      </div>
+                    </div>
+                    ${metaHtml}
+                  </div>
+                `;
+              }
+
+              return `
+                <div class="dm-msg-wrap ${mine ? 'mine' : 'theirs'}">
+                  <div class="dm-bubble pro-dm-bubble ${mine ? 'mine' : 'theirs'}">${escapeHtml(m.content)}</div>
+                  ${metaHtml}
+                </div>
+              `;
             })
             .join('');
 
@@ -483,10 +529,11 @@ export class SocialUI {
       : '';
 
     this.dmPaneEl.innerHTML = `
-      <div class="dm-header">
+      <div class="dm-header pro-dm-header">
         <div style="display:flex; align-items:center; gap:8px;">
-          <div class="avatar-frame avatar-frame-xs ${tier.cssClass}">
+          <div class="avatar-frame avatar-frame-xs ${tier.cssClass}" style="position:relative;">
             <span class="avatar-frame-icon">${tier.icon}</span>
+            <span class="presence-dot status-${f.onlineStatus}"></span>
           </div>
           <div>
             <strong style="font-size:13px;">${escapeHtml(p.displayName)}</strong>
@@ -499,13 +546,16 @@ export class SocialUI {
         ${devStreakBtns}
       </div>
 
-      <div id="dm-scroll" class="dm-scroll">${bubblesHtml}</div>
+      <div id="dm-scroll" class="dm-scroll pro-dm-scroll">${bubblesHtml}</div>
       ${emotePickerHtml}
 
-      <form id="dm-form" class="dm-form">
-        <button id="dm-btn-emote" type="button" class="btn btn-ghost" style="padding:7px 10px;" title="Chọn Icon theo Level">😄</button>
-        <input id="dm-input" class="text-input" type="text" maxlength="300" placeholder="Nhắn cho ${escapeHtml(p.displayName)}..." style="padding:7px 10px; font-size:12px;" />
-        <button type="submit" class="btn btn-gold" style="padding:7px 12px; font-size:12px;">Gửi</button>
+      <form id="dm-form" class="dm-form pro-chat-form">
+        <button id="dm-btn-emote" type="button" class="chat-tool-btn" title="Sticker Anime & Icon theo Level">🎌</button>
+        <button id="dm-btn-voice" type="button" class="chat-tool-btn ${this.recordingVoice ? 'is-recording' : ''}" title="${
+          this.recordingVoice ? 'Đang ghi âm... bấm để gửi ngay!' : 'Ghi âm tin nhắn thoại (tối đa 10s)'
+        }">${this.recordingVoice ? '⏹️' : '🎤'}</button>
+        <input id="dm-input" class="text-input pro-chat-input" type="text" maxlength="300" placeholder="Nhắn cho ${escapeHtml(p.displayName)}..." />
+        <button type="submit" class="btn btn-gold pro-send-btn" title="Gửi">➤</button>
       </form>
     `;
 
@@ -516,6 +566,32 @@ export class SocialUI {
       this.showEmotePicker = !this.showEmotePicker;
       this.renderDmPane();
     });
+
+    const dmVoiceBtn = this.dmPaneEl.querySelector('#dm-btn-voice');
+    if (dmVoiceBtn) {
+      dmVoiceBtn.addEventListener('click', async () => {
+        this.errorEl.textContent = '';
+        const targetId = p.id;
+        if (!this.recordingVoice) {
+          const startRes = await voiceManager.startVoiceNoteRecording(async (upRes) => {
+            this.recordingVoice = false;
+            if (this.selectedFriendId === targetId) this.renderDmPane();
+            await this.sendUploadedVoiceDm(targetId, upRes);
+          });
+          if (!startRes.ok) {
+            this.errorEl.textContent = startRes.error || 'Không mở được Micro.';
+            return;
+          }
+          this.recordingVoice = true;
+          this.renderDmPane();
+        } else {
+          this.recordingVoice = false;
+          this.renderDmPane();
+          const upRes = await voiceManager.stopVoiceNoteAndUpload();
+          await this.sendUploadedVoiceDm(targetId, upRes);
+        }
+      });
+    }
 
     this.dmPaneEl.querySelectorAll('.dm-picker-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -564,6 +640,18 @@ export class SocialUI {
         this.errorEl.textContent = res.error || 'Lỗi gửi tin nhắn.';
       }
     });
+  }
+
+  async sendUploadedVoiceDm(receiverId, upRes) {
+    if (!upRes?.ok || !upRes.id) {
+      this.errorEl.textContent = upRes?.error || 'Không gửi được đoạn ghi âm.';
+      return;
+    }
+    const token = formatVoiceToken(upRes.id, upRes.durationSec || 2);
+    const res = await this.handlers.onSendDm?.(receiverId, token);
+    if (res && !res.ok) {
+      this.errorEl.textContent = res.error || 'Lỗi gửi tin nhắn thoại.';
+    }
   }
 
   renderDiscover() {

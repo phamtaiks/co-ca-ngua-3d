@@ -6,9 +6,26 @@ import {
   TRACK_LENGTH,
 } from '../../shared/boardLayout.js';
 
-export function rollDicePair() {
-  const d1 = crypto.randomInt(1, 7);
-  const d2 = crypto.randomInt(1, 7);
+export function rollDicePair({ doubleChance = 0 } = {}) {
+  const clampedChance = Math.max(0, Math.min(0.95, Number(doubleChance) || 0));
+  let d1;
+  let d2;
+
+  if (clampedChance > 0) {
+    const rollProb = crypto.randomInt(0, 10000) / 10000;
+    if (rollProb < clampedChance) {
+      d1 = crypto.randomInt(1, 7);
+      d2 = d1;
+    } else {
+      d1 = crypto.randomInt(1, 7);
+      const offset = crypto.randomInt(1, 6);
+      d2 = ((d1 - 1 + offset) % 6) + 1;
+    }
+  } else {
+    d1 = crypto.randomInt(1, 7);
+    d2 = crypto.randomInt(1, 7);
+  }
+
   const total = d1 + d2;
   const isDouble = d1 === d2;
   const isOneSix = (d1 === 1 && d2 === 6) || (d1 === 6 && d2 === 1);
@@ -21,6 +38,7 @@ export function rollDicePair() {
     isOneSix,
     canSpawn,
     bonusTurn: canSpawn,
+    boostedDouble: clampedChance > 0 && isDouble,
   };
 }
 

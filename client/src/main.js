@@ -2,10 +2,11 @@ import './ui/styles.css';
 import { FACTIONS, FACTION_IDS } from '../../shared/factions.js';
 import { getBackgroundById } from '../../shared/backgrounds.js';
 import { createDefaultSkillLevels, getSkillDef } from '../../shared/skills.js';
-import { getAnimeSticker, parseStickerToken } from '../../shared/social.js';
+import { getAnimeSticker, parseStickerToken, parseVoiceToken } from '../../shared/social.js';
 import { SceneManager } from './scene/SceneManager.js';
 import { socketClient } from './network/socketClient.js';
 import { authClient } from './network/authClient.js';
+import { voiceManager } from './network/voiceManager.js';
 import { audioManager } from './core/audioManager.js';
 import { LobbyUI } from './ui/LobbyUI.js';
 import { HudUI } from './ui/HudUI.js';
@@ -43,6 +44,7 @@ let currentProfile = null;
 let currentSkillLevels = createDefaultSkillLevels();
 let currentMissions = null;
 let currentOwnedItems = ['classic', 'none'];
+let currentItemExpiries = {};
 let targetingSlot = null; // null | 1 | 2
 let isSpectatorMode = false;
 let wasDisconnectedMidMatch = false;
@@ -140,10 +142,12 @@ function applyProfileState(profile, skillLevels = null) {
     isLoggedIn: Boolean(currentProfile),
     level: currentProfile?.level || 1,
     gold: currentProfile?.gold ?? 0,
+    rewardPoints: currentProfile?.rewardPoints ?? 0,
     streakFreezes: currentProfile?.streakFreezes ?? 0,
     equippedDice: currentProfile?.equippedDice || 'classic',
     equippedTrail: currentProfile?.equippedTrail || 'none',
     ownedItems: currentProfile ? currentOwnedItems : ['classic', 'none'],
+    itemExpiries: currentProfile ? currentItemExpiries : {},
   });
   if (!currentRoom || currentRoom.status !== 'playing') {
     sceneManager.setDiceSkin(currentProfile?.equippedDice || 'classic');
@@ -156,12 +160,14 @@ function applyProfileState(profile, skillLevels = null) {
 async function refreshShopState() {
   if (!authClient.getToken()) {
     currentOwnedItems = ['classic', 'none'];
+    currentItemExpiries = {};
     shopUI.setState({ isLoggedIn: false });
     return;
   }
   const res = await authClient.fetchShop();
   if (res.ok) {
     currentOwnedItems = res.ownedItems || ['classic', 'none'];
+    currentItemExpiries = res.itemExpiries || {};
     if (res.profile) {
       applyProfileState(res.profile);
     } else {
@@ -169,10 +175,12 @@ async function refreshShopState() {
         isLoggedIn: true,
         level: currentProfile?.level || 1,
         gold: res.gold,
+        rewardPoints: res.rewardPoints ?? currentProfile?.rewardPoints ?? 0,
         streakFreezes: res.streakFreezes,
         equippedDice: res.equippedDice,
         equippedTrail: res.equippedTrail,
         ownedItems: currentOwnedItems,
+        itemExpiries: currentItemExpiries,
       });
     }
   }
@@ -460,6 +468,21 @@ const lobbyUI = new LobbyUI(lobbyOverlayEl, {
   initialGraphicsLevel: sceneManager.graphicsLevel,
   onChangeGraphics: applyGraphicsChange,
   onToggleAudio: handleToggleAudio,
+  onToggleVoiceChat: async () => {
+    const res = await voiceManager.toggleRoomVoice();
+    if (!res?.ok) {
+      hudUI.showFloatingToast(res?.error || 'Không thể kết nối Voice Chat.');
+      return;
+    }
+    audioManager.play('notify');
+    if (res.left) {
+      hudUI.showFloatingToast('🔇 Đã rời kênh Voice Chat.');
+    } else {
+      hudUI.showFloatingToast('🎙️ Đã bật Voice Chat trực tiếp trong trận!', {
+        extraClass: 'skill-toast',
+      });
+    }
+  },
   onCreateRoom: async ({ playerName, factionId, balancedMode, isPublic = true, isRanked = false }) => {
     const finalName = playerName?.trim() || currentProfile?.displayName || '';
     const res = await socketClient.createRoom({
@@ -530,6 +553,7 @@ const lobbyUI = new LobbyUI(lobbyOverlayEl, {
     targetingSlot = null;
     isSpectatorMode = false;
     wasDisconnectedMidMatch = false;
+    voiceManager.leaveRoomVoice();
     socketClient.saveActiveRoom(null);
     await socketClient.leaveRoom();
     hudUI.appendLog('Bạn đã rời phòng.');
@@ -746,8 +770,21 @@ const shopUI = new ShopUI({
     const res = await authClient.buyShopItem(itemKey);
     if (res.ok) {
       currentOwnedItems = res.ownedItems || currentOwnedItems;
+      currentItemExpiries = res.itemExpiries || currentItemExpiries;
       if (res.profile) applyProfileState(res.profile);
       audioManager.play('event');
+    }
+    return res;
+  },
+  onRentDice: async (itemKey, days) => {
+    const res = await authClient.rentDice(itemKey, days);
+    if (res.ok) {
+      currentOwnedItems = res.ownedItems || currentOwnedItems;
+      currentItemExpiries = res.itemExpiries || currentItemExpiries;
+      if (res.profile) applyProfileState(res.profile);
+      sceneManager.setDiceSkin(itemKey);
+      refreshRewardsOverview();
+      audioManager.play('victory');
     }
     return res;
   },
@@ -894,6 +931,7 @@ const profileUI = new ProfileUI(lobbyUI.getProfileSlot(), {
   onLogout: async () => {
     authClient.clearToken();
     currentOwnedItems = ['classic', 'none'];
+    currentItemExpiries = {};
     applyProfileState(null);
     profileUI.setUnclaimedMissions(0);
     profileUI.setSocialBadgeCount(0);
@@ -926,6 +964,21 @@ const hudUI = new HudUI(arenaHudEl, toastStageEl, {
   initialSkillVideoEnabled: skillCutIn.isVideoEnabled(),
   onChangeGraphics: applyGraphicsChange,
   onToggleAudio: handleToggleAudio,
+  onToggleVoiceChat: async () => {
+    const res = await voiceManager.toggleRoomVoice();
+    if (!res?.ok) {
+      hudUI.showFloatingToast(res?.error || 'Không thể kết nối Voice Chat.');
+      return;
+    }
+    audioManager.play('notify');
+    if (res.left) {
+      hudUI.showFloatingToast('🔇 Đã rời kênh Voice Chat.');
+    } else {
+      hudUI.showFloatingToast('🎙️ Đã bật Voice Chat trực tiếp trong trận!', {
+        extraClass: 'skill-toast',
+      });
+    }
+  },
   onToggleSkillVideo: (enabled) => {
     const state = skillCutIn.setVideoEnabled(enabled);
     hudUI.showFloatingToast(
@@ -974,6 +1027,7 @@ const hudUI = new HudUI(arenaHudEl, toastStageEl, {
     targetingSlot = null;
     isSpectatorMode = false;
     wasDisconnectedMidMatch = false;
+    voiceManager.leaveRoomVoice();
     socketClient.saveActiveRoom(null);
     hudUI.setProgressionSummary(null);
     await socketClient.leaveRoom();
@@ -1027,6 +1081,13 @@ const matchEmoteUI = new MatchEmoteUI(
     },
   }
 );
+
+voiceManager.onStateChange = (state) => {
+  hudUI.syncVoiceButton(state);
+};
+voiceManager.onPeerSpeaking = (playerId, speaking) => {
+  hudUI.setPlayerSpeaking(playerId, speaking);
+};
 
 sceneManager.setMoveSelectionHandler((move) => submitMove(move.pieceId));
 sceneManager.setSkillTargetHandler((pieceId) => {
@@ -1167,6 +1228,7 @@ socketClient.on('disconnect', () => {
   }
   targetingSlot = null;
   isSpectatorMode = false;
+  voiceManager.leaveRoomVoice();
   lobbyUI.setMatchmakingStatus({ inQueue: false });
   lobbyUI.setConnectionState('offline', 'Mất kết nối');
   hudUI.appendLog('Mất kết nối với server (đang thử tự kết nối lại...).');
@@ -1386,7 +1448,12 @@ socketClient.on('dm:receive', (data) => {
     profileUI.setSocialBadgeCount(socialUI.getBadgeCount());
     if (!socialUI.isOpen()) {
       const st = parseStickerToken(data.message.content);
-      const preview = st ? `🎌 [${st.label}]` : `"${data.message.content.slice(0, 32)}"`;
+      const vn = parseVoiceToken(data.message.content);
+      const preview = st
+        ? `🎌 [${st.label}]`
+        : vn
+          ? `🎤 Tin nhắn thoại (${vn.durationSec}s)`
+          : `"${data.message.content.slice(0, 32)}"`;
       hudUI.showFloatingToast(`💬 Tin nhắn riêng mới: ${preview}`);
     }
   }

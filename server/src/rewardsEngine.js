@@ -1,4 +1,5 @@
 import { formatVnd, REWARD_RULES } from '../../shared/rewards.js';
+import { getDiceSkinConfig } from '../../shared/shop.js';
 import { isSupabaseConfigured, supabase } from './db/supabase.js';
 import {
   checkMatchCollusionRisk,
@@ -284,23 +285,37 @@ export async function settleMatchRewardStake(room, standings = []) {
 
   const stake = REWARD_RULES.MATCH_WIN_STAKE_VND; // 500đ
 
-  // 1. Nếu người thắng là tài khoản thật & còn lượt ngày -> thưởng +500đ
+  // 1. Nếu người thắng là tài khoản thật & còn lượt ngày -> thưởng +500đ (+10%..+20% nếu dùng Xúc Xắc Anime)
   if (winner?.accountId && !winner.isBot) {
     const wQuota = quotaResultByAcc.get(winner.accountId);
     if (wQuota?.allowed) {
-      const fromText = primaryLoser
-        ? `Thắng trận phòng ${room.code} (giành ${formatVnd(stake)} từ ${primaryLoser.name})`
-        : `Thắng trận phòng ${room.code} (+${formatVnd(stake)})`;
+      const winRoomP = room.players.find((p) => p.playerId === winner.accountId);
+      const diceCfg = !room.balancedMode
+        ? getDiceSkinConfig(winRoomP?.equippedDice || 'classic')
+        : null;
+      const bonusPct = diceCfg?.stats?.winBonusPct || 0;
+      const bonusVnd = bonusPct > 0 ? Math.round((stake * bonusPct) / 100) : 0;
+      const totalWinVnd = stake + bonusVnd;
 
-      const adj = await adjustRewardPoints(winner.accountId, stake, {
+      const bonusTag = bonusPct > 0 ? ` (+${bonusPct}% ${diceCfg.name})` : '';
+      const fromText = primaryLoser
+        ? `Thắng trận phòng ${room.code} (giành ${formatVnd(totalWinVnd)} từ ${primaryLoser.name}${bonusTag})`
+        : `Thắng trận phòng ${room.code} (+${formatVnd(totalWinVnd)}${bonusTag})`;
+
+      const adj = await adjustRewardPoints(winner.accountId, totalWinVnd, {
         source: 'match_win',
         description: fromText,
-        meta: { roomCode: room.code, loserAccountId: primaryLoser?.accountId || null },
+        meta: {
+          roomCode: room.code,
+          loserAccountId: primaryLoser?.accountId || null,
+          diceKey: diceCfg?.key || 'classic',
+          winBonusPct: bonusPct,
+        },
       });
       resultsByAccountId.set(winner.accountId, {
         rewardDelta: adj.ok ? adj.delta : 0,
         newBalance: adj.newBalance,
-        note: adj.ok ? `💵 Thắng trận: +${formatVnd(adj.delta)}` : '',
+        note: adj.ok ? `💵 Thắng trận: +${formatVnd(adj.delta)}${bonusTag}` : '',
         quota: wQuota.quota,
       });
     } else {

@@ -4,7 +4,7 @@ const DEVICE_FP_KEY = 'ccn3d_device_fp_v1';
 const PENDING_REF_KEY = 'ccn3d_pending_ref_v1';
 
 const RAW_SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:3001';
-const API_BASE = String(RAW_SERVER_URL).trim().replace(/\/+$/, '');
+export const API_BASE = String(RAW_SERVER_URL).trim().replace(/\/+$/, '');
 
 function buildStableDeviceFingerprint() {
   try {
@@ -309,6 +309,26 @@ class AuthClient {
       auth: true,
       body: { category, itemKey },
     });
+  }
+
+  async rentDice(itemKey, days = 1) {
+    return this.request('/api/shop/rent-dice', {
+      method: 'POST',
+      auth: true,
+      body: { itemKey, days },
+    });
+  }
+
+  async uploadVoiceNote({ audioBase64, mimeType, durationSec }) {
+    return this.request('/api/voice-notes', {
+      method: 'POST',
+      auth: true,
+      body: { audioBase64, mimeType, durationSec },
+    });
+  }
+
+  getVoiceNoteUrl(id) {
+    return `${API_BASE}/api/voice-notes/${encodeURIComponent(id)}`;
   }
 
   async fetchLeaderboard(type = 'rank') {

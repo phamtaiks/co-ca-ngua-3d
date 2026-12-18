@@ -179,3 +179,18 @@ export function parseStickerToken(text) {
   if (!m) return null;
   return getAnimeSticker(m[1]);
 }
+
+export function formatVoiceToken(id, durationSec = 1) {
+  const cleanId = String(id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const dur = Math.max(1, Math.min(15, Math.round(Number(durationSec) || 1)));
+  return `[voice:${cleanId}:${dur}]`;
+}
+
+export function parseVoiceToken(text) {
+  const m = /^\[voice:([a-zA-Z0-9_-]{6,32}):(\d{1,2})\]$/.exec(String(text || '').trim());
+  if (!m) return null;
+  return {
+    id: m[1],
+    durationSec: Math.max(1, Math.min(15, Number(m[2]) || 1)),
+  };
+}

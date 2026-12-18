@@ -56,6 +56,7 @@ export class HudUI {
           <button id="hud-btn-cam-mode" type="button" class="rail-icon-btn cam-mode-btn" title="Chuyển góc nhìn 3D Điện Ảnh / 2.5D Chiến Thuật">
             🎥 3D
           </button>
+          <button id="hud-btn-voice" type="button" class="rail-icon-btn" title="Bật/Tắt Voice Chat trực tiếp trong trận">🎙️</button>
           <button id="hud-btn-audio" type="button" class="rail-icon-btn" title="Bật / Tắt âm thanh">🔊</button>
           <button id="hud-btn-log" type="button" class="rail-icon-btn" title="Nhật ký trận đấu">📜</button>
           <button id="hud-btn-settings" type="button" class="rail-icon-btn" title="Cài đặt đồ họa & camera">⚙️</button>
@@ -207,6 +208,7 @@ export class HudUI {
     this.btnMatchEmote = this.rootEl.querySelector('#hud-btn-match-emote');
     this.emojiRail = this.rootEl.querySelector('#hud-emoji-rail');
     this.btnCamMode = this.rootEl.querySelector('#hud-btn-cam-mode');
+    this.btnVoice = this.rootEl.querySelector('#hud-btn-voice');
     this.btnAudio = this.rootEl.querySelector('#hud-btn-audio');
     this.btnLog = this.rootEl.querySelector('#hud-btn-log');
     this.btnSettings = this.rootEl.querySelector('#hud-btn-settings');
@@ -297,6 +299,7 @@ export class HudUI {
     this.skill2.slotBtn.addEventListener('click', () => this.handlers.onClickSkillCard?.(2));
 
     this.btnCamMode.addEventListener('click', () => this.handlers.onToggleCameraMode?.());
+    this.btnVoice?.addEventListener('click', () => this.handlers.onToggleVoiceChat?.());
     this.btnAudio.addEventListener('click', () => this.handlers.onToggleAudio?.());
 
     this.emojiRail.addEventListener('click', (e) => {
@@ -392,6 +395,21 @@ export class HudUI {
       this.sfxSlider.value = String(pct);
       if (this.sfxPctEl) this.sfxPctEl.textContent = `${pct}%`;
     }
+  }
+
+  syncVoiceButton({ inVoice = false, micMuted = false } = {}) {
+    if (!this.btnVoice) return;
+    this.btnVoice.classList.toggle('voice-active', Boolean(inVoice && !micMuted));
+    this.btnVoice.textContent = inVoice ? (micMuted ? '🔇' : '🎙️') : '🎙️';
+    this.btnVoice.title = inVoice
+      ? 'Đang bật Voice Chat trong trận (Bấm để rời kênh thoại)'
+      : 'Bấm để bật Voice Chat trực tiếp trong trận';
+  }
+
+  setPlayerSpeaking(playerId, speaking) {
+    const chip = this.playersStrip?.querySelector(`[data-player-id="${playerId}"]`);
+    if (!chip) return;
+    chip.classList.toggle('is-speaking', Boolean(speaking));
   }
 
   syncCameraControls(viewMode = '3d', actionCamEnabled = true) {

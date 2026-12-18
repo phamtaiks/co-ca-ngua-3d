@@ -6,6 +6,7 @@ import cors from 'cors';
 import { Server } from 'socket.io';
 import { FACTIONS, FACTION_IDS } from '../../shared/factions.js';
 import { calculateMatchGold, getRankTier } from '../../shared/rank.js';
+import { getDiceSkinConfig } from '../../shared/shop.js';
 import { isAnimeStickerValid, isEmoteUnlocked, isQuickChatValid } from '../../shared/social.js';
 import {
   applyMove,
@@ -31,7 +32,7 @@ import { chooseBestMove, chooseBotSkillAction } from './botAI.js';
 import authRoutes, { verifyAuthToken } from './authRoutes.js';
 import skillRoutes, { loadPlayerSkillData } from './skillRoutes.js';
 import missionRoutes from './missionRoutes.js';
-import shopRoutes from './shopRoutes.js';
+import shopRoutes, { getActiveEquippedDiceForPlayer } from './shopRoutes.js';
 import leaderboardRoutes from './leaderboardRoutes.js';
 import profileRoutes, { recordMatchHistoryEntry } from './profileRoutes.js';
 import checkinRoutes from './checkinRoutes.js';
@@ -96,7 +97,45 @@ const corsOriginHandler =
 
 const app = express();
 app.use(cors({ origin: corsOriginHandler, credentials: true }));
-app.use(express.json());
+app.use(express.json({ limit: '512kb' }));
+
+// Bộ nhớ tạm Tin Nhắn Thoại (Voice Notes 1-10s cho Chat Thế Giới & Chat 1-1, tự dọn sau 2 giờ)
+const voiceNotesStore = new Map(); // id -> { buffer, mimeType, createdAt }
+const MAX_VOICE_NOTES = 240;
+
+app.post('/api/voice-notes', (req, res) => {
+  const header = String(req.headers.authorization || '');
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  const decoded = verifyAuthToken(token);
+  if (!decoded) {
+    return res.status(401).json({ ok: false, error: 'Hãy đăng nhập để gửi tin nhắn thoại!' });
+  }
+  const base64 = String(req.body?.audioBase64 || '');
+  const mimeType = String(req.body?.mimeType || 'audio/webm').slice(0, 48);
+  const durationSec = Math.max(1, Math.min(15, Math.round(Number(req.body?.durationSec) || 1)));
+  if (!base64 || base64.length > 340000) {
+    return res.status(400).json({ ok: false, error: 'Đoạn ghi âm quá dài hoặc trống (tối đa 10 giây).' });
+  }
+  const buffer = Buffer.from(base64, 'base64');
+  if (buffer.length < 100 || buffer.length > 260000) {
+    return res.status(400).json({ ok: false, error: 'Dung lượng tệp thoại không hợp lệ.' });
+  }
+  const id = `vn_${crypto.randomBytes(7).toString('hex')}`;
+  voiceNotesStore.set(id, { buffer, mimeType, createdAt: Date.now() });
+  while (voiceNotesStore.size > MAX_VOICE_NOTES) {
+    const oldestKey = voiceNotesStore.keys().next().value;
+    voiceNotesStore.delete(oldestKey);
+  }
+  return res.status(201).json({ ok: true, id, durationSec });
+});
+
+app.get('/api/voice-notes/:id', (req, res) => {
+  const entry = voiceNotesStore.get(String(req.params.id || ''));
+  if (!entry) return res.status(404).end();
+  res.setHeader('Content-Type', entry.mimeType || 'audio/webm');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  return res.send(entry.buffer);
+});
 app.use('/api', authRoutes);
 app.use('/api', profileRoutes);
 app.use('/api', checkinRoutes);
@@ -253,7 +292,10 @@ async function startRoomMatch(room) {
       p.accountLevel = fresh.level;
       p.skillLevels = fresh.skillLevels?.[p.factionId] || { 1: 1, 2: 1 };
       p.rankPoints = fresh.profile?.rankPoints || 0;
-      p.equippedDice = fresh.profile?.equippedDice || 'classic';
+      p.equippedDice = await getActiveEquippedDiceForPlayer(
+        p.playerId,
+        fresh.profile?.equippedDice || 'classic'
+      );
       p.equippedTrail = fresh.profile?.equippedTrail || 'none';
     }
   }
@@ -650,7 +692,9 @@ function performSkillCast(room, player, payload = {}) {
 }
 
 function performRoll(room, player) {
-  const roll = rollDicePair();
+  const diceCfg = !room.balancedMode ? getDiceSkinConfig(player.equippedDice || 'classic') : null;
+  const doubleChance = diceCfg?.stats?.doubleChance || 0;
+  const roll = rollDicePair({ doubleChance });
   // +20 Nộ mỗi lần đổ xúc xắc
   addRage(player, RAGE_GAIN.ROLL);
 
@@ -1904,7 +1948,53 @@ io.on('connection', (socket) => {
     return reply({ ok: true, event: evt });
   });
 
+  // 5. Voice Chat WebRTC Signaling trực tiếp trong phòng đấu
+  socket.on('voice:join', (_payload = {}, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    const roomCode = socket.data.roomCode;
+    const room = roomCode ? rooms.get(roomCode) : null;
+    if (!room) return reply({ ok: false, error: 'Bạn chưa ở trong phòng.' });
+    if (!room.voicePeers) room.voicePeers = new Set();
+
+    const existingPeers = Array.from(room.voicePeers).filter((sid) => sid !== socket.id);
+    room.voicePeers.add(socket.id);
+    socket.to(room.code).emit('voice:peer_joined', { socketId: socket.id });
+    return reply({ ok: true, peers: existingPeers });
+  });
+
+  socket.on('voice:leave', () => {
+    const roomCode = socket.data.roomCode;
+    const room = roomCode ? rooms.get(roomCode) : null;
+    if (room?.voicePeers?.has(socket.id)) {
+      room.voicePeers.delete(socket.id);
+      socket.to(room.code).emit('voice:peer_left', { socketId: socket.id });
+    }
+  });
+
+  socket.on('voice:signal', (payload = {}) => {
+    const targetSocketId = String(payload.targetSocketId || '').trim();
+    if (!targetSocketId || !payload.data) return;
+    io.to(targetSocketId).emit('voice:signal', {
+      fromSocketId: socket.id,
+      data: payload.data,
+    });
+  });
+
+  socket.on('voice:speaking', (payload = {}) => {
+    const roomCode = socket.data.roomCode;
+    if (!roomCode) return;
+    socket.to(roomCode).emit('voice:speaking', {
+      playerId: socket.id,
+      speaking: Boolean(payload.speaking),
+    });
+  });
+
   socket.on('disconnect', () => {
+    const voiceRoom = socket.data.roomCode ? rooms.get(socket.data.roomCode) : null;
+    if (voiceRoom?.voicePeers?.has(socket.id)) {
+      voiceRoom.voicePeers.delete(socket.id);
+      socket.to(voiceRoom.code).emit('voice:peer_left', { socketId: socket.id });
+    }
     console.log(`[Socket] Ngắt kết nối: ${socket.id}`);
     const pid = socket.data.playerId;
     removeSocketFromMatchmaking(socket.id);
