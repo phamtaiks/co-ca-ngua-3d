@@ -15,7 +15,7 @@ export class RewardsUI {
     this.isLoggedIn = false;
     this.overview = null;
     this.busy = false;
-    this.selectedAmount = 100000;
+    this.selectedAmount = REWARD_RULES.REDEEM_TIERS[0] || 200000;
     this.selectedMethod = 'card';
     this.isDevMode =
       typeof window !== 'undefined' &&
@@ -34,7 +34,7 @@ export class RewardsUI {
         <div class="modal-header-row">
           <div>
             <h2>🎁 Trung Tâm Điểm Thưởng & Đổi Quà</h2>
-            <p class="shop-sub">Giữ chuỗi 7 ngày • Mời bạn Ref 30p • Thắng trận +500đ • Đổi Thẻ/CK từ 100.000đ</p>
+            <p class="shop-sub">Giữ chuỗi 7 ngày • Mời bạn Ref 30p • Thắng trận +500đ • Đổi Thẻ/CK từ ${formatVnd(REWARD_RULES.MIN_REDEEM_VND)}</p>
           </div>
           <div class="shop-wallet-pills">
             <span id="rw-balance-pill" class="vnd-pill">💵 0đ</span>
@@ -444,14 +444,14 @@ export class RewardsUI {
             .join('');
 
     const devBtn = this.isDevMode
-      ? `<button id="rw-btn-dev-100k" type="button" class="btn btn-bot" style="padding:5px 10px; font-size:11px;">⚡ [DEV] +100.000đ Test</button>`
+      ? `<button id="rw-btn-dev-100k" type="button" class="btn btn-bot" style="padding:5px 10px; font-size:11px;">⚡ [DEV] +200.000đ Test</button>`
       : '';
 
     this.bodyEl.innerHTML = `
       <div class="rw-section-card">
         <div class="rw-section-head">
           <div>
-            <strong>💳 Đổi Thưởng Thẻ Cào / Chuyển Khoản (Min 100.000đ)</strong>
+            <strong>💳 Đổi Thưởng Thẻ Cào / Chuyển Khoản (Min ${formatVnd(REWARD_RULES.MIN_REDEEM_VND)} — 200k / 300k / 400k)</strong>
             <div class="rw-sub">Số dư hiện tại: <strong style="color:#34d399;">${formatVnd(balance)}</strong> • Điểm uy tín: <strong>${ov.trustScore ?? 100}/100</strong></div>
           </div>
           ${devBtn}
@@ -539,9 +539,9 @@ export class RewardsUI {
     });
 
     this.bodyEl.querySelector('#rw-btn-dev-100k')?.addEventListener('click', async () => {
-      const res = await this.handlers.onDevAddRewardPoints?.(100000);
+      const res = await this.handlers.onDevAddRewardPoints?.(200000);
       if (res?.ok) {
-        this.setMessage('⚡ [DEV] Đã cộng nhanh +100.000đ test đổi thưởng!', false);
+        this.setMessage('⚡ [DEV] Đã cộng nhanh +200.000đ test đổi thưởng!', false);
       }
     });
 

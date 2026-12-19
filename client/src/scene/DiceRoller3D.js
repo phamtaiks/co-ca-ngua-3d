@@ -407,6 +407,13 @@ export class DiceRoller3D {
     this.scene.add(this.root);
   }
 
+  /**
+   * Xoay toàn bộ khay tung xúc xắc 3D theo hướng đứng của người chơi để luôn nằm phía dưới màn hình.
+   */
+  setOrientationYaw(yaw = 0) {
+    this.root.rotation.y = Number(yaw) || 0;
+  }
+
   getMaterialsForSkin(skinKey = 'classic') {
     const cfg = getDiceSkinConfig(skinKey);
     if (this.skinMaterialsCache.has(cfg.key)) {

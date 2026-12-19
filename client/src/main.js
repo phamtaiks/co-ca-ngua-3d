@@ -1,7 +1,11 @@
 import './ui/styles.css';
 import { FACTIONS, FACTION_IDS } from '../../shared/factions.js';
 import { getBackgroundById } from '../../shared/backgrounds.js';
-import { createDefaultSkillLevels, getSkillDef } from '../../shared/skills.js';
+import {
+  createDefaultFactionMastery,
+  createDefaultSkillLevels,
+  getSkillDef,
+} from '../../shared/skills.js';
 import { getAnimeSticker, parseStickerToken, parseVoiceToken } from '../../shared/social.js';
 import { SceneManager } from './scene/SceneManager.js';
 import { socketClient } from './network/socketClient.js';
@@ -24,6 +28,7 @@ import { ProfileModalUI } from './ui/ProfileModalUI.js';
 import { CheckinUI } from './ui/CheckinUI.js';
 import { RewardsUI } from './ui/RewardsUI.js';
 import { FeedbackUI } from './ui/FeedbackUI.js';
+import { TournamentUI } from './ui/TournamentUI.js';
 import { PreloaderUI } from './ui/PreloaderUI.js';
 import { formatVnd } from '../../shared/rewards.js';
 
@@ -42,6 +47,7 @@ const skillCutIn = new SkillCutIn();
 let currentRoom = null;
 let currentProfile = null;
 let currentSkillLevels = createDefaultSkillLevels();
+let currentFactions = createDefaultFactionMastery();
 let currentMissions = null;
 let currentOwnedItems = ['classic', 'none'];
 let currentItemExpiries = {};
@@ -113,17 +119,31 @@ function applyGraphicsChange(level) {
   hudUI.appendLog(`Đồ họa chuyển sang mức: ${preset.label}`);
 }
 
-function applyProfileState(profile, skillLevels = null) {
+function applyProfileState(profile, skillLevels = null, factions = null) {
   currentProfile = profile || null;
   if (skillLevels) {
     currentSkillLevels = skillLevels;
   } else if (!currentProfile) {
     currentSkillLevels = createDefaultSkillLevels();
   }
+  if (factions) {
+    currentFactions = factions;
+  } else if (!currentProfile) {
+    currentFactions = createDefaultFactionMastery();
+  }
   const bgId = currentProfile ? currentProfile.selectedBg : authClient.getGuestBackground();
   sceneManager.setBackground(bgId);
   profileUI.setProfile(currentProfile, bgId);
-  skillUpgradeUI.setState({ profile: currentProfile, skillLevels: currentSkillLevels });
+  lobbyUI.setFactionMastery(currentFactions);
+  skillUpgradeUI.setState({
+    profile: currentProfile,
+    skillLevels: currentSkillLevels,
+    factions: currentFactions,
+  });
+  tournamentUI.setContext({
+    isLoggedIn: Boolean(currentProfile),
+    selectedFactionId: lobbyUI.selectedFactionId,
+  });
   worldChatUI.setProfile(currentProfile);
   socialUI.setContext({ profile: currentProfile });
   matchEmoteUI.setAccountLevel(currentProfile?.level || 1);
@@ -322,7 +342,7 @@ async function refreshSkillLevels() {
   if (!authClient.getToken()) return;
   const res = await authClient.fetchSkills();
   if (res.ok) {
-    applyProfileState(res.profile || currentProfile, res.skillLevels);
+    applyProfileState(res.profile || currentProfile, res.skillLevels, res.factions || null);
   }
 }
 
@@ -468,6 +488,12 @@ const lobbyUI = new LobbyUI(lobbyOverlayEl, {
   initialGraphicsLevel: sceneManager.graphicsLevel,
   onChangeGraphics: applyGraphicsChange,
   onToggleAudio: handleToggleAudio,
+  onSelectFaction: (factionId) => {
+    tournamentUI.setContext({ selectedFactionId: factionId });
+    if (!currentRoom || currentRoom.status === 'waiting') {
+      sceneManager.setPlayerPerspective(factionId, { instant: false });
+    }
+  },
   onToggleVoiceChat: async () => {
     const res = await voiceManager.toggleRoomVoice();
     if (!res?.ok) {
@@ -622,10 +648,10 @@ async function handleDevGrantProgress() {
     hudUI.showFloatingToast(res.error || 'Lỗi cộng EXP/Điểm KN.');
     return;
   }
-  applyProfileState(res.profile, res.skillLevels);
+  applyProfileState(res.profile, res.skillLevels, res.factions || null);
   audioManager.play('event');
   hudUI.showFloatingToast(
-    `⚡ [DEV] +500 EXP & +10 Điểm KN → Lv.${res.level} (${res.skillPoints} ĐKN)!`,
+    `⚡ [DEV] +500 EXP & ĐKN cho Tài Khoản + 4 Giới → Lv.${res.level}!`,
     { extraClass: 'skill-toast' }
   );
 }
@@ -634,7 +660,7 @@ const skillUpgradeUI = new SkillUpgradeUI({
   onUpgradeSkill: async (faction, skillSlot) => {
     const res = await authClient.upgradeSkill(faction, skillSlot);
     if (res.ok) {
-      applyProfileState(res.profile, res.skillLevels);
+      applyProfileState(res.profile, res.skillLevels, res.factions || null);
       audioManager.play('event');
       hudUI.showFloatingToast(
         `⬆️ Đã nâng cấp kỹ năng lên Lv.${res.upgraded.newLevel}!`,
@@ -804,6 +830,39 @@ const shopUI = new ShopUI({
 const leaderboardUI = new LeaderboardUI({
   onFetch: (type) => authClient.fetchLeaderboard(type),
   onInspectProfile: (playerId) => profileModalUI.openPlayer(playerId),
+  onDevSettleSeason: async () => {
+    const res = await authClient.devSettleRankedSeason();
+    if (res?.ok && res.settled?.settled) {
+      audioManager.play('victory');
+      hudUI.showFloatingToast(
+        `🏆 [DEV] Đã chốt Mùa #${res.settled.settledSeasonNumber} & trao thưởng Top 3!`,
+        { extraClass: 'skill-toast' }
+      );
+      refreshRewardsOverview();
+    } else {
+      hudUI.showFloatingToast(res?.error || 'Không thể chốt mùa test.');
+    }
+  },
+});
+
+const tournamentUI = new TournamentUI({
+  onRefresh: async () => {
+    const res = await authClient.fetchTournament();
+    if (res?.ok) tournamentUI.setData(res.tournament);
+  },
+  onRequireLogin: () => authUI.open('login'),
+  onRegister: async (faction) => {
+    const res = await authClient.registerTournament(faction);
+    if (res?.ok) {
+      audioManager.play('event');
+      hudUI.showFloatingToast(res.message || '🏟️ Đăng ký Giải Đấu thành công!');
+    }
+    return res;
+  },
+  onUnregister: () => authClient.unregisterTournament(),
+  onDevStart: (faction) => authClient.devStartTournament(faction),
+  onSpectateRoom: (roomCode) => spectateRoomByCode(roomCode),
+  onRejoinMatch: (roomCode) => reconnectToMatch({ roomCode }),
 });
 
 const profileModalUI = new ProfileModalUI({
@@ -914,6 +973,7 @@ const profileUI = new ProfileUI(lobbyUI.getProfileSlot(), {
   onOpenFeedback: () => feedbackUI.open(),
   onOpenShop: () => shopUI.open(),
   onOpenLeaderboard: () => leaderboardUI.open('rank'),
+  onOpenTournament: () => tournamentUI.open(),
   onOpenSocial: async () => {
     await refreshSocialOverview();
     socialUI.open('friends');
@@ -1120,6 +1180,10 @@ function syncAllUI(room) {
     const meInRoom = room.players.find((p) => p.id === myId);
     if (meInRoom?.factionId) {
       skillCutIn.preloadFaction(meInRoom.factionId);
+      // Tự xoay góc nhìn bàn cờ 3D & khay xúc xắc sao cho phe mình chọn luôn ở phía dưới!
+      if (room.status === 'playing') {
+        sceneManager.setPlayerPerspective(meInRoom.factionId, { instant: false });
+      }
     }
   }
 
@@ -1197,7 +1261,7 @@ async function restoreSavedSession() {
   if (!authClient.getToken()) return;
   const res = await authClient.fetchSkills();
   if (res.ok && res.profile) {
-    applyProfileState(res.profile, res.skillLevels);
+    applyProfileState(res.profile, res.skillLevels, res.factions || null);
     await Promise.all([
       refreshMissions(),
       refreshSocialOverview(),
@@ -1277,7 +1341,12 @@ socketClient.on('game:started', (room) => {
   targetingSlot = null;
   hudUI.setProgressionSummary(null);
   hudUI.appendLog('⚔️ Trận đấu Tứ Giới Đại Chiến đã bắt đầu!', 'win');
-  sceneManager.resetCamera();
+  const meInRoom = room?.players?.find((p) => p.id === socketClient.id);
+  if (meInRoom?.factionId) {
+    sceneManager.setPlayerPerspective(meInRoom.factionId, { instant: false });
+  } else {
+    sceneManager.resetCamera();
+  }
   syncAllUI(room);
 });
 
@@ -1383,7 +1452,7 @@ socketClient.on('game:finished', (data) => {
 socketClient.on('progression:updated', (data) => {
   hudUI.setProgressionSummary(data);
   if (!data.isGuest && data.profile) {
-    applyProfileState(data.profile);
+    applyProfileState(data.profile, null, data.factions || null);
     if (typeof data.unclaimedMissions === 'number') {
       profileUI.setUnclaimedMissions(data.unclaimedMissions);
     }
@@ -1391,6 +1460,37 @@ socketClient.on('progression:updated', (data) => {
       showLevelUpCelebration(data);
     }
   }
+});
+
+// ===== PHASE 16 RANKED SEASON & TOURNAMENT REALTIME EVENTS =====
+socketClient.on('tournament:updated', (tourData) => {
+  tournamentUI.setData(tourData);
+});
+
+socketClient.on('tournament:match_ready', (info) => {
+  tournamentUI.close();
+  audioManager.play('victory');
+  hudUI.showFloatingToast(`🏟️ ${info?.label || 'Giải Đấu đã khai mạc'} — Chuẩn bị vào bàn!`, {
+    extraClass: 'skill-toast',
+  });
+});
+
+socketClient.on('tournament:champion', (info) => {
+  audioManager.play('victory');
+  hudUI.showFloatingToast(
+    `👑 QUÁN QUÂN GIẢI ĐẤU #${info?.cycleNumber}: ${info?.winnerName} (+${formatVnd(info?.prizeVnd || 5000)})!`,
+    { extraClass: 'skill-toast' }
+  );
+  refreshRewardsOverview();
+});
+
+socketClient.on('ranked:season_settled', (info) => {
+  audioManager.play('victory');
+  hudUI.showFloatingToast(
+    `🏆 Mùa Đấu Hạng #${info?.seasonNumber} đã chốt & trao thưởng Top 3 (15k/10k/5k)!`,
+    { extraClass: 'skill-toast' }
+  );
+  refreshRewardsOverview();
 });
 
 socketClient.on('chat:emoji', (data) => {

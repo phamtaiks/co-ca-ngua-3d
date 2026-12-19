@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { FACTION_LIST } from '../../../shared/factions.js';
+import { FACTIONS, FACTION_LIST } from '../../../shared/factions.js';
 import { getTrackCoord } from '../../../shared/boardLayout.js';
 import {
   getDefaultGraphicsLevel,
@@ -200,6 +200,15 @@ export class SceneManager {
 
   resetCamera() {
     this.cameraController.resetToDefault();
+  }
+
+  /**
+   * Định hướng bàn cờ 3D + khay xúc xắc sao cho phe người chơi chọn luôn nằm ngay phía dưới trước mặt.
+   */
+  setPlayerPerspective(factionId, { instant = false } = {}) {
+    const yaw = factionId ? FACTIONS[factionId]?.cameraYaw ?? 0 : 0;
+    this.cameraController.setPlayerFaction(factionId, { instant });
+    this.diceRoller.setOrientationYaw(yaw);
   }
 
   getCameraViewMode() {

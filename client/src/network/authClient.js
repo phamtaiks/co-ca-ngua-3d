@@ -425,6 +425,46 @@ class AuthClient {
     if (!this.getToken()) return { ok: false, unauthenticated: true };
     return this.request('/api/feedback/me', { method: 'GET', auth: true });
   }
+
+  // ===== PHASE 16 RANKED SEASON (2 TUẦN) & GIẢI ĐẤU 3 NGÀY (5K) =====
+  async devSettleRankedSeason() {
+    return this.request('/api/leaderboard/dev-settle-season', {
+      method: 'POST',
+      auth: true,
+      body: {},
+    });
+  }
+
+  async fetchTournament() {
+    return this.request('/api/tournament/current', {
+      method: 'GET',
+      auth: Boolean(this.getToken()),
+    });
+  }
+
+  async registerTournament(faction = 'tutien') {
+    return this.request('/api/tournament/register', {
+      method: 'POST',
+      auth: true,
+      body: { faction, deviceFingerprint: this.getDeviceFingerprint() },
+    });
+  }
+
+  async unregisterTournament() {
+    return this.request('/api/tournament/unregister', {
+      method: 'POST',
+      auth: true,
+      body: {},
+    });
+  }
+
+  async devStartTournament(faction = 'tutien') {
+    return this.request('/api/tournament/dev-start', {
+      method: 'POST',
+      auth: true,
+      body: { faction },
+    });
+  }
 }
 
 export const authClient = new AuthClient();

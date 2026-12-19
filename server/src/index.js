@@ -38,6 +38,12 @@ import profileRoutes, { recordMatchHistoryEntry } from './profileRoutes.js';
 import checkinRoutes from './checkinRoutes.js';
 import rewardsRoutes from './rewardsRoutes.js';
 import { createSocialRouter } from './socialRoutes.js';
+import { checkAndSettleRankedSeason } from './rankedSeasonEngine.js';
+import tournamentRoutes, {
+  configureTournamentHooks,
+  handleTournamentMatchFinished,
+  syncActiveTournamentCycle,
+} from './tournamentEngine.js';
 import {
   extractClientIp,
   hashIp,
@@ -144,6 +150,7 @@ app.use('/api', missionRoutes);
 app.use('/api', shopRoutes);
 app.use('/api', leaderboardRoutes);
 app.use('/api', rewardsRoutes);
+app.use('/api', tournamentRoutes);
 
 const httpServer = http.createServer(app);
 const io = new Server(httpServer, {
@@ -290,6 +297,7 @@ async function startRoomMatch(room) {
     if (!p.isBot && p.playerId) {
       const fresh = await loadPlayerSkillData(p.playerId);
       p.accountLevel = fresh.level;
+      p.factionLevel = fresh.factions?.[p.factionId]?.level || 1;
       p.skillLevels = fresh.skillLevels?.[p.factionId] || { 1: 1, 2: 1 };
       p.rankPoints = fresh.profile?.rankPoints || 0;
       p.equippedDice = await getActiveEquippedDiceForPlayer(
@@ -554,6 +562,7 @@ function serializeRoom(room) {
     isPublic: room.isPublic !== false,
     isRanked: Boolean(room.isRanked),
     balancedMode: Boolean(room.balancedMode),
+    tournamentLabel: room.tournamentMeta?.label || null,
     status: room.status,
     spectatorCount: room.spectators ? room.spectators.size : 0,
     roundNumber: room.roundNumber || 1,
@@ -573,6 +582,7 @@ function serializeRoom(room) {
       id: p.id,
       playerId: p.playerId || null,
       accountLevel: p.accountLevel || 1,
+      factionLevel: p.factionLevel || 1,
       rankPoints: p.rankPoints || 0,
       rankTier: getRankTier(p.rankPoints || 0),
       equippedDice: p.equippedDice || 'classic',
@@ -941,10 +951,28 @@ function performMove(room, player, move) {
           }
         }
 
-        // Thanh toán cược điểm thưởng Thắng/Thua 500đ & giới hạn 10 lượt/ngày (có chống clone IP/thiết bị)
-        const stakeMap = await settleMatchRewardStake(room, standings);
+        // Nếu là trận Giải Đấu Loại Trực Tiếp -> tự tiến nhánh Bán Kết -> Chung Kết -> Trao 5k
+        if (room.tournamentMeta) {
+          const playerBySocketId = new Map(room.players.map((rp) => [rp.id, rp]));
+          const enrichedStandings = standings.map((st) => {
+            const rp = playerBySocketId.get(st.playerId);
+            return {
+              ...st,
+              accountPlayerId: rp?.playerId || null,
+              isBot: Boolean(rp?.isBot),
+            };
+          });
+          handleTournamentMatchFinished(room.tournamentMeta, enrichedStandings).catch((err) =>
+            console.error('[Tournament] finish hook error:', err)
+          );
+        }
 
-        // Cộng EXP, Vàng, Điểm Rank, lên cấp & cập nhật tiến độ Nhiệm Vụ + Thống kê trọn đời cho người chơi đã đăng nhập
+        // Thanh toán cược điểm thưởng Thắng/Thua 500đ & giới hạn 10 lượt/ngày (bỏ qua nếu là trận Giải Đấu)
+        const stakeMap = room.tournamentMeta
+          ? new Map()
+          : await settleMatchRewardStake(room, standings);
+
+        // Cộng EXP (tài khoản + cày riêng từng Giới), Vàng, Điểm Rank, lên cấp & cập nhật tiến độ Nhiệm Vụ
         for (const p of room.players) {
           if (p.isBot) continue;
           const isWinner = p.factionId === result.winnerFactionId;
@@ -958,6 +986,7 @@ function performMove(room, player, move) {
               placement,
               kicksCount,
               isRanked: Boolean(room.isRanked),
+              factionId: p.factionId,
             });
             const missionSummary = await recordMatchMissions(p.playerId, {
               isWinner,
@@ -2034,6 +2063,141 @@ setInterval(async () => {
   }
 }, 30000);
 
+// Kết nối Hook tạo phòng đấu tự động cho Giải Đấu Loại Trực Tiếp 3 Ngày (5k)
+async function spawnTournamentMatchRoom({ tournamentId, stage, label, participants }) {
+  const code = generateRoomCode();
+  const room = {
+    code,
+    hostId: null,
+    isPublic: true,
+    isRanked: false,
+    balancedMode: true, // Giải đấu luôn Cân Bằng tuyệt đối (tắt buff xúc xắc, khóa Skill Lv.1)
+    tournamentMeta: { tournamentId, stage, label },
+    status: 'waiting',
+    spectators: new Set(),
+    roundNumber: 1,
+    activeEvent: null,
+    boardTraps: [],
+    turnIndex: 0,
+    turnPhase: 'waiting_roll',
+    lastRoll: null,
+    validMoves: [],
+    winner: null,
+    gameState: null,
+    timers: new Set(),
+    players: [],
+  };
+
+  const usedFactions = new Set();
+  const attachedSockets = [];
+
+  for (let i = 0; i < participants.length && i < 4; i++) {
+    const part = participants[i];
+    const preferred = FACTION_IDS.includes(part.faction) && !usedFactions.has(part.faction)
+      ? part.faction
+      : FACTION_IDS.find((id) => !usedFactions.has(id));
+    if (!preferred) break;
+    usedFactions.add(preferred);
+
+    if (part.isBot) {
+      room.players.push({
+        id: `bot_${preferred}_${code}`,
+        playerId: null,
+        accountLevel: 10,
+        factionLevel: 5,
+        rankPoints: 0,
+        equippedDice: 'classic',
+        equippedTrail: 'none',
+        skillLevels: { 1: 1, 2: 1 },
+        name: part.displayName || `Bot ${FACTIONS[preferred].shortName}`,
+        factionId: preferred,
+        rage: 0,
+        silencedTurns: 0,
+        kicksCount: 0,
+        skillsCastCount: 0,
+        isBot: true,
+      });
+      continue;
+    }
+
+    // Tìm socket đang online của thí sinh
+    let foundSock = null;
+    for (const s of io.sockets.sockets.values()) {
+      if (s.data?.playerId === part.playerId) {
+        foundSock = s;
+        break;
+      }
+    }
+
+    const rTok = foundSock?.data?.reconnectToken || crypto.randomBytes(8).toString('hex');
+    const seatId = foundSock ? foundSock.id : `tour_seat_${part.playerId}`;
+    if (!room.hostId) room.hostId = seatId;
+
+    room.players.push({
+      id: seatId,
+      playerId: part.playerId,
+      reconnectToken: rTok,
+      accountLevel: 1,
+      factionLevel: 1,
+      rankPoints: 0,
+      equippedDice: 'classic',
+      equippedTrail: 'none',
+      skillLevels: { 1: 1, 2: 1 },
+      name: part.displayName || 'Chiến Binh',
+      factionId: preferred,
+      rage: 0,
+      silencedTurns: 0,
+      kicksCount: 0,
+      skillsCastCount: 0,
+      isBot: false,
+      disconnected: !foundSock,
+    });
+
+    if (foundSock) {
+      leaveCurrentRoom(foundSock, 'tournament_transfer');
+      leaveSpectatingRoom(foundSock);
+      removeSocketFromMatchmaking(foundSock.id);
+      foundSock.join(code);
+      foundSock.data.roomCode = code;
+      attachedSockets.push(foundSock);
+    }
+  }
+
+  if (!room.hostId && room.players[0]) {
+    room.hostId = room.players[0].id;
+  }
+
+  rooms.set(code, room);
+  for (const s of attachedSockets) {
+    s.emit('tournament:match_ready', { roomCode: code, stage, label });
+  }
+  await startRoomMatch(room);
+  return room;
+}
+
+configureTournamentHooks({
+  io,
+  emitToPlayer,
+  spawnTournamentMatchRoom,
+});
+
+// Kiểm tra tự động chốt mùa Đấu Hạng 2 tuần & chu kỳ Giải Đấu 3 ngày mỗi 5 phút
+setInterval(() => {
+  checkAndSettleRankedSeason({
+    onSettled: (res) => {
+      if (res?.settled) {
+        io.emit('ranked:season_settled', {
+          seasonNumber: res.settledSeasonNumber,
+          payouts: res.payouts,
+        });
+      }
+    },
+  }).catch(() => {});
+  syncActiveTournamentCycle().catch(() => {});
+}, 5 * 60 * 1000);
+
 httpServer.listen(PORT, () => {
   console.log(`🚀 Server Cờ Cá Ngựa 3D: Tứ Giới Đại Chiến đang chạy tại http://localhost:${PORT}`);
+  checkAndSettleRankedSeason().catch(() => {});
+  syncActiveTournamentCycle().catch(() => {});
 });

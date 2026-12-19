@@ -14,9 +14,9 @@ export const SKILLS_BY_FACTION = {
       requiresTarget: true,
       targetType: 'enemy_track',
       cardImage: '/cards/skill_tutien.png',
-      shortDesc: 'Khóa chân địch 1 lượt & đẩy lùi theo cấp.',
+      shortDesc: 'Khóa chân địch 1 lượt & đẩy lùi mạnh theo cấp.',
       scaling: {
-        pushBack: [1, 2, 3, 4, 5],
+        pushBack: [3, 4, 5, 6, 7],
         lockTurns: [1, 1, 1, 1, 1],
       },
       statLines(level) {
@@ -40,8 +40,8 @@ export const SKILLS_BY_FACTION = {
       cardImage: '/cards/skill2_tutien.png',
       shortDesc: 'Bọc khiên phản đòn cho quân mình: chặn đá & hất lùi kẻ lao vào.',
       scaling: {
-        shieldTurns: [1, 1, 1, 2, 2],
-        counterPush: [1, 2, 3, 4, 5],
+        shieldTurns: [1, 1, 2, 2, 2],
+        counterPush: [2, 3, 4, 5, 6],
       },
       statLines(level) {
         const idx = clampIdx(level);
@@ -64,16 +64,19 @@ export const SKILLS_BY_FACTION = {
       requiresTarget: true,
       targetType: 'enemy_track',
       cardImage: '/cards/skill_suthi.png',
-      shortDesc: 'Hất văng mục tiêu về chuồng & sóng nổ đẩy lùi địch bán kính 2 ô.',
+      shortDesc:
+        'Giáng thiên thạch đẩy lùi mục tiêu chính cực mạnh (hất về chuồng nếu ở 10 ô đầu) + sóng nổ bán kính 2 ô.',
       scaling: {
-        aoePush: [1, 2, 3, 4, 5],
+        mainPush: [5, 6, 7, 8, 9],
+        executeThreshold: [10, 10, 10, 10, 10],
+        aoePush: [1, 2, 2, 3, 4],
         aoeRadius: [2, 2, 2, 2, 2],
       },
       statLines(level) {
         const idx = clampIdx(level);
         return [
-          { label: 'Bán kính sóng nổ', value: `${this.scaling.aoeRadius[idx]} ô` },
-          { label: 'Đẩy lùi xung quanh', value: `${this.scaling.aoePush[idx]} ô` },
+          { label: 'Đẩy lùi mục tiêu chính', value: `${this.scaling.mainPush[idx]} ô (≤10 ô: về chuồng)` },
+          { label: 'Sóng nổ (bán kính 2 ô)', value: `Đẩy lùi ${this.scaling.aoePush[idx]} ô` },
         ];
       },
     },
@@ -90,7 +93,7 @@ export const SKILLS_BY_FACTION = {
       cardImage: '/cards/skill2_suthi.png',
       shortDesc: 'Đặt bẫy dung nham 3 vòng trên đường chính: nổ đẩy lùi & đốt Nộ địch.',
       scaling: {
-        trapPush: [1, 2, 3, 4, 5],
+        trapPush: [2, 3, 4, 5, 6],
         rageDrain: [10, 15, 20, 25, 30],
         durationRounds: [3, 3, 3, 3, 3],
       },
@@ -117,7 +120,7 @@ export const SKILLS_BY_FACTION = {
       cardImage: '/cards/skill_robot.png',
       shortDesc: 'Phóng thẳng quân mình vượt vật cản, đáp trúng địch là đá về chuồng.',
       scaling: {
-        dashSteps: [2, 3, 4, 5, 6],
+        dashSteps: [3, 4, 5, 6, 7],
       },
       statLines(level) {
         const idx = clampIdx(level);
@@ -135,16 +138,17 @@ export const SKILLS_BY_FACTION = {
       requiresTarget: true,
       targetType: 'enemy_player_or_piece',
       cardImage: '/cards/skill2_robot.png',
-      shortDesc: 'Rút Nộ đối thủ và khóa không cho tung kỹ năng trong 1 lượt.',
+      shortDesc: 'Rút Nộ đối thủ, khóa kỹ năng 1 lượt & giật lùi quân dẫn đầu của đối thủ.',
       scaling: {
-        rageDrain: [15, 25, 35, 45, 55],
+        rageDrain: [20, 25, 30, 35, 45],
         silenceTurns: [1, 1, 1, 1, 1],
+        leaderPush: [1, 1, 2, 2, 3],
       },
       statLines(level) {
         const idx = clampIdx(level);
         return [
           { label: 'Rút Nộ địch', value: `-${this.scaling.rageDrain[idx]} Nộ` },
-          { label: 'Câm lặng kỹ năng', value: `${this.scaling.silenceTurns[idx]} lượt` },
+          { label: 'Câm lặng + Giật lùi', value: `${this.scaling.silenceTurns[idx]} lượt • -${this.scaling.leaderPush[idx]} ô` },
         ];
       },
     },
@@ -163,8 +167,8 @@ export const SKILLS_BY_FACTION = {
       cardImage: '/cards/skill_vutru.png',
       shortDesc: 'Tự hút quân địch dẫn đầu gần cửa chuồng nhất lùi lại & cướp Nộ.',
       scaling: {
-        pullBack: [1, 2, 3, 4, 5],
-        rageSteal: [10, 15, 20, 25, 30],
+        pullBack: [3, 4, 5, 6, 7],
+        rageSteal: [15, 20, 25, 30, 35],
       },
       statLines(level) {
         const idx = clampIdx(level);
@@ -187,7 +191,7 @@ export const SKILLS_BY_FACTION = {
       cardImage: '/cards/skill2_vutru.png',
       shortDesc: 'Dịch chuyển quân mình xuyên vật cản, bỏ qua bẫy dung nham (đáp trúng vẫn đá địch).',
       scaling: {
-        teleportSteps: [1, 2, 3, 4, 5],
+        teleportSteps: [2, 2, 3, 4, 4],
       },
       statLines(level) {
         const idx = clampIdx(level);
@@ -226,6 +230,28 @@ export function createDefaultSkillLevels() {
   const map = {};
   for (const factionId of Object.keys(SKILLS_BY_FACTION)) {
     map[factionId] = { 1: 1, 2: 1 };
+  }
+  return map;
+}
+
+export function getExpForNextFactionLevel(level = 1) {
+  const lv = Math.max(1, Number(level) || 1);
+  return 80 + (lv - 1) * 40;
+}
+
+export function createDefaultFactionMastery() {
+  const map = {};
+  for (const factionId of Object.keys(SKILLS_BY_FACTION)) {
+    map[factionId] = {
+      faction: factionId,
+      level: 1,
+      exp: 0,
+      nextLevelExp: getExpForNextFactionLevel(1),
+      skillPoints: 0,
+      matches: 0,
+      wins: 0,
+      kicks: 0,
+    };
   }
   return map;
 }

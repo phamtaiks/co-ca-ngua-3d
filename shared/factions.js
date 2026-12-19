@@ -19,8 +19,9 @@ export const FACTIONS = {
     requiresTarget: true,
     targetType: 'enemy_track',
     ultimateName: 'Vạn Kiếm Quy Tông',
-    ultimateDesc: 'Chọn 1 quân địch trên đường chính: khóa chân 1 lượt và đẩy lùi 2 ô.',
+    ultimateDesc: 'Chọn 1 quân địch trên đường chính: khóa chân 1 lượt và đẩy lùi 3–7 ô.',
     corner: 'top-left',
+    cameraYaw: -Math.PI / 2,
     stableCenter: { x: -4.5, z: -4.5 },
     stableSlots: [
       { x: -5.5, z: -5.5 },
@@ -49,8 +50,9 @@ export const FACTIONS = {
     requiresTarget: true,
     targetType: 'enemy_track',
     ultimateName: 'Thiên Thạch Phần Thiên',
-    ultimateDesc: 'Chọn 1 quân địch: hất văng về chuồng và đẩy lùi địch bán kính 2 ô lùi 2 bước.',
+    ultimateDesc: 'Giáng thiên thạch đẩy lùi mạnh 5–9 ô (hất về chuồng nếu ở 10 ô đầu) + sóng nổ bán kính 2 ô.',
     corner: 'top-right',
+    cameraYaw: Math.PI,
     stableCenter: { x: 4.5, z: -4.5 },
     stableSlots: [
       { x: 3.5, z: -5.5 },
@@ -79,8 +81,9 @@ export const FACTIONS = {
     requiresTarget: true,
     targetType: 'own_track',
     ultimateName: 'Xung Điện Plasma',
-    ultimateDesc: 'Chọn 1 quân mình: phóng vọt tiến lên 4 ô xuyên vật cản, đá địch nếu đáp trúng.',
+    ultimateDesc: 'Chọn 1 quân mình: phóng vọt tiến lên 3–7 ô xuyên vật cản, đá địch nếu đáp trúng.',
     corner: 'bottom-right',
+    cameraYaw: Math.PI / 2,
     stableCenter: { x: 4.5, z: 4.5 },
     stableSlots: [
       { x: 3.5, z: 3.5 },
@@ -109,8 +112,9 @@ export const FACTIONS = {
     requiresTarget: false,
     targetType: 'auto_leader_enemy',
     ultimateName: 'Hố Đen Tinh Hà',
-    ultimateDesc: 'Tự động hút quân địch dẫn đầu gần cửa chuồng nhất lùi 5 ô và cướp 25 Nộ.',
+    ultimateDesc: 'Tự động hút quân địch dẫn đầu gần cửa chuồng nhất lùi 3–7 ô và cướp 15–35 Nộ.',
     corner: 'bottom-left',
+    cameraYaw: 0,
     stableCenter: { x: -4.5, z: 4.5 },
     stableSlots: [
       { x: -5.5, z: 3.5 },

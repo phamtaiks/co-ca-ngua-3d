@@ -1,5 +1,6 @@
 import { FACTIONS, FACTION_LIST } from '../../../shared/factions.js';
 import {
+  createDefaultFactionMastery,
   createDefaultSkillLevels,
   getFactionSkills,
   MAX_SKILL_LEVEL,
@@ -12,6 +13,7 @@ export class SkillUpgradeUI {
     this.activeFactionId = FACTION_LIST[0].id;
     this.profile = null;
     this.skillLevels = createDefaultSkillLevels();
+    this.factions = createDefaultFactionMastery();
     this.busy = false;
 
     this.createModal();
@@ -50,9 +52,14 @@ export class SkillUpgradeUI {
     });
   }
 
-  setState({ profile, skillLevels }) {
+  setState({ profile, skillLevels, factions }) {
     this.profile = profile || null;
     this.skillLevels = skillLevels || createDefaultSkillLevels();
+    if (factions) {
+      this.factions = factions;
+    } else if (!this.profile) {
+      this.factions = createDefaultFactionMastery();
+    }
     if (!this.modalEl.classList.contains('hidden')) {
       this.render();
     }
@@ -70,19 +77,33 @@ export class SkillUpgradeUI {
 
   render() {
     const accountLevel = this.profile?.level || 1;
-    const skillPoints = this.profile?.skillPoints || 0;
+    const sharedSkillPoints = this.profile?.skillPoints || 0;
     const isGuest = !this.profile;
+    const activeFaction = FACTIONS[this.activeFactionId];
+    const fm = this.factions?.[this.activeFactionId] || {
+      level: 1,
+      exp: 0,
+      nextLevelExp: 80,
+      skillPoints: 0,
+      matches: 0,
+      wins: 0,
+    };
+    const totalUsablePoints = (fm.skillPoints || 0) + sharedSkillPoints;
+    const fmPct = Math.min(100, Math.round((fm.exp / Math.max(1, fm.nextLevelExp || 80)) * 100));
 
     this.metaEl.innerHTML = isGuest
-      ? `<span>Chế độ Khách (Lv.1) — Đăng nhập để tích Điểm Kỹ Năng & nâng cấp vĩnh viễn.</span>`
+      ? `<span>Chế độ Khách — Đăng nhập để cày riêng 4 Giới (chơi giới nào lên cấp giới đó) & nâng kỹ năng vĩnh viễn.</span>`
       : `
-        <span class="level-badge" style="font-size:11px; padding:2px 8px;">Lv.${accountLevel}</span>
-        <span class="skill-pts-badge">✦ ${skillPoints} Điểm Kỹ Năng</span>
-        <span style="color:#94a3b8; font-size:11px;">Skill 2 mở khóa ở Lv.${SKILL_SLOT_2_UNLOCK_LEVEL}</span>
+        <span class="level-badge" style="font-size:11px; padding:2px 8px; border-color:${activeFaction.hexColor};">
+          ${activeFaction.icon} ${activeFaction.shortName} Lv.${fm.level}
+        </span>
+        <span class="skill-pts-badge">✦ ${fm.skillPoints || 0} ĐKN ${activeFaction.shortName}</span>
+        ${sharedSkillPoints > 0 ? `<span class="skill-pts-badge" style="opacity:0.82;">+${sharedSkillPoints} ĐKN Chung</span>` : ''}
+        <span style="color:#94a3b8; font-size:11px;">EXP giới: ${fm.exp}/${fm.nextLevelExp} (${fmPct}%) • Mở Skill 2 ở Giới Lv.${SKILL_SLOT_2_UNLOCK_LEVEL}</span>
         ${
           typeof window !== 'undefined' &&
           new URLSearchParams(window.location.search).get('dev') === '1'
-            ? `<button id="skill-dev-grant-btn" type="button" class="btn btn-bot" style="padding:3px 9px; font-size:11px;">⚡ +500 EXP & +10 Điểm KN</button>`
+            ? `<button id="skill-dev-grant-btn" type="button" class="btn btn-bot" style="padding:3px 9px; font-size:11px;">⚡ +EXP & ĐKN 4 Giới</button>`
             : ''
         }
       `;
@@ -92,9 +113,10 @@ export class SkillUpgradeUI {
       devBtn.addEventListener('click', () => this.handlers.onDevGrantProgress?.());
     }
 
-    // 4 tab theo 4 phe
+    // 4 tab theo 4 phe kèm Cấp riêng của từng giới
     this.tabsEl.innerHTML = '';
     for (const f of FACTION_LIST) {
+      const fInfo = this.factions?.[f.id] || { level: 1, skillPoints: 0 };
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `skill-tab-btn ${this.activeFactionId === f.id ? 'active' : ''}`;
@@ -102,7 +124,7 @@ export class SkillUpgradeUI {
         btn.style.borderColor = f.hexColor;
         btn.style.color = f.hexColor;
       }
-      btn.textContent = `${f.icon} ${f.shortName}`;
+      btn.textContent = `${f.icon} ${f.shortName} (Lv.${fInfo.level})`;
       btn.addEventListener('click', () => {
         this.activeFactionId = f.id;
         this.errorEl.textContent = '';
@@ -118,9 +140,9 @@ export class SkillUpgradeUI {
 
     for (const sk of skills) {
       const curLv = this.skillLevels?.[this.activeFactionId]?.[sk.slot] || 1;
-      const isLocked = sk.slot === 2 && accountLevel < sk.unlockLevel;
+      const isLocked = sk.slot === 2 && fm.level < sk.unlockLevel;
       const isMax = curLv >= MAX_SKILL_LEVEL;
-      const canUpgrade = !isGuest && !isLocked && !isMax && skillPoints >= 1 && !this.busy;
+      const canUpgrade = !isGuest && !isLocked && !isMax && totalUsablePoints >= 1 && !this.busy;
 
       const curStats = sk.statLines(curLv);
       const nextStats = !isMax ? sk.statLines(curLv + 1) : null;
@@ -174,11 +196,11 @@ export class SkillUpgradeUI {
             isGuest
               ? '🔑 Đăng nhập để nâng cấp'
               : isLocked
-                ? `🔒 Mở khóa khi đạt Lv.${sk.unlockLevel}`
+                ? `🔒 Cày ${faction.shortName} lên Lv.${sk.unlockLevel}`
                 : isMax
                   ? '✦ Đã đạt cấp tối đa (Lv.5)'
-                  : skillPoints < 1
-                    ? 'Thiếu Điểm Kỹ Năng (cần 1)'
+                  : totalUsablePoints < 1
+                    ? `Thiếu ĐKN ${faction.shortName} (cày thêm trận)`
                     : `⬆️ Nâng Cấp lên Lv.${curLv + 1} (-1 Điểm)`
           }
         </button>

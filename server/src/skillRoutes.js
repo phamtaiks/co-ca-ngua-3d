@@ -1,13 +1,19 @@
 import express from 'express';
-import { FACTION_IDS } from '../../shared/factions.js';
+import { FACTIONS, FACTION_IDS } from '../../shared/factions.js';
 import {
+  createDefaultFactionMastery,
   createDefaultSkillLevels,
   MAX_SKILL_LEVEL,
   SKILL_SLOT_2_UNLOCK_LEVEL,
 } from '../../shared/skills.js';
 import { isSupabaseConfigured, supabase } from './db/supabase.js';
 import { verifyAuthToken } from './authRoutes.js';
-import { applyExpGain, formatPublicProfile } from './progressionEngine.js';
+import {
+  applyExpGain,
+  awardFactionProgression,
+  fetchPlayerFactions,
+  formatPublicProfile,
+} from './progressionEngine.js';
 
 const router = express.Router();
 
@@ -40,6 +46,7 @@ export async function loadPlayerSkillData(playerId) {
     level: 1,
     skillPoints: 0,
     skillLevels: createDefaultSkillLevels(),
+    factions: createDefaultFactionMastery(),
     profile: null,
   };
 
@@ -47,10 +54,12 @@ export async function loadPlayerSkillData(playerId) {
     return defaults;
   }
 
-  const [{ data: playerRow, error: pErr }, { data: skillRows, error: sErr }] = await Promise.all([
-    supabase.from('players').select('*').eq('id', playerId).maybeSingle(),
-    supabase.from('player_skills').select('*').eq('player_id', playerId),
-  ]);
+  const [{ data: playerRow, error: pErr }, { data: skillRows, error: sErr }, factions] =
+    await Promise.all([
+      supabase.from('players').select('*').eq('id', playerId).maybeSingle(),
+      supabase.from('player_skills').select('*').eq('player_id', playerId),
+      fetchPlayerFactions(playerId),
+    ]);
 
   if (pErr || !playerRow) {
     return defaults;
@@ -72,6 +81,7 @@ export async function loadPlayerSkillData(playerId) {
     level: Math.max(1, Number(playerRow.level) || 1),
     skillPoints: Math.max(0, Number(playerRow.skill_points) || 0),
     skillLevels,
+    factions,
     profile: formatPublicProfile(playerRow),
   };
 }
@@ -90,6 +100,7 @@ router.get('/skills/me', requireSupabase, requireAuth, async (req, res) => {
       level: data.level,
       skillPoints: data.skillPoints,
       skillLevels: data.skillLevels,
+      factions: data.factions,
       profile: data.profile,
     });
   } catch (err) {
@@ -119,17 +130,21 @@ router.post('/skills/upgrade', requireSupabase, requireAuth, async (req, res) =>
       return res.status(404).json({ ok: false, error: 'Không tìm thấy tài khoản.' });
     }
 
-    if (skillSlot === 2 && current.level < SKILL_SLOT_2_UNLOCK_LEVEL) {
+    const factionState = current.factions?.[faction] || { level: 1, skillPoints: 0 };
+    const factionName = FACTIONS[faction]?.shortName || faction;
+
+    if (skillSlot === 2 && factionState.level < SKILL_SLOT_2_UNLOCK_LEVEL) {
       return res.status(403).json({
         ok: false,
-        error: `Cần đạt Lv.${SKILL_SLOT_2_UNLOCK_LEVEL} để mở khóa và nâng cấp Kỹ năng 2!`,
+        error: `Cần cày giới ${factionName} đạt Lv.${SKILL_SLOT_2_UNLOCK_LEVEL} (hiện Lv.${factionState.level}) để mở khóa & nâng cấp Kỹ năng 2!`,
       });
     }
 
-    if (current.skillPoints < 1) {
+    const useFactionSp = factionState.skillPoints >= 1;
+    if (!useFactionSp && current.skillPoints < 1) {
       return res.status(400).json({
         ok: false,
-        error: 'Bạn không đủ Điểm Kỹ Năng (cần ít nhất 1 điểm).',
+        error: `Bạn không đủ Điểm Kỹ Năng ${factionName} (hoặc Điểm KN chung) để nâng cấp!`,
       });
     }
 
@@ -159,14 +174,30 @@ router.post('/skills/upgrade', requireSupabase, requireAuth, async (req, res) =>
       return res.status(500).json({ ok: false, error: 'Không thể lưu cấp độ kỹ năng mới.' });
     }
 
-    const { error: decErr } = await supabase
-      .from('players')
-      .update({ skill_points: current.skillPoints - 1 })
-      .eq('id', req.auth.playerId);
+    if (useFactionSp) {
+      const { error: decF } = await supabase
+        .from('player_factions')
+        .update({
+          skill_points: Math.max(0, factionState.skillPoints - 1),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('player_id', req.auth.playerId)
+        .eq('faction', faction);
 
-    if (decErr) {
-      console.error('[Skills] Decrement skill_points error:', decErr.message);
-      return res.status(500).json({ ok: false, error: 'Lỗi trừ Điểm Kỹ Năng.' });
+      if (decF) {
+        console.error('[Skills] Decrement faction skill_points error:', decF.message);
+        return res.status(500).json({ ok: false, error: 'Lỗi trừ Điểm Kỹ Năng của giới.' });
+      }
+    } else {
+      const { error: decErr } = await supabase
+        .from('players')
+        .update({ skill_points: Math.max(0, current.skillPoints - 1) })
+        .eq('id', req.auth.playerId);
+
+      if (decErr) {
+        console.error('[Skills] Decrement skill_points error:', decErr.message);
+        return res.status(500).json({ ok: false, error: 'Lỗi trừ Điểm Kỹ Năng.' });
+      }
     }
 
     const updated = await loadPlayerSkillData(req.auth.playerId);
@@ -176,6 +207,7 @@ router.post('/skills/upgrade', requireSupabase, requireAuth, async (req, res) =>
       level: updated.level,
       skillPoints: updated.skillPoints,
       skillLevels: updated.skillLevels,
+      factions: updated.factions,
       profile: updated.profile,
     });
   } catch (err) {
@@ -216,6 +248,16 @@ router.post('/dev/grant-progress', requireSupabase, requireAuth, async (req, res
       return res.status(500).json({ ok: false, error: 'Không thể cộng EXP/Điểm KN test.' });
     }
 
+    // Đồng thời cộng EXP & Điểm KN test cho các giới (mặc định cả 4 giới nếu không chỉ định)
+    const reqFaction = String(req.body?.faction || '').trim();
+    const targetFactions = FACTION_IDS.includes(reqFaction) ? [reqFaction] : FACTION_IDS;
+    for (const fid of targetFactions) {
+      await awardFactionProgression(req.auth.playerId, fid, {
+        extraExp: 450,
+        extraSkillPoints: 4,
+      });
+    }
+
     const updated = await loadPlayerSkillData(req.auth.playerId);
     return res.json({
       ok: true,
@@ -227,6 +269,7 @@ router.post('/dev/grant-progress', requireSupabase, requireAuth, async (req, res
       level: updated.level,
       skillPoints: updated.skillPoints,
       skillLevels: updated.skillLevels,
+      factions: updated.factions,
       profile: updated.profile,
     });
   } catch (err) {

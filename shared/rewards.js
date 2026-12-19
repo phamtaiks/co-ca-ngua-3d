@@ -23,9 +23,22 @@ export const REWARD_RULES = {
   DAILY_AD_MATCHES_MAX: 5,
   DAILY_TOTAL_MATCHES_MAX: 10,
 
-  // Đổi thưởng min 100k (100k / 200k / 300k)
-  MIN_REDEEM_VND: 100000,
-  REDEEM_TIERS: [100000, 200000, 300000],
+  // Đổi thưởng min 200k (200k / 300k / 400k — đã bỏ mốc 100k)
+  MIN_REDEEM_VND: 200000,
+  REDEEM_TIERS: [200000, 300000, 400000],
+
+  // Đấu Hạng mùa 2 tuần (14 ngày): Top 1 = 15k, Top 2 = 10k, Top 3 = 5k
+  RANKED_SEASON_DAYS: 14,
+  RANKED_SEASON_PRIZES: {
+    1: 15000,
+    2: 10000,
+    3: 5000,
+  },
+
+  // Giải đấu Loại Trực Tiếp 3 ngày / lần: 8 người thật (2 Bán Kết -> 1 Chung Kết), Quán Quân +5.000đ
+  TOURNAMENT_CYCLE_DAYS: 3,
+  TOURNAMENT_PRIZE_VND: 5000,
+  TOURNAMENT_MAX_PLAYERS: 8,
 
   // Ngưỡng chống clone / gian lận
   MAX_ACCOUNTS_PER_DEVICE: 5,

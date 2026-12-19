@@ -1,11 +1,13 @@
 import { FACTIONS, FACTION_LIST } from '../../../shared/factions.js';
 import { getCosmeticTierByLevel } from '../../../shared/cosmetics.js';
+import { createDefaultFactionMastery } from '../../../shared/skills.js';
 
 export class LobbyUI {
   constructor(rootEl, handlers) {
     this.rootEl = rootEl;
     this.handlers = handlers;
     this.selectedFactionId = FACTION_LIST[0].id;
+    this.factionMastery = createDefaultFactionMastery();
     this.graphicsLevel = handlers.initialGraphicsLevel || 'medium';
 
     this.renderShell();
@@ -318,28 +320,50 @@ export class LobbyUI {
     });
   }
 
+  setFactionMastery(factions) {
+    this.factionMastery = factions || createDefaultFactionMastery();
+    this.renderFactionCards();
+  }
+
   renderFactionCards() {
     this.factionGrid.innerHTML = '';
 
     for (const f of FACTION_LIST) {
       const isSelected = this.selectedFactionId === f.id;
+      const fm = this.factionMastery?.[f.id] || {
+        level: 1,
+        exp: 0,
+        nextLevelExp: 80,
+        skillPoints: 0,
+        wins: 0,
+        matches: 0,
+      };
+      const pct = Math.min(100, Math.round((fm.exp / Math.max(1, fm.nextLevelExp || 80)) * 100));
+
       const card = document.createElement('button');
       card.type = 'button';
       card.className = `faction-card ${isSelected ? 'selected' : ''}`;
-      card.title = `${f.name} — ${f.ultimateName}: ${f.ultimateDesc}`;
+      card.title = `${f.name} (Cấp Giới Lv.${fm.level} • ${fm.wins} thắng/${fm.matches} trận) — ${f.ultimateName}: ${f.ultimateDesc}`;
       card.style.setProperty('--faction-color', f.hexColor);
       card.style.setProperty('--faction-glow', `${f.hexColor}88`);
 
       card.innerHTML = `
         <div class="faction-card-poster" style="background: linear-gradient(145deg, ${f.hexColor}44, #090e1c 88%);">
           <img src="${f.cardImage}" alt="${f.name} - ${f.ultimateName}" loading="eager" />
+          <span class="faction-card-lv-badge" style="border-color:${f.hexColor};">
+            Lv.${fm.level}${fm.skillPoints > 0 ? ` • +${fm.skillPoints}Đ` : ''}
+          </span>
           <span class="faction-card-check" aria-hidden="true">✓</span>
+          <div class="faction-card-mastery-bar" title="EXP giới ${f.shortName}: ${fm.exp}/${fm.nextLevelExp}">
+            <div class="faction-card-mastery-fill" style="width:${pct}%; background:${f.hexColor};"></div>
+          </div>
         </div>
       `;
 
       card.addEventListener('click', () => {
         this.selectedFactionId = f.id;
         this.renderFactionCards();
+        this.handlers.onSelectFaction?.(f.id);
       });
 
       this.factionGrid.appendChild(card);

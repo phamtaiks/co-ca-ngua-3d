@@ -1,5 +1,10 @@
 import { BACKGROUND_LIST, getExpForNextLevel } from '../../shared/backgrounds.js';
 import { getCosmeticTierByLevel, getNewlyUnlockedTiers } from '../../shared/cosmetics.js';
+import { FACTION_IDS } from '../../shared/factions.js';
+import {
+  createDefaultFactionMastery,
+  getExpForNextFactionLevel,
+} from '../../shared/skills.js';
 import {
   calculateMatchGold,
   calculateRankedDelta,
@@ -99,11 +104,122 @@ export function formatPublicProfile(row) {
 }
 
 /**
+ * Đọc tiến độ cày riêng của cả 4 Giới cho 1 tài khoản (tự fallback về mặc định nếu chưa chạy schema phase 16).
+ */
+export async function fetchPlayerFactions(playerId) {
+  const map = createDefaultFactionMastery();
+  if (!playerId || !isSupabaseConfigured || !supabase) return map;
+
+  try {
+    const { data: rows, error } = await supabase
+      .from('player_factions')
+      .select('*')
+      .eq('player_id', playerId);
+
+    if (error || !Array.isArray(rows)) return map;
+
+    for (const r of rows) {
+      if (!FACTION_IDS.includes(r.faction)) continue;
+      const lv = Math.max(1, Number(r.level) || 1);
+      map[r.faction] = {
+        faction: r.faction,
+        level: lv,
+        exp: Math.max(0, Number(r.exp) || 0),
+        nextLevelExp: getExpForNextFactionLevel(lv),
+        skillPoints: Math.max(0, Number(r.skill_points) || 0),
+        matches: Math.max(0, Number(r.matches) || 0),
+        wins: Math.max(0, Number(r.wins) || 0),
+        kicks: Math.max(0, Number(r.kicks) || 0),
+      };
+    }
+  } catch {}
+  return map;
+}
+
+/**
+ * Cộng EXP & lên cấp riêng cho Giới mà người chơi vừa thi đấu (chơi giới nào lên giới đó).
+ */
+export async function awardFactionProgression(
+  playerId,
+  factionId,
+  { isWinner = false, kicksCount = 0, extraExp = 0, extraSkillPoints = 0 } = {}
+) {
+  if (!playerId || !FACTION_IDS.includes(factionId) || !isSupabaseConfigured || !supabase) {
+    return null;
+  }
+
+  try {
+    const currentMap = await fetchPlayerFactions(playerId);
+    const cur = currentMap[factionId];
+    const expCalc =
+      extraExp > 0
+        ? { totalGained: extraExp }
+        : calculateMatchExp({ isWinner, kicksCount });
+
+    const prevLevel = cur.level;
+    let level = prevLevel;
+    let exp = cur.exp + expCalc.totalGained;
+    let skillPoints = cur.skillPoints + Math.max(0, Number(extraSkillPoints) || 0);
+    let levelsGained = 0;
+
+    while (exp >= getExpForNextFactionLevel(level)) {
+      exp -= getExpForNextFactionLevel(level);
+      level += 1;
+      skillPoints += 1;
+      levelsGained += 1;
+    }
+
+    const nextMatches = extraExp > 0 ? cur.matches : cur.matches + 1;
+    const nextWins = extraExp > 0 ? cur.wins : cur.wins + (isWinner ? 1 : 0);
+    const nextKicks = extraExp > 0 ? cur.kicks : cur.kicks + Math.max(0, Number(kicksCount) || 0);
+
+    const { error } = await supabase.from('player_factions').upsert(
+      {
+        player_id: playerId,
+        faction: factionId,
+        level,
+        exp,
+        skill_points: skillPoints,
+        matches: nextMatches,
+        wins: nextWins,
+        kicks: nextKicks,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'player_id,faction' }
+    );
+
+    if (error) {
+      // Nếu bảng player_factions chưa được tạo trên Supabase, không làm gián đoạn ván đấu
+      console.warn('[FactionMastery] upsert skipped:', error.message);
+      return null;
+    }
+
+    return {
+      faction: factionId,
+      prevLevel,
+      newLevel: level,
+      levelUp: levelsGained > 0,
+      levelsGained,
+      gainedExp: expCalc.totalGained,
+      newExp: exp,
+      nextLevelExp: getExpForNextFactionLevel(level),
+      skillPoints,
+      matches: nextMatches,
+      wins: nextWins,
+      kicks: nextKicks,
+    };
+  } catch (err) {
+    console.warn('[FactionMastery] award error:', err?.message);
+    return null;
+  }
+}
+
+/**
  * Lưu thưởng EXP, Vàng, Điểm Rank, số trận, số trận thắng và lên cấp vào Supabase cho 1 người chơi đã đăng nhập.
  */
 export async function awardPlayerMatchProgression(
   playerId,
-  { isWinner = false, placement = null, kicksCount = 0, isRanked = false }
+  { isWinner = false, placement = null, kicksCount = 0, isRanked = false, factionId = null }
 ) {
   if (!playerId || !isSupabaseConfigured || !supabase) {
     return null;
@@ -156,6 +272,12 @@ export async function awardPlayerMatchProgression(
     return null;
   }
 
+  // Cộng EXP & lên cấp riêng cho Giới người chơi vừa cầm ra trận
+  const factionProgress = factionId
+    ? await awardFactionProgression(playerId, factionId, { isWinner, kicksCount })
+    : null;
+  const factions = await fetchPlayerFactions(playerId);
+
   return {
     playerId,
     isWinner,
@@ -179,6 +301,8 @@ export async function awardPlayerMatchProgression(
     levelsGained: levelCalc.levelsGained,
     newlyUnlockedBackgrounds: levelCalc.newlyUnlockedBackgrounds,
     newlyUnlockedTiers: levelCalc.newlyUnlockedTiers,
+    factionProgress,
+    factions,
     profile: formatPublicProfile(updated),
   };
 }

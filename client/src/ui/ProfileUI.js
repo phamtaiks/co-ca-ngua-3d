@@ -11,6 +11,7 @@ const RPG_ICONS = {
   checkin: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5" stroke="currentColor" stroke-width="1.9"/><path d="M3 9.5h18M8 2.5v3.5M16 2.5v3.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M8.5 14.8l2.3 2.3 4.8-4.8" stroke="#fde047" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   shop: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><path d="M3 4.5h2.4l2.2 10.2a1.5 1.5 0 001.5 1.2h8.6a1.5 1.5 0 001.4-1.1L21 8H6.3" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.8" cy="19.5" r="1.5" fill="#fde047"/><circle cx="17.5" cy="19.5" r="1.5" fill="#fde047"/></svg>`,
   rank: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><path d="M4 7.5l3.6 3.2L12 5l4.4 5.7L20 7.5l-1.8 9.2H5.8L4 7.5z" fill="rgba(253,224,71,0.22)" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M6.2 19.5h11.6" stroke="#fde047" stroke-width="2" stroke-linecap="round"/></svg>`,
+  tournament: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><path d="M7 4.5h10v4.8a5 5 0 01-10 0V4.5z" fill="rgba(253,224,71,0.22)" stroke="currentColor" stroke-width="1.9"/><path d="M7 6.5H4.5a2 2 0 000 4H7M17 6.5h2.5a2 2 0 010 4H17M12 14.3v4.2M8.5 19.5h7" stroke="#fde047" stroke-width="1.9" stroke-linecap="round"/></svg>`,
   friends: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><circle cx="9" cy="8.5" r="3.2" stroke="currentColor" stroke-width="1.9"/><path d="M3.5 19c.6-3.1 2.9-4.8 5.5-4.8s4.9 1.7 5.5 4.8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="16.4" cy="9.5" r="2.4" stroke="#7dd3fc" stroke-width="1.7"/><path d="M15.8 14.4c2.1.2 3.9 1.6 4.5 4.1" stroke="#7dd3fc" stroke-width="1.7" stroke-linecap="round"/></svg>`,
   missions: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><path d="M6.5 4.5h11a2 2 0 012 2v11.5a2 2 0 01-2 2h-11a2 2 0 01-2-2V6.5a2 2 0 012-2z" fill="rgba(245,158,11,0.16)" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 9.2h7M8.5 12.6h7M8.5 16h4.5" stroke="#fde047" stroke-width="1.8" stroke-linecap="round"/></svg>`,
   skills: `<svg class="rpg-svg" viewBox="0 0 24 24" fill="none"><path d="M13.5 2.8L5.6 13h5.5l-.8 8.2L18.4 11h-5.5l.6-8.2z" fill="rgba(56,189,248,0.3)" stroke="#7dd3fc" stroke-width="1.9" stroke-linejoin="round"/></svg>`,
@@ -139,6 +140,9 @@ export class ProfileUI {
             <button id="prof-btn-lb" type="button" class="rpg-btn rpg-btn-royal">
               ${RPG_ICONS.rank}<span>Xếp Hạng</span>
             </button>
+            <button id="prof-btn-tournament" type="button" class="rpg-btn rpg-btn-gold-cta">
+              ${RPG_ICONS.tournament}<span>Giải Đấu 5K</span>
+            </button>
             <button id="prof-btn-social" type="button" class="rpg-btn rpg-btn-azure">
               ${RPG_ICONS.friends}<span>Bạn Bè</span>
             </button>
@@ -173,6 +177,9 @@ export class ProfileUI {
       this.barContainerEl
         .querySelector('#prof-btn-lb')
         .addEventListener('click', () => this.handlers.onOpenLeaderboard?.());
+      this.barContainerEl
+        .querySelector('#prof-btn-tournament')
+        .addEventListener('click', () => this.handlers.onOpenTournament?.());
       this.barContainerEl
         .querySelector('#prof-btn-social')
         .addEventListener('click', () => this.handlers.onOpenSocial?.());
@@ -244,7 +251,7 @@ export class ProfileUI {
                 ${rankTier.icon} ${rankTier.name} (${p.rankPoints || 0})
               </span>
               <span class="gold-pill-sm" title="Số Vàng hiện có">💰 ${goldVal}</span>
-              <span class="vnd-pill-sm" title="Điểm thưởng VNĐ — Đổi Thẻ/CK từ 100.000đ">💵 ${formatVnd(vndVal)}</span>
+              <span class="vnd-pill-sm" title="Điểm thưởng VNĐ — Đổi Thẻ/CK từ 200.000đ">💵 ${formatVnd(vndVal)}</span>
               <span class="skill-pts-badge" title="Điểm Kỹ Năng">✦ ${p.skillPoints} ĐKN</span>
               <span class="profile-record">🏆 ${p.wins}/${p.matches}</span>
             </div>
@@ -266,6 +273,9 @@ export class ProfileUI {
           </button>
           <button id="prof-btn-lb" type="button" class="rpg-btn rpg-btn-royal">
             ${RPG_ICONS.rank}<span>Xếp Hạng</span>
+          </button>
+          <button id="prof-btn-tournament" type="button" class="rpg-btn rpg-btn-gold-cta">
+            ${RPG_ICONS.tournament}<span>Giải Đấu 5K</span>
           </button>
           <button id="prof-btn-social" type="button" class="rpg-btn rpg-btn-azure">
             ${RPG_ICONS.friends}<span>Bạn Bè</span>
@@ -321,6 +331,9 @@ export class ProfileUI {
     this.barContainerEl
       .querySelector('#prof-btn-lb')
       .addEventListener('click', () => this.handlers.onOpenLeaderboard?.());
+    this.barContainerEl
+      .querySelector('#prof-btn-tournament')
+      .addEventListener('click', () => this.handlers.onOpenTournament?.());
     this.barContainerEl
       .querySelector('#prof-btn-social')
       .addEventListener('click', () => this.handlers.onOpenSocial?.());

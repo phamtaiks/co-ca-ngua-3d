@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FACTIONS } from '../../../shared/factions.js';
 
 const VIEW_MODE_KEY = 'ccn3d_cam_view_mode';
 const ACTION_CAM_KEY = 'ccn3d_action_cam_enabled';
@@ -54,6 +55,7 @@ export class CameraController {
 
     this.viewMode = readStoredViewMode();
     this.actionCamEnabled = readStoredActionCam();
+    this.homeYaw = 0; // Tự xoay theo phe người chơi chọn để phe mình luôn ở phía dưới!
     this.aspect =
       typeof window !== 'undefined'
         ? (window.innerWidth || 1280) / Math.max(1, window.innerHeight || 720)
@@ -90,8 +92,26 @@ export class CameraController {
       // Kéo tâm nhìn xuống nhẹ chừa chỗ cho thanh chip trên & cụm ngón cái dưới
       target.z += mode === '2.5d' ? 0.55 : 0.85;
     }
+    if (Math.abs(this.homeYaw) > 0.0001) {
+      const yAxis = new THREE.Vector3(0, 1, 0);
+      pos.applyAxisAngle(yAxis, this.homeYaw);
+      target.applyAxisAngle(yAxis, this.homeYaw);
+    }
     const fov = isPortrait ? 52 : 45;
     return { position: pos, target, fov };
+  }
+
+  /**
+   * Xoay góc nhìn chuẩn theo phe của người chơi để chuồng & đường về đích của mình luôn nằm phía dưới.
+   */
+  setPlayerFaction(factionId, { instant = false } = {}) {
+    const nextYaw = factionId ? FACTIONS[factionId]?.cameraYaw ?? 0 : 0;
+    if (Math.abs(nextYaw - this.homeYaw) < 0.0001 && !instant) {
+      return;
+    }
+    this.homeYaw = nextYaw;
+    this.focusAnim = null;
+    this.applyPresetForAspect(this.viewMode, { instant });
   }
 
   applyPresetForAspect(mode = this.viewMode, { instant = false } = {}) {

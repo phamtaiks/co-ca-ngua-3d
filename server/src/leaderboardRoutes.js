@@ -5,6 +5,10 @@ import { getStreakTier } from '../../shared/social.js';
 import { isSupabaseConfigured, supabase } from './db/supabase.js';
 import { verifyAuthToken } from './authRoutes.js';
 import { computeStreakDisplay } from './socialEngine.js';
+import {
+  checkAndSettleRankedSeason,
+  getRankedSeasonOverview,
+} from './rankedSeasonEngine.js';
 
 const router = express.Router();
 
@@ -44,11 +48,13 @@ router.get('/leaderboard', async (req, res) => {
   const myPlayerId = getOptionalPlayerId(req);
 
   if (!isSupabaseConfigured || !supabase) {
+    const season = type === 'rank' ? await getRankedSeasonOverview() : null;
     return res.json({
       ok: true,
       type,
       entries: [],
       myRank: null,
+      season,
       offline: true,
     });
   }
@@ -89,7 +95,8 @@ router.get('/leaderboard', async (req, res) => {
         }
       }
 
-      return res.json({ ok: true, type, entries, myRank });
+      const season = await getRankedSeasonOverview();
+      return res.json({ ok: true, type, entries, myRank, season });
     }
 
     // 2. TOP CẤP ĐỘ
@@ -127,7 +134,8 @@ router.get('/leaderboard', async (req, res) => {
         }
       }
 
-      return res.json({ ok: true, type, entries, myRank });
+      const season = await getRankedSeasonOverview();
+      return res.json({ ok: true, type, entries, myRank, season });
     }
 
     // 3. TOP ĐÁ NGỰA
@@ -185,7 +193,8 @@ router.get('/leaderboard', async (req, res) => {
         }
       }
 
-      return res.json({ ok: true, type, entries, myRank });
+      const season = await getRankedSeasonOverview();
+      return res.json({ ok: true, type, entries, myRank, season });
     }
 
     // 4. TOP CHUỖI LỬA 🔥
@@ -312,6 +321,19 @@ router.get('/leaderboard', async (req, res) => {
     console.error('[Leaderboard] GET /leaderboard error:', err);
     return res.status(500).json({ ok: false, error: 'Lỗi tải Bảng Xếp Hạng.' });
   }
+});
+
+/**
+ * POST /api/leaderboard/dev-settle-season (?dev=1 test chốt mùa Đấu Hạng 2 tuần & trao thưởng Top 3)
+ */
+router.post('/leaderboard/dev-settle-season', async (req, res) => {
+  const myPlayerId = getOptionalPlayerId(req);
+  if (!myPlayerId) {
+    return res.status(401).json({ ok: false, error: 'Cần đăng nhập để chạy test chốt mùa.' });
+  }
+  const settled = await checkAndSettleRankedSeason({ force: true });
+  const season = await getRankedSeasonOverview();
+  return res.json({ ok: true, settled, season });
 });
 
 export default router;

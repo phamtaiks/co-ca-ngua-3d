@@ -554,6 +554,22 @@ export class HudUI {
       `
       : '';
 
+    const fp = data.factionProgress;
+    const fpFact = fp ? FACTIONS[fp.faction] : null;
+    const factionProgHtml =
+      fp && fpFact
+        ? `
+          <div class="exp-unlock-note" style="color:${fpFact.hexColor}; border-color:${fpFact.hexColor}55;">
+            ${fpFact.icon} Cày Giới <strong>${fpFact.shortName}</strong>: <strong>+${fp.gainedExp} EXP</strong> •
+            ${
+              fp.levelUp
+                ? `🎉 Lên <strong>Lv.${fp.prevLevel} → Lv.${fp.newLevel}</strong> (+${fp.levelsGained} ĐKN ${fpFact.shortName})`
+                : `Lv.${fp.newLevel} (${fp.newExp}/${fp.nextLevelExp} EXP)`
+            }
+          </div>
+        `
+        : '';
+
     this.victoryExpEl.innerHTML = `
       <div class="exp-summary-head">
         <span>✨ Nhận thưởng (Hạng #${data.placement || '-'})</span>
@@ -572,6 +588,7 @@ export class HudUI {
             : ''
         }
       </div>
+      ${factionProgHtml}
       ${rankRowHtml}
       ${
         data.levelUp
@@ -671,8 +688,15 @@ export class HudUI {
     this.rootEl.classList.remove('hidden');
     this.roomCodeEl.textContent = room.code;
     this.roundLabelEl.textContent = `Vòng ${room.roundNumber || 1}`;
-    this.balancedTagEl.classList.toggle('hidden', !room.balancedMode && !room.isRanked);
-    this.balancedTagEl.textContent = room.isRanked ? '🏆 Đấu Hạng' : '⚖️ Cân Bằng';
+    this.balancedTagEl.classList.toggle(
+      'hidden',
+      !room.balancedMode && !room.isRanked && !room.tournamentLabel
+    );
+    this.balancedTagEl.textContent = room.tournamentLabel
+      ? room.tournamentLabel
+      : room.isRanked
+        ? '🏆 Đấu Hạng'
+        : '⚖️ Cân Bằng';
 
     const specCount = Math.max(0, Number(room.spectatorCount) || 0);
     this.specCountEl.classList.toggle('hidden', specCount <= 0);

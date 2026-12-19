@@ -102,6 +102,10 @@ export function getEffectiveSkillLevel(room, player, slot) {
 export function isSkillSlotUnlockedForPlayer(player, slot) {
   if (Number(slot) === 1) return true;
   if (player?.isBot) return true;
+  const factionLv = Number(player?.factionLevel);
+  if (Number.isFinite(factionLv) && factionLv >= 1) {
+    return factionLv >= SKILL_SLOT_2_UNLOCK_LEVEL;
+  }
   return (Number(player?.accountLevel) || 1) >= SKILL_SLOT_2_UNLOCK_LEVEL;
 }
 
@@ -223,9 +227,10 @@ export function canPlayerCastSkill(room, player, slot = 1) {
   }
 
   if (!isSkillSlotUnlockedForPlayer(player, slot)) {
+    const fName = FACTIONS[player.factionId]?.shortName || player.factionId;
     return {
       ok: false,
-      reason: `Kỹ năng "${skillDef.name}" mở khóa khi tài khoản đạt cấp Lv.${SKILL_SLOT_2_UNLOCK_LEVEL}!`,
+      reason: `Kỹ năng "${skillDef.name}" mở khóa khi giới ${fName} đạt Cấp Lv.${SKILL_SLOT_2_UNLOCK_LEVEL}!`,
     };
   }
 
@@ -304,7 +309,7 @@ export function castFactionSkill(
     };
   }
 
-  // 2A. SỬ THI Slot 1: Thiên Thạch Phần Thiên (hất văng mục tiêu + đẩy lùi bán kính 2 ô [1..5] bước)
+  // 2A. SỬ THI Slot 1: Thiên Thạch Phần Thiên (cân bằng: đẩy lùi mạnh [5..9] ô, chỉ hất về chuồng nếu địch ở ≤10 ô đầu + sóng nổ AOE [1..4] ô)
   if (skillDef.id === 'thien_thach') {
     const target = pieces.find(
       (p) => p.id === targetPieceId && p.factionId !== caster.factionId && p.state === 'track'
@@ -313,33 +318,44 @@ export function castFactionSkill(
       return { ok: false, error: 'Vui lòng chọn 1 quân địch đang trên đường đi chính.' };
     }
 
+    const mainPush = getSkillValue(skillDef, 'mainPush', skillLevel) || 5;
+    const execThreshold = getSkillValue(skillDef, 'executeThreshold', skillLevel) || 10;
     const aoePush = getSkillValue(skillDef, 'aoePush', skillLevel);
     caster.rage = Math.max(0, (caster.rage || 0) - skillDef.rageCost);
     const impactTrackIndex = target.trackIndex;
     const victimPlayer = room.players.find((p) => p.factionId === target.factionId);
+    const victimDisplayName = victimPlayer?.name || FACTIONS[target.factionId]?.shortName;
     let kicked = null;
     const pushedPieces = [];
+    let mainPushedSteps = 0;
 
     if (!shieldActive) {
-      kicked = {
-        attackerPieceId: `${caster.factionId}_skill`,
-        attackerFactionId: caster.factionId,
-        attackerName: caster.name,
-        victimPieceId: target.id,
-        victimFactionId: target.factionId,
-        victimPieceIndex: target.pieceIndex,
-        victimName: victimPlayer?.name || FACTIONS[target.factionId]?.shortName,
-        atTrackIndex: impactTrackIndex,
-        returnSlotIndex: target.pieceIndex,
-      };
-      target.state = 'stable';
-      target.progress = -1;
-      target.trackIndex = null;
-      target.homeStep = 0;
-      target.lockedTurns = 0;
-      target.counterShield = null;
+      if (target.progress <= execThreshold) {
+        kicked = {
+          attackerPieceId: `${caster.factionId}_skill`,
+          attackerFactionId: caster.factionId,
+          attackerName: caster.name,
+          victimPieceId: target.id,
+          victimFactionId: target.factionId,
+          victimPieceIndex: target.pieceIndex,
+          victimName: victimDisplayName,
+          atTrackIndex: impactTrackIndex,
+          returnSlotIndex: target.pieceIndex,
+        };
+        target.state = 'stable';
+        target.progress = -1;
+        target.trackIndex = null;
+        target.homeStep = 0;
+        target.lockedTurns = 0;
+        target.counterShield = null;
 
-      if (victimPlayer) addRage(victimPlayer, RAGE_GAIN.BEING_KICKED);
+        if (victimPlayer) addRage(victimPlayer, RAGE_GAIN.BEING_KICKED);
+      } else {
+        const pushMain = pushPieceBackward(pieces, target, mainPush);
+        pushedPieces.push(pushMain);
+        mainPushedSteps = pushMain.pushedSteps;
+        if (victimPlayer) addRage(victimPlayer, 15);
+      }
     }
 
     const nearbyEnemies = pieces.filter(
@@ -354,11 +370,16 @@ export function castFactionSkill(
       pushedPieces.push(pushPieceBackward(pieces, enemy, aoePush));
     }
 
+    const aoeCount = nearbyEnemies.length;
     const summary = shieldActive
-      ? `☄️ ${caster.name} giáng Thiên Thạch (Lv.${skillLevel})! Hộ Thuẫn chặn đá ngựa, đẩy lùi ${pushedPieces.length} quân địch quanh đó.`
-      : `☄️ ${caster.name} giáng Thiên Thạch (Lv.${skillLevel}): hất văng quân ${kicked.victimName} về chuồng${
-          pushedPieces.length > 0 ? ` & đẩy lùi ${pushedPieces.length} địch ${aoePush} ô!` : '!'
-        }`;
+      ? `☄️ ${caster.name} giáng Thiên Thạch (Lv.${skillLevel})! Hộ Thuẫn chặn sát thương chính, đẩy lùi ${aoeCount} quân địch quanh đó.`
+      : kicked
+        ? `☄️ ${caster.name} giáng Thiên Thạch (Lv.${skillLevel}): hất văng quân ${victimDisplayName} (≤10 ô đầu) về chuồng${
+            aoeCount > 0 ? ` & đẩy lùi ${aoeCount} địch ${aoePush} ô!` : '!'
+          }`
+        : `☄️ ${caster.name} giáng Thiên Thạch (Lv.${skillLevel}): đẩy lùi mạnh quân ${victimDisplayName} ${mainPushedSteps} ô${
+            aoeCount > 0 ? ` & sóng nổ đẩy ${aoeCount} địch ${aoePush} ô!` : '!'
+          }`;
 
     return {
       ok: true,
@@ -646,14 +667,33 @@ export function castFactionSkill(
     }
 
     const drainAmt = getSkillValue(skillDef, 'rageDrain', skillLevel);
+    const leaderPushAmt = getSkillValue(skillDef, 'leaderPush', skillLevel) || 1;
     caster.rage = Math.max(0, (caster.rage || 0) - skillDef.rageCost);
 
     const drained = Math.min(drainAmt, victimPlayer.rage || 0);
     victimPlayer.rage = Math.max(0, (victimPlayer.rage || 0) - drained);
     victimPlayer.silencedTurns = Math.max(victimPlayer.silencedTurns || 0, 1);
 
+    // Giật lùi thêm quân địch dẫn đầu (hoặc quân bị chọn) [1..3] ô để tăng tác động lên bàn cờ
+    const victimTrackPieces = pieces.filter(
+      (p) => p.factionId === victimPlayer.factionId && p.state === 'track'
+    );
+    const pushTarget =
+      targetPiece ||
+      (victimTrackPieces.length > 0
+        ? victimTrackPieces.reduce((best, cur) => (cur.progress > best.progress ? cur : best))
+        : null);
+
     const impactTrackIndex =
-      targetPiece?.trackIndex ?? FACTION_TRACK_CONFIG[victimPlayer.factionId]?.startIndex ?? 0;
+      pushTarget?.trackIndex ?? FACTION_TRACK_CONFIG[victimPlayer.factionId]?.startIndex ?? 0;
+
+    const pushedPieces = [];
+    let pushedSteps = 0;
+    if (pushTarget) {
+      const pushInfo = pushPieceBackward(pieces, pushTarget, leaderPushAmt);
+      pushedPieces.push(pushInfo);
+      pushedSteps = pushInfo.pushedSteps;
+    }
 
     return {
       ok: true,
@@ -665,14 +705,16 @@ export function castFactionSkill(
         casterId: caster.id,
         casterName: caster.name,
         casterFactionId: caster.factionId,
-        targetPieceId: targetPiece?.id || null,
+        targetPieceId: pushTarget?.id || null,
         targetFactionId: victimPlayer.factionId,
         victimName: victimPlayer.name,
         impactTrackIndex,
         drainedRage: drained,
         kicked: null,
-        pushedPieces: [],
-        summary: `📡 ${caster.name} phóng Xung Nhiễu EMP (Lv.${skillLevel}) vào ${victimPlayer.name}: rút -${drained} Nộ & khóa kỹ năng 1 lượt!`,
+        pushedPieces,
+        summary: `📡 ${caster.name} phóng Xung Nhiễu EMP (Lv.${skillLevel}) vào ${victimPlayer.name}: rút -${drained} Nộ, khóa kỹ năng 1 lượt${
+          pushedSteps > 0 ? ` & giật lùi ${pushedSteps} ô!` : '!'
+        }`,
       },
     };
   }
