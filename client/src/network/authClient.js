@@ -93,9 +93,9 @@ class AuthClient {
 
   getGuestBackground() {
     try {
-      return window.localStorage?.getItem(GUEST_BG_KEY) || 'default_four_realms';
+      return window.localStorage?.getItem(GUEST_BG_KEY) || 'fantasy_sanctuary';
     } catch {
-      return 'default_four_realms';
+      return 'fantasy_sanctuary';
     }
   }
 

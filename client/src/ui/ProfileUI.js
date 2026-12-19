@@ -1,5 +1,6 @@
 import {
   BACKGROUND_LIST,
+  DEFAULT_BACKGROUND_ID,
   getExpForNextLevel,
   isBackgroundUnlocked,
 } from '../../../shared/backgrounds.js';
@@ -27,7 +28,7 @@ export class ProfileUI {
     this.barContainerEl = barContainerEl;
     this.handlers = handlers;
     this.profile = null;
-    this.selectedBgId = 'default_four_realms';
+    this.selectedBgId = DEFAULT_BACKGROUND_ID;
     this.unclaimedMissions = 0;
     this.socialBadgeCount = 0;
     this.canClaimCheckin = false;
@@ -67,9 +68,9 @@ export class ProfileUI {
     });
   }
 
-  setProfile(profile, activeBgId = 'default_four_realms') {
+  setProfile(profile, activeBgId = DEFAULT_BACKGROUND_ID) {
     this.profile = profile;
-    this.selectedBgId = profile?.selectedBg || activeBgId || 'default_four_realms';
+    this.selectedBgId = profile?.selectedBg || activeBgId || DEFAULT_BACKGROUND_ID;
     this.renderProfileBar();
     if (!this.bgModalEl.classList.contains('hidden')) {
       this.renderBgCards();

@@ -19,6 +19,7 @@ import {
 } from './LightingConfig.js';
 import { VfxManager } from './VFXManager.js';
 import { BackgroundManager } from './BackgroundManager.js';
+import { VideoBackgroundLayer } from './VideoBackgroundLayer.js';
 
 const DEFAULT_CAM_POS = new THREE.Vector3(0, 17.2, 18.8);
 const DEFAULT_CAM_TARGET = new THREE.Vector3(0, 0.2, 0.5);
@@ -48,6 +49,8 @@ export class SceneManager {
 
     this.cameraController = new CameraController(this.camera, this.controls);
     this.cameraDirector = this.cameraController;
+    this.videoBgLayer = new VideoBackgroundLayer();
+    this.isVideoBackgroundActive = false;
     this.backgroundManager = new BackgroundManager(
       this.scene,
       {
@@ -57,6 +60,10 @@ export class SceneManager {
       },
       this.preset
     );
+    if (this.backgroundManager.currentBg?.isVideoBg && this.backgroundManager.currentBg?.videoSrc) {
+      this.isVideoBackgroundActive = true;
+      this.videoBgLayer.show(this.backgroundManager.currentBg.videoSrc);
+    }
     this.boardBuilder = new BoardBuilder(this.scene, this.preset);
     this.pieceManager = new PieceManager(this.scene, this.boardBuilder);
     this.pieceManager.setParticleScale(this.preset.particleScale ?? 0.7);
@@ -77,8 +84,10 @@ export class SceneManager {
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: this.preset.antialias,
+      alpha: true,
       powerPreference: 'high-performance',
     });
+    this.renderer.setClearColor(0x000000, 0);
     this.renderer.setSize(width, height);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.preset.maxPixelRatio));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -436,7 +445,15 @@ export class SceneManager {
 
   setBackground(bgId) {
     applyFillTintForBackground(this.fillLight, bgId);
-    return this.backgroundManager.applyBackground(bgId);
+    const bg = this.backgroundManager.applyBackground(bgId);
+    if (bg?.isVideoBg && bg.videoSrc) {
+      this.isVideoBackgroundActive = true;
+      this.videoBgLayer.show(bg.videoSrc);
+    } else {
+      this.isVideoBackgroundActive = false;
+      this.videoBgLayer.hide();
+    }
+    return bg;
   }
 
   waitUntilReady() {
@@ -525,7 +542,7 @@ export class SceneManager {
       this.vfxManager.update(dt);
     }
 
-    if (this.preset.enableBloom && this.composer) {
+    if (!this.isVideoBackgroundActive && this.preset.enableBloom && this.composer) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
@@ -544,6 +561,7 @@ export class SceneManager {
     dom.removeEventListener('pointerup', this.onPointerUp);
 
     this.vfxManager.dispose();
+    this.videoBgLayer?.dispose();
     this.controls.dispose();
     this.envRT?.dispose();
     this.pmremGenerator?.dispose();

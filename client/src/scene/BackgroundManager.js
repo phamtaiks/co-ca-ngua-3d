@@ -1124,30 +1124,42 @@ export class BackgroundManager {
     const bg = getBackgroundById(bgId);
     this.currentBgId = bg.id;
     this.currentBg = bg;
+    const isVideoBg = Boolean(bg.isVideoBg && bg.videoSrc);
 
-    // 1. Cập nhật vòm bầu trời Ngân Hà 3D
-    if (this.skyTexture) this.skyTexture.dispose();
-    this.skyTexture = createGalaxySkyTexture(bg);
-    this.skyDome.material.map = this.skyTexture;
-    this.skyDome.material.needsUpdate = true;
+    // 1. Bật/tắt vòm bầu trời 3D tùy theo nền Video Động hay Ngân Hà 3D
+    if (this.skyDome) this.skyDome.visible = !isVideoBg;
+    if (this.starPoints) this.starPoints.visible = !isVideoBg;
+    if (this.starGlowPoints) this.starGlowPoints.visible = !isVideoBg;
+    if (this.galaxyGroup) this.galaxyGroup.visible = !isVideoBg;
+    if (this.featureGroup) this.featureGroup.visible = !isVideoBg;
 
-    // 2. Cập nhật nền & sương mù dịu mở rộng tầm nhìn không gian
-    this.scene.background = new THREE.Color(bg.fogColor);
-    this.scene.fog = new THREE.FogExp2(bg.fogColor, Math.min(0.0095, bg.fogDensity * 0.78));
+    if (isVideoBg) {
+      // Giữ canvas WebGL trong suốt hoàn toàn để video tiên cảnh HD hiển thị sắc nét phía sau
+      this.scene.background = null;
+      this.scene.fog = null;
+    } else {
+      if (this.skyTexture) this.skyTexture.dispose();
+      this.skyTexture = createGalaxySkyTexture(bg);
+      this.skyDome.material.map = this.skyTexture;
+      this.skyDome.material.needsUpdate = true;
+
+      this.scene.background = new THREE.Color(bg.fogColor);
+      this.scene.fog = new THREE.FogExp2(bg.fogColor, Math.min(0.0095, bg.fogDensity * 0.78));
+    }
 
     // 3. Cập nhật ánh sáng môi trường (cân bằng rõ nét không cháy sáng vùng trắng)
     if (this.lights.hemiLight) {
       this.lights.hemiLight.color.setHex(bg.hemiSkyColor);
       this.lights.hemiLight.groundColor.setHex(bg.hemiGroundColor);
-      this.lights.hemiLight.intensity = Math.min(0.54, (bg.hemiIntensity || 0.7) * 0.65);
+      this.lights.hemiLight.intensity = Math.min(0.58, (bg.hemiIntensity || 0.7) * 0.65);
     }
     if (this.lights.dirLight) {
       this.lights.dirLight.color.setHex(bg.dirColor);
-      this.lights.dirLight.intensity = Math.min(1.32, (bg.dirIntensity || 1.9) * 0.64);
+      this.lights.dirLight.intensity = Math.min(1.36, (bg.dirIntensity || 1.9) * 0.65);
     }
     if (this.lights.rimLight) {
       this.lights.rimLight.color.setHex(bg.rimColor);
-      this.lights.rimLight.intensity = Math.min(0.58, (bg.rimIntensity || 0.6) * 0.72);
+      this.lights.rimLight.intensity = Math.min(0.62, (bg.rimIntensity || 0.6) * 0.74);
     }
 
     // 4. Cập nhật tông nền Sảnh chờ
@@ -1155,9 +1167,11 @@ export class BackgroundManager {
       document.documentElement.style.setProperty('--lobby-bg-tint', bg.lobbyOverlayBg);
     }
 
-    // 5. Dựng cảnh quan Ngân Hà 3D mở + cảnh quan đặc trưng + hạt khí quyển
-    this.buildOpenGalaxyPanorama(bg);
-    this.buildThemeFeatures(bg);
+    // 5. Dựng cảnh quan Ngân Hà 3D mở (chỉ khi không dùng Video nền) + giữ hạt bụi tiên lấp lánh quanh bàn
+    if (!isVideoBg) {
+      this.buildOpenGalaxyPanorama(bg);
+      this.buildThemeFeatures(bg);
+    }
     this.rebuildAmbientParticles();
     this.applyGraphicsPreset(this.preset);
 
@@ -1176,7 +1190,7 @@ export class BackgroundManager {
         preset?.id === 'low' ? 60 : preset?.id === 'high' ? this.starGlowMaxCount : 150;
       this.starGlowPoints.geometry.setDrawRange(0, gCount);
     }
-    if (prevId && prevId !== preset?.id) {
+    if (prevId && prevId !== preset?.id && !this.currentBg?.isVideoBg) {
       this.buildOpenGalaxyPanorama(this.currentBg);
       this.buildThemeFeatures(this.currentBg);
     }

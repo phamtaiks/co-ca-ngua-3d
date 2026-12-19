@@ -1,4 +1,30 @@
 export const BACKGROUNDS = {
+  fantasy_sanctuary: {
+    id: 'fantasy_sanctuary',
+    name: 'Thần Mộc Tiên Cảnh (Video Động)',
+    icon: '🌸',
+    unlockLevel: 1,
+    isVideoBg: true,
+    videoSrc: '/videos/bg_fantasy_realm.mp4',
+    description: 'Tiên cảnh Thần Mộc, thác nước & đảo bay chuyển động mượt vô hạn phía sau bàn cờ 3D.',
+    previewGradient: 'linear-gradient(135deg, #0d2b45 0%, #3b82f6 38%, #c084fc 74%, #f472b6 100%)',
+    lobbyOverlayBg:
+      'radial-gradient(circle at center, rgba(8, 16, 36, 0.30), rgba(5, 10, 24, 0.72))',
+    accentHex: '#f472b6',
+    skyColors: ['#0d2240', '#1d3c6a', '#4a2b6e', '#0b182c'],
+    fogColor: 0x0b182c,
+    fogDensity: 0.004,
+    hemiSkyColor: 0xe0f2fe,
+    hemiGroundColor: 0x1e293b,
+    hemiIntensity: 0.9,
+    dirColor: 0xfff7ed,
+    dirIntensity: 1.95,
+    rimColor: 0xf9a8d4,
+    rimIntensity: 0.75,
+    particleColors: [0xfde68a, 0xf9a8d4, 0x7dd3fc, 0x6ee7b7],
+    particleMotion: 'drift_up',
+    skyFeature: 'video_sanctuary',
+  },
   default_four_realms: {
     id: 'default_four_realms',
     name: 'Tứ Giới Nguyên Sơ',
@@ -122,7 +148,7 @@ export const BACKGROUNDS = {
 };
 
 export const BACKGROUND_LIST = Object.values(BACKGROUNDS);
-export const DEFAULT_BACKGROUND_ID = 'default_four_realms';
+export const DEFAULT_BACKGROUND_ID = 'fantasy_sanctuary';
 
 export function getBackgroundById(id) {
   return BACKGROUNDS[id] || BACKGROUNDS[DEFAULT_BACKGROUND_ID];
