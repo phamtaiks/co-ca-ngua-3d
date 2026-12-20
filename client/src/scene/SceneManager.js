@@ -34,6 +34,7 @@ export class SceneManager {
     this.clock = new THREE.Clock();
     this.hitStopLeft = 0;
     this.animationFrameId = null;
+    this.paused = false;
     this.disposed = false;
     this.pointerDownPos = { x: 0, y: 0 };
     this.tileRaycaster = new THREE.Raycaster();
@@ -523,8 +524,23 @@ export class SceneManager {
     }
   }
 
+  setPaused(paused) {
+    const next = Boolean(paused);
+    if (this.paused === next) return;
+    this.paused = next;
+    if (this.paused) {
+      if (this.animationFrameId) {
+        cancelAnimationFrame(this.animationFrameId);
+        this.animationFrameId = null;
+      }
+    } else if (!this.disposed) {
+      this.clock.getDelta();
+      this.animate();
+    }
+  }
+
   animate() {
-    if (this.disposed) return;
+    if (this.disposed || this.paused) return;
     this.animationFrameId = requestAnimationFrame(() => this.animate());
 
     const dt = Math.min(0.05, this.clock.getDelta());

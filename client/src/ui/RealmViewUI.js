@@ -189,6 +189,9 @@ export class RealmViewUI {
       onDevAddSouls: (amount) => this.handlers.onDevAddSuthiSouls?.(amount),
       onDevTriggerEnrage: () => this.handlers.onDevTriggerSuthiEnrage?.(),
       onMovePlayer: (x, y) => this.handlers.onMoveSuthiPlayer?.(x, y),
+      onPlayerMove3D: (pkt) => this.handlers.onSuthiPlayerMove3D?.(pkt),
+      onPerfectDodge3D: (aoeId) => this.handlers.onSuthiPerfectDodge3D?.(aoeId),
+      onAoeStun3D: (aoeId) => this.handlers.onSuthiAoeStun3D?.(aoeId),
     });
 
     this.vutruUI = new VuTruRealmUI(this.vutruMountEl, {
@@ -281,6 +284,14 @@ export class RealmViewUI {
 
   applyRealtimeSuthiDodge(payload) {
     this.suthiUI?.applyRealtimeDodge(payload);
+  }
+
+  applyRealtimeSuthiPlayersSync(pkt) {
+    this.suthiUI?.applyRealtimePlayerSync3D(pkt);
+  }
+
+  applyRealtimeSuthiBossAoe(aoe) {
+    this.suthiUI?.applyRealtimeBossAoe(aoe);
   }
 
   enter(realmId) {

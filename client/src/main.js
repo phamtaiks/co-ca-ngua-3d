@@ -1100,13 +1100,20 @@ const realmViewUI = new RealmViewUI({
     return res;
   },
   onEnterSuthiRaid: () => {
+    sceneManager.setPaused(true);
     socketClient.joinSuthiRaid(currentProfile?.displayName || '');
   },
   onMoveSuthiPlayer: (x, y) => {
     socketClient.moveSuthiPlayer(x, y);
   },
+  onSuthiPlayerMove3D: (pkt) => {
+    socketClient.emitSuthiPlayerMove3D(pkt);
+  },
+  onSuthiPerfectDodge3D: (aoeId) => socketClient.reportSuthiPerfectDodge(aoeId),
+  onSuthiAoeStun3D: (aoeId) => socketClient.reportSuthiAoeStun(aoeId),
   onLeaveSuthiRaid: () => {
     socketClient.leaveSuthiRaid();
+    sceneManager.setPaused(false);
   },
   onFetchSuthiState: async () => {
     const res = await authClient.fetchSuthiState();
@@ -1854,6 +1861,14 @@ socketClient.on('suthi:players_update', (players) => {
 
 socketClient.on('suthi:dodge_event', (payload) => {
   realmViewUI.applyRealtimeSuthiDodge(payload);
+});
+
+socketClient.on('suthi:players_sync', (pkt) => {
+  realmViewUI.applyRealtimeSuthiPlayersSync(pkt);
+});
+
+socketClient.on('suthi:boss_aoe', (aoe) => {
+  realmViewUI.applyRealtimeSuthiBossAoe(aoe);
 });
 
 // ===== PHASE 16 RANKED SEASON & TOURNAMENT REALTIME EVENTS =====

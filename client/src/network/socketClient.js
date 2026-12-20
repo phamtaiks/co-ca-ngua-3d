@@ -199,6 +199,19 @@ class SocketClient {
     this.socket.emit('suthi:move', { x, y });
   }
 
+  emitSuthiPlayerMove3D(payload) {
+    if (!this.socket.connected) return;
+    this.socket.emit('suthi:player_move', payload);
+  }
+
+  reportSuthiPerfectDodge(aoeId) {
+    return this.emitWithAck('suthi:perfect_dodge', { aoeId });
+  }
+
+  reportSuthiAoeStun(aoeId) {
+    return this.emitWithAck('suthi:aoe_stun', { aoeId });
+  }
+
   leaveSuthiRaid() {
     return this.emitWithAck('suthi:leave', {});
   }

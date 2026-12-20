@@ -10805,3 +10805,488 @@ input,
     padding: 7px 14px;
   }
 }
+
+
+/* =========================================================================
+   PHASE 17 3D ACTION BOSS RAID — FULL-VIEW THREE.JS HUD, JOYSTICK & MOBA UI
+   ========================================================================= */
+
+.st-login-boss-art {
+  width: 130px;
+  height: 130px;
+  border-radius: 16px;
+  object-fit: cover;
+  border: 2px solid #f97316;
+  box-shadow: 0 0 28px rgba(249, 115, 22, 0.55);
+}
+
+.st-3d-wrapper {
+  position: relative;
+  width: 100%;
+  height: calc(100dvh - 122px);
+  min-height: 500px;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 2px solid rgba(249, 115, 22, 0.58);
+  background: #140504;
+  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.72);
+  user-select: none;
+  touch-action: none;
+}
+
+.st-3d-canvas-host,
+.st-3d-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.st-3d-float-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.st-3d-dmg {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: 18px;
+  font-weight: 900;
+  color: #ffffff;
+  white-space: nowrap;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
+  animation: stDmgFloatUp 0.9s ease-out forwards;
+}
+
+.st-3d-dmg.ally {
+  font-size: 13px;
+  color: #fed7aa;
+  opacity: 0.92;
+}
+
+.st-3d-dmg.crit {
+  font-size: 26px;
+  color: #fde047;
+  text-shadow: 0 0 14px rgba(250, 204, 21, 0.9), 0 2px 6px #000;
+}
+
+.st-3d-dmg.ult {
+  font-size: 27px;
+  color: #fb923c;
+  text-shadow: 0 0 18px rgba(236, 72, 153, 0.95), 0 2px 6px #000;
+}
+
+.st-3d-dmg.badge-dodge {
+  font-size: 16px;
+  color: #6ee7b7;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(6, 78, 59, 0.85);
+  border: 1px solid #34d399;
+}
+
+.st-3d-dmg.badge-stun {
+  font-size: 16px;
+  color: #fecaca;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(127, 29, 29, 0.88);
+  border: 1px solid #f87171;
+}
+
+.st-3d-toast {
+  position: absolute;
+  left: 50%;
+  top: 112px;
+  transform: translateX(-50%) translateY(-8px);
+  z-index: 12;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(12, 6, 5, 0.88);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  color: #fef08a;
+  font-size: 12px;
+  font-weight: 800;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.st-3d-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.st-3d-toast.err {
+  border-color: #f87171;
+  color: #fecaca;
+}
+
+/* Top-Center Boss HP/Armor HUD */
+.st-hud-boss-top {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(500px, calc(100% - 24px));
+  z-index: 9;
+  padding: 8px 13px;
+  border-radius: 13px;
+  background: rgba(14, 6, 5, 0.72);
+  border: 1px solid rgba(249, 115, 22, 0.45);
+  backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.st-hud-boss-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: #ffedd5;
+}
+
+.st-hud-status-row {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.st-mini-tag {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.st-mini-tag.break {
+  background: linear-gradient(90deg, #b91c1c, #d97706);
+  color: #fff;
+  border: 1px solid #fde047;
+}
+
+.st-mini-tag.buff {
+  background: rgba(6, 95, 70, 0.9);
+  color: #a7f3d0;
+  border: 1px solid #34d399;
+}
+
+.st-mini-tag.aoe {
+  background: rgba(153, 27, 27, 0.95);
+  color: #fef2f2;
+  border: 1px solid #fca5a5;
+  animation: stPulseGlow 0.55s ease-in-out infinite;
+}
+
+.st-mini-tag.respawn {
+  background: rgba(30, 41, 59, 0.9);
+  color: #fde047;
+  border: 1px solid #f59e0b;
+}
+
+/* Top-Right Menu + Compact Top 5 DPS */
+.st-hud-topright {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+  max-width: 240px;
+}
+
+.st-hud-menu-btns {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.st-hud-chip-btn {
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: rgba(16, 8, 6, 0.82);
+  border: 1px solid rgba(249, 115, 22, 0.5);
+  color: #ffedd5;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.st-hud-chip-btn:hover {
+  border-color: #fde047;
+  background: rgba(124, 45, 18, 0.86);
+}
+
+.st-hud-chip-btn.dev {
+  border-color: rgba(250, 204, 21, 0.65);
+  color: #fde047;
+}
+
+.st-hud-dps-box {
+  width: 205px;
+  padding: 7px 9px;
+  border-radius: 11px;
+  background: rgba(12, 5, 4, 0.72);
+  border: 1px solid rgba(249, 115, 22, 0.35);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+.st-3d-stun-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 132px;
+  transform: translateX(-50%);
+  z-index: 11;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(153, 27, 27, 0.94);
+  border: 2px solid #fca5a5;
+  color: #fff;
+  font-weight: 900;
+  font-size: 13.5px;
+  box-shadow: 0 0 24px rgba(239, 68, 68, 0.8);
+}
+
+/* Bottom-Left Virtual Joystick */
+.st-hud-bottomleft {
+  position: absolute;
+  left: 18px;
+  bottom: 16px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.st-joystick-base {
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(249, 115, 22, 0.16), rgba(15, 8, 6, 0.68));
+  border: 2px solid rgba(251, 146, 60, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  cursor: grab;
+  backdrop-filter: blur(4px);
+}
+
+.st-joystick-knob {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fef08a, #f97316 70%, #9a3412);
+  border: 2px solid #fff7ed;
+  box-shadow: 0 0 18px rgba(249, 115, 22, 0.75);
+  pointer-events: none;
+}
+
+.st-pc-hints {
+  font-size: 10.5px;
+  color: rgba(254, 215, 170, 0.85);
+  background: rgba(10, 5, 4, 0.68);
+  padding: 3px 9px;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+/* Bottom-Right MOBA Circular Action Buttons */
+.st-hud-bottomright {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.st-moba-btn {
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  cursor: pointer;
+  color: #fff;
+  font-weight: 900;
+  border: 2.5px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.65);
+  transition: transform 0.1s ease, filter 0.15s ease;
+  touch-action: manipulation;
+}
+
+.st-moba-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.st-moba-btn:disabled {
+  opacity: 0.52;
+  filter: grayscale(0.45);
+  cursor: not-allowed;
+}
+
+.st-moba-btn.dash {
+  width: 68px;
+  height: 68px;
+  background: linear-gradient(135deg, #0284c7, #0369a1);
+  border-color: #7dd3fc;
+}
+
+.st-moba-btn.skill {
+  width: 78px;
+  height: 78px;
+  background: linear-gradient(135deg, #57534e, #292524);
+  border-color: #f59e0b;
+}
+
+.st-moba-btn.skill.ready {
+  background: linear-gradient(135deg, #f59e0b, #ef4444);
+  border-color: #fef08a;
+  box-shadow: 0 0 28px rgba(250, 204, 21, 0.85);
+  animation: stPulseGlow 0.85s ease-in-out infinite;
+}
+
+.st-moba-btn.attack {
+  width: 92px;
+  height: 92px;
+  background: linear-gradient(135deg, #dc2626, #ea580c);
+  border-color: #fde047;
+  box-shadow: 0 0 24px rgba(239, 68, 68, 0.65);
+}
+
+.st-mb-ico {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.st-moba-btn.attack .st-mb-ico {
+  font-size: 26px;
+}
+
+.st-mb-lbl {
+  font-size: 10px;
+  letter-spacing: 0.3px;
+}
+
+.st-mb-cd {
+  font-size: 9.5px;
+  color: #fef08a;
+}
+
+/* Overlay Drawer Modal over Live 3D Arena */
+.st-drawer-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: rgba(8, 3, 2, 0.72);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+
+.st-drawer-card {
+  width: min(920px, 100%);
+  max-height: 92%;
+  border-radius: 16px;
+  background: rgba(20, 8, 6, 0.96);
+  border: 1.5px solid rgba(249, 115, 22, 0.65);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.st-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 15px;
+  border-bottom: 1px solid rgba(249, 115, 22, 0.35);
+  color: #fde68a;
+  font-size: 14px;
+}
+
+.st-drawer-body {
+  padding: 14px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.st-class-art-wrap {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  max-height: 165px;
+  border-radius: 11px;
+  overflow: hidden;
+  background: #090505;
+  border: 1px solid rgba(249, 115, 22, 0.4);
+}
+
+.st-class-art-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+@media (max-width: 768px) {
+  .st-3d-wrapper {
+    height: calc(100dvh - 108px);
+    min-height: 440px;
+  }
+  .st-hud-boss-top {
+    width: calc(100% - 16px);
+    top: 6px;
+    padding: 6px 10px;
+  }
+  .st-hud-topright {
+    top: 98px;
+    right: 6px;
+    max-width: 190px;
+  }
+  .st-hud-dps-box {
+    width: 170px;
+    padding: 5px 7px;
+  }
+  .st-pc-hints {
+    display: none;
+  }
+  .st-joystick-base {
+    width: 98px;
+    height: 98px;
+  }
+  .st-moba-btn.attack {
+    width: 80px;
+    height: 80px;
+  }
+  .st-moba-btn.skill {
+    width: 68px;
+    height: 68px;
+  }
+  .st-moba-btn.dash {
+    width: 60px;
+    height: 60px;
+  }
+}

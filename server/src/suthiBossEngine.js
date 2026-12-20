@@ -163,36 +163,55 @@ export async function addGoldToPlayer(playerId, amount) {
   }
 }
 
-// Tọa độ mặc định xếp đội hình bán nguyệt phía trước Ma Vương Dung Nham (% trong sàn đấu)
-const SEMICIRCLE_SLOTS = [
-  { x: 50, y: 80 },
-  { x: 26, y: 74 },
-  { x: 74, y: 74 },
-  { x: 16, y: 66 },
-  { x: 84, y: 66 },
-  { x: 38, y: 83 },
-  { x: 62, y: 83 },
-  { x: 20, y: 82 },
-  { x: 80, y: 82 },
-  { x: 34, y: 68 },
-  { x: 66, y: 68 },
-  { x: 50, y: 67 },
+// Tọa độ 3D mặc định xếp đội hình bán nguyệt trên sàn tròn R=22 đối diện Boss (0, -10)
+const ARENA_3D_RADIUS = 20.6;
+const BOSS_3D_X = 0;
+const BOSS_3D_Z = -10;
+const SEMICIRCLE_3D_SLOTS = [
+  { x3d: 0, z3d: 10 },
+  { x3d: -7, z3d: 8 },
+  { x3d: 7, z3d: 8 },
+  { x3d: -12, z3d: 3 },
+  { x3d: 12, z3d: 3 },
+  { x3d: -4, z3d: 13 },
+  { x3d: 4, z3d: 13 },
+  { x3d: -11, z3d: 10 },
+  { x3d: 11, z3d: 10 },
+  { x3d: -8, z3d: 1 },
+  { x3d: 8, z3d: 1 },
+  { x3d: 0, z3d: 15 },
 ];
+
+let aoeSeqId = 0;
+let nextAoeAtMs = 0;
+let activeBossAoe = null; // { aoeId, type, name, telegraphMs, explodeAtMs, circles, ring, safeZones }
+let devAoeCycleIdx = 0;
 
 function pickDefaultSlotPos(playerId) {
   let hash = 0;
   const s = String(playerId || 'guest');
   for (let i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
-  // Ưu tiên chỗ chưa bị trùng nếu có ít người
   const used = new Set();
   for (const st of raiderCombatMap.values()) {
     if (typeof st.slotIdx === 'number') used.add(st.slotIdx);
   }
-  for (let i = 0; i < SEMICIRCLE_SLOTS.length; i++) {
-    if (!used.has(i)) return { ...SEMICIRCLE_SLOTS[i], slotIdx: i };
+  for (let i = 0; i < SEMICIRCLE_3D_SLOTS.length; i++) {
+    if (!used.has(i)) return { ...SEMICIRCLE_3D_SLOTS[i], slotIdx: i };
   }
-  const idx = hash % SEMICIRCLE_SLOTS.length;
-  return { ...SEMICIRCLE_SLOTS[idx], slotIdx: idx };
+  const idx = hash % SEMICIRCLE_3D_SLOTS.length;
+  return { ...SEMICIRCLE_3D_SLOTS[idx], slotIdx: idx };
+}
+
+function clampArena3D(x, z) {
+  let nx = Number.isFinite(Number(x)) ? Number(x) : 0;
+  let nz = Number.isFinite(Number(z)) ? Number(z) : 10;
+  const dist = Math.hypot(nx, nz);
+  if (dist > ARENA_3D_RADIUS) {
+    const k = ARENA_3D_RADIUS / dist;
+    nx *= k;
+    nz *= k;
+  }
+  return { x3d: Number(nx.toFixed(2)), z3d: Number(nz.toFixed(2)) };
 }
 
 function getOrCreateRaiderCombat(playerId, displayName = 'Chiến Binh') {
@@ -205,10 +224,16 @@ function getOrCreateRaiderCombat(playerId, displayName = 'Chiến Binh') {
       lastAttackAtMs: 0,
       stunUntilMs: 0,
       dodgedEnrageId: 0,
+      lastPerfectDodgeAoeId: 0,
+      lastPerfectDodgeAtMs: 0,
       displayName,
       classId: memSuthiProfiles.get(playerId)?.selectedClass || 'cavalry',
-      x: pos.x,
-      y: pos.y,
+      x: 50,
+      y: 78,
+      x3d: pos.x3d,
+      z3d: pos.z3d,
+      rotY: Math.atan2(BOSS_3D_X - pos.x3d, BOSS_3D_Z - pos.z3d),
+      animState: 'idle',
       slotIdx: pos.slotIdx,
     });
   }
@@ -229,10 +254,96 @@ export function setRaiderClassAndBroadcast(io, playerId, classId) {
   }
 }
 
+export function updateRaiderTransform3D(socket, playerId, payload = {}) {
+  if (!playerId) return null;
+  const st = getOrCreateRaiderCombat(playerId);
+  const { x3d, z3d } = clampArena3D(payload.x, payload.z);
+  const rotY = Number.isFinite(Number(payload.rotY)) ? Number(Number(payload.rotY).toFixed(2)) : st.rotY;
+  const animState = ['idle', 'run', 'dash', 'attack', 'skill', 'stun'].includes(payload.state)
+    ? payload.state
+    : 'idle';
+  st.x3d = x3d;
+  st.z3d = z3d;
+  st.rotY = rotY;
+  st.animState = animState;
+
+  const syncPacket = {
+    playerId,
+    displayName: st.displayName || 'Chiến Binh',
+    classId: memSuthiProfiles.get(playerId)?.selectedClass || st.classId || 'cavalry',
+    x: x3d,
+    z: z3d,
+    rotY,
+    state: animState,
+    hp: Math.round(st.hp ?? 100),
+    rage: Math.floor(st.rage || 0),
+    stunRemainingMs: Math.max(0, (st.stunUntilMs || 0) - Date.now()),
+  };
+  if (socket) {
+    socket.to('suthi:raid').emit('suthi:players_sync', syncPacket);
+  }
+  return syncPacket;
+}
+
+export function recordPerfectDodge3D(io, playerId, aoeId) {
+  const nowMs = Date.now();
+  if (!playerId) return { ok: false, error: 'Thiếu thông tin người chơi.' };
+  const st = getOrCreateRaiderCombat(playerId);
+  const idNum = Number(aoeId) || 0;
+  if (idNum > 0 && st.lastPerfectDodgeAoeId === idNum) {
+    return { ok: false, error: 'Đã nhận thưởng né cho đợt này.' };
+  }
+  if (nowMs - (st.lastPerfectDodgeAtMs || 0) < 2200) {
+    return { ok: false, error: 'Đang hồi thưởng né.' };
+  }
+  st.lastPerfectDodgeAoeId = idNum;
+  st.lastPerfectDodgeAtMs = nowMs;
+  const prevRage = st.rage || 0;
+  st.rage = Math.min(100, prevRage + 30);
+  const rageGained = st.rage - prevRage;
+
+  if (io) {
+    io.to('suthi:raid').emit('suthi:dodge_event', {
+      playerId,
+      playerName: st.displayName || 'Chiến Binh',
+      classId: st.classId || 'cavalry',
+      rageGained: 30,
+      timestamp: nowMs,
+    });
+  }
+  return {
+    ok: true,
+    rage: Math.floor(st.rage),
+    rageGained,
+    combat: getRaiderCombatSnapshot(playerId, nowMs),
+  };
+}
+
+export function recordAoeStun3D(io, playerId, aoeId) {
+  const nowMs = Date.now();
+  if (!playerId) return { ok: false };
+  const st = getOrCreateRaiderCombat(playerId);
+  const prof = memSuthiProfiles.get(playerId) || formatSuthiProfileRow({});
+  const stats = calculateSuthiStats(prof);
+  const stunMs = Math.max(1800, Math.min(3000, stats.stunDurationMs - 800));
+  st.stunUntilMs = nowMs + stunMs;
+  st.hp = Math.max(20, (st.hp || 100) - 35);
+  st.animState = 'stun';
+
+  if (io) {
+    io.to('suthi:raid').emit('suthi:players_update', getActiveRaidPlayersList(nowMs));
+  }
+  return {
+    ok: true,
+    stunMs,
+    aoeId,
+    combat: getRaiderCombatSnapshot(playerId, nowMs),
+  };
+}
+
 export function moveRaiderPosition(io, playerId, rawX, rawY) {
   if (!playerId) return null;
   const st = getOrCreateRaiderCombat(playerId);
-  // Giới hạn vùng bán nguyệt tiền tuyến phía trước Boss (x: 10..90%, y: 58..88%)
   const x = Math.max(10, Math.min(90, Number(rawX) || st.x || 50));
   const y = Math.max(58, Math.min(88, Number(rawY) || st.y || 78));
   st.x = Number(x.toFixed(1));
@@ -258,7 +369,6 @@ export function getActiveRaidPlayersList(nowMs = Date.now()) {
       ? prof?.selectedClass || st.classId
       : 'cavalry';
     const isStunned = (st.stunUntilMs || 0) > nowMs;
-    // Tự phục hồi dần HP khi hết choáng để thanh HP nhân vật sinh động
     if (!isStunned && st.hp < 100) {
       st.hp = Math.min(100, st.hp + 12);
     }
@@ -268,8 +378,10 @@ export function getActiveRaidPlayersList(nowMs = Date.now()) {
       playerId: info.playerId || info.socketId,
       displayName: st.displayName || info.displayName || 'Chiến Binh',
       classId,
-      x: st.x ?? 50,
-      y: st.y ?? 78,
+      x: st.x3d ?? 0,
+      z: st.z3d ?? 10,
+      rotY: st.rotY ?? Math.PI,
+      state: isStunned ? 'stun' : st.animState || 'idle',
       hp: Math.max(10, Math.min(100, Math.round(st.hp ?? 100))),
       maxHp: 100,
       rage: Math.max(0, Math.min(100, Math.floor(st.rage || 0))),
@@ -777,8 +889,8 @@ export async function performRaidAction(io, playerId, displayName, actionType) {
     playerId,
     playerName: displayName || 'Chiến Binh',
     classId: stats.classId,
-    fromX: combat.x ?? 50,
-    fromY: combat.y ?? 78,
+    fromX: combat.x3d ?? 0,
+    fromZ: combat.z3d ?? 10,
     actionType,
     skillName: isSkill ? stats.classDef.skillName : null,
     damage: hpDamage,
@@ -823,26 +935,118 @@ export async function performRaidAction(io, playerId, displayName, actionType) {
 }
 
 /**
- * Dev helper (?dev=1): Ép Boss gồng chiêu Nộ Hỏa Diệt Thế ngay lập tức để test Né chiêu.
+ * Sinh 1 đợt chiêu thức AoE 3D của Ma Vương Dung Nham (3 dạng: Mưa Thiên Thạch / Sóng Nhiệt / Nộ Hỏa Diệt Thế).
  */
-export async function devTriggerBossEnrage(io) {
-  await loadWorldBossFromDb();
+export function spawnBossAoeWave(io, forcedType = null) {
   const nowMs = Date.now();
-  if (bossState.status !== 'active') {
-    return { ok: false, error: 'Boss đang hồi sinh.' };
+  const types = ['meteor_rain', 'heat_wave', 'inferno_nova'];
+  const type = types.includes(forcedType) ? forcedType : types[crypto.randomInt(0, types.length)];
+  aoeSeqId += 1;
+
+  let aoe = null;
+  if (type === 'meteor_rain') {
+    const count = crypto.randomInt(5, 8);
+    const circles = [];
+    // Nhắm gần các người chơi đang đứng + thêm vài vòng ngẫu nhiên trên sàn
+    const raiders = getActiveRaidPlayersList(nowMs);
+    for (let i = 0; i < count; i++) {
+      let cx = 0;
+      let cz = 4;
+      if (i < raiders.length && Math.random() < 0.75) {
+        cx = raiders[i].x + (Math.random() - 0.5) * 4.5;
+        cz = raiders[i].z + (Math.random() - 0.5) * 4.5;
+      } else {
+        const ang = Math.random() * Math.PI * 2;
+        const r = 4 + Math.random() * 14;
+        cx = Math.cos(ang) * r;
+        cz = Math.sin(ang) * r;
+      }
+      const clamped = clampArena3D(cx, cz);
+      if (Math.hypot(clamped.x3d - BOSS_3D_X, clamped.z3d - BOSS_3D_Z) < 4.5) {
+        clamped.z3d = 2 + Math.random() * 10;
+      }
+      circles.push({ x: clamped.x3d, z: clamped.z3d, radius: 3.4 });
+    }
+    aoe = {
+      aoeId: aoeSeqId,
+      type: 'meteor_rain',
+      name: '☄️ Mưa Thiên Thạch',
+      telegraphMs: 2200,
+      explodeAtMs: nowMs + 2200,
+      circles,
+      ring: null,
+      safeZones: [],
+      bossX: BOSS_3D_X,
+      bossZ: BOSS_3D_Z,
+    };
+  } else if (type === 'heat_wave') {
+    aoe = {
+      aoeId: aoeSeqId,
+      type: 'heat_wave',
+      name: '🔥 Sóng Nhiệt Quét Vòng',
+      telegraphMs: 2500,
+      explodeAtMs: nowMs + 2500,
+      circles: [],
+      ring: { x: BOSS_3D_X, z: BOSS_3D_Z, innerRadius: 3.5, outerRadius: 16.2 },
+      safeZones: [],
+      bossX: BOSS_3D_X,
+      bossZ: BOSS_3D_Z,
+    };
+  } else {
+    // Nộ Hỏa Diệt Thế: 2–3 vùng an toàn màu xanh ngọc
+    const safeCount = crypto.randomInt(2, 4);
+    const safeZones = [];
+    for (let i = 0; i < safeCount; i++) {
+      const ang = (Math.PI * (0.15 + (0.7 * i) / Math.max(1, safeCount - 1))) + (Math.random() - 0.5) * 0.25;
+      const r = 9 + Math.random() * 6.5;
+      const clamped = clampArena3D(Math.cos(ang) * r, Math.sin(ang) * r + 1.5);
+      safeZones.push({ x: clamped.x3d, z: clamped.z3d, radius: 3.7 });
+    }
+    aoe = {
+      aoeId: aoeSeqId,
+      type: 'inferno_nova',
+      name: '🌋 Nộ Hỏa Diệt Thế (Vào Vùng Xanh!)',
+      telegraphMs: 3500,
+      explodeAtMs: nowMs + 3500,
+      circles: [],
+      ring: null,
+      safeZones,
+      bossX: BOSS_3D_X,
+      bossZ: BOSS_3D_Z,
+    };
   }
-  bossState.enrageId += 1;
-  bossState.enrageTelegraphUntilMs = nowMs + BOSS_ENRAGE_TELEGRAPH_MS;
-  bossState.nextEnrageAtMs = nowMs + 25000;
-  const snapshot = getBossPublicState(nowMs);
+
+  activeBossAoe = aoe;
+  nextAoeAtMs = aoe.explodeAtMs + crypto.randomInt(8000, 12001);
+
   if (io) {
-    io.to('suthi:raid').emit('suthi:boss_state', snapshot);
+    io.to('suthi:raid').emit('suthi:boss_aoe', aoe);
   }
-  return { ok: true, boss: snapshot, message: '⚠️ Boss đã bắt đầu gồng Nộ Hỏa Diệt Thế (4.5s)!' };
+  return aoe;
 }
 
 /**
- * Vòng lặp 1 giây quản lý World Boss: Hồi sinh, Vỡ giáp hết hạn, Buff hết hạn, Nộ Hỏa Diệt Thế & đồng bộ DB mỗi 5 giây.
+ * Dev helper (?dev=1): Gọi ngay 1 đợt AoE 3D (xoay vòng Mưa Thiên Thạch -> Sóng Nhiệt -> Nộ Hỏa Diệt Thế).
+ */
+export async function devTriggerBossEnrage(io) {
+  await loadWorldBossFromDb();
+  if (bossState.status !== 'active') {
+    return { ok: false, error: 'Boss đang hồi sinh.' };
+  }
+  const cycle = ['meteor_rain', 'heat_wave', 'inferno_nova'];
+  const picked = cycle[devAoeCycleIdx % cycle.length];
+  devAoeCycleIdx += 1;
+  const aoe = spawnBossAoeWave(io, picked);
+  return {
+    ok: true,
+    aoe,
+    boss: getBossPublicState(Date.now()),
+    message: `☄️ [DEV] Boss vừa kích hoạt ${aoe.name}!`,
+  };
+}
+
+/**
+ * Vòng lặp 1 giây quản lý World Boss: Hồi sinh, Vỡ giáp, Buff, lịch AoE 3D mỗi 8–12s & đồng bộ DB mỗi 5s.
  */
 export function startSuthiBossLoop(io) {
   loadWorldBossFromDb().catch(() => {});
@@ -855,6 +1059,8 @@ export function startSuthiBossLoop(io) {
     // 1. Kiểm tra hồi sinh Boss cấp mới
     if (bossState.status === 'respawning' && bossState.respawnAtMs && nowMs >= bossState.respawnAtMs) {
       spawnNextBossLevel(nowMs);
+      activeBossAoe = null;
+      nextAoeAtMs = nowMs + crypto.randomInt(7000, 10001);
       await persistWorldBossNow();
       shouldBroadcast = true;
       broadcastWorldBossChat(
@@ -865,7 +1071,6 @@ export function startSuthiBossLoop(io) {
 
     // 2. Khi Boss đang hoạt động
     if (bossState.status === 'active') {
-      // Hết thời gian Vỡ Giáp -> hồi đầy Giáp
       if (bossState.brokenUntilMs > 0 && nowMs >= bossState.brokenUntilMs) {
         bossState.brokenUntilMs = 0;
         bossState.currentArmor = bossState.maxArmor;
@@ -873,62 +1078,29 @@ export function startSuthiBossLoop(io) {
         shouldBroadcast = true;
       }
 
-      // Hết thời gian Buff Cung Thủ toàn server
       if (bossState.serverBuffUntilMs > 0 && nowMs >= bossState.serverBuffUntilMs) {
         bossState.serverBuffUntilMs = 0;
         bossState.serverBuffBy = null;
         shouldBroadcast = true;
       }
 
-      // Xử lý Nộ Hỏa Diệt Thế
-      if (bossState.enrageTelegraphUntilMs > 0 && nowMs >= bossState.enrageTelegraphUntilMs) {
-        // Bùng nổ Nộ Hỏa! Kiểm tra từng người chơi đang ở trong suthi:raid
-        const stunnedPlayers = [];
-        const dodgedPlayers = [];
-        const processed = new Set();
+      // Dọn AoE đã nổ
+      if (activeBossAoe && nowMs >= activeBossAoe.explodeAtMs + 600) {
+        activeBossAoe = null;
+      }
 
-        for (const info of activeRaidSockets.values()) {
-          const pid = info.playerId;
-          if (!pid || processed.has(pid)) continue;
-          processed.add(pid);
-
-          const combat = getOrCreateRaiderCombat(pid, info.displayName);
-          if (combat.dodgedEnrageId === bossState.enrageId) {
-            dodgedPlayers.push(pid);
-          } else {
-            const prof = memSuthiProfiles.get(pid) || formatSuthiProfileRow({});
-            const stats = calculateSuthiStats(prof);
-            combat.stunUntilMs = nowMs + stats.stunDurationMs;
-            combat.hp = Math.max(25, (combat.hp || 100) - 42);
-            stunnedPlayers.push({ playerId: pid, stunMs: stats.stunDurationMs });
-          }
-        }
-
-        bossState.enrageTelegraphUntilMs = 0;
-        bossState.nextEnrageAtMs = nowMs + crypto.randomInt(22000, 28001);
-        shouldBroadcast = true;
-
-        if (io) {
-          io.to('suthi:raid').emit('suthi:enrage_resolved', {
-            enrageId: bossState.enrageId,
-            stunnedPlayers,
-            dodgedPlayers,
-            timestamp: nowMs,
-          });
-          io.to('suthi:raid').emit('suthi:players_update', getActiveRaidPlayersList(nowMs));
-        }
-      } else if (bossState.enrageTelegraphUntilMs === 0 && getActiveRaiderCount() > 0) {
-        if (bossState.nextEnrageAtMs === 0) {
-          bossState.nextEnrageAtMs = nowMs + crypto.randomInt(22000, 28001);
-        } else if (nowMs >= bossState.nextEnrageAtMs) {
-          bossState.enrageId += 1;
-          bossState.enrageTelegraphUntilMs = nowMs + BOSS_ENRAGE_TELEGRAPH_MS;
-          shouldBroadcast = true;
+      // Sinh lịch chiêu AoE 3D mỗi 8–12 giây khi có người chơi trên sân & Boss không đang bị Vỡ Giáp
+      const isBroken = bossState.brokenUntilMs > nowMs;
+      if (!activeBossAoe && !isBroken && getActiveRaiderCount() > 0) {
+        if (nextAoeAtMs === 0) {
+          nextAoeAtMs = nowMs + crypto.randomInt(6000, 9500);
+        } else if (nowMs >= nextAoeAtMs) {
+          spawnBossAoeWave(io);
         }
       }
     }
 
-    // 3. Phát trạng thái cập nhật định kỳ khi có thay đổi hoặc khi đang có người trong raid
+    // 3. Phát trạng thái cập nhật khi có thay đổi
     if (io && shouldBroadcast) {
       io.to('suthi:raid').emit('suthi:boss_state', getBossPublicState(nowMs));
     }

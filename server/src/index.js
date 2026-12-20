@@ -60,9 +60,12 @@ import {
   getOrCreateSuthiProfile,
   loadWorldBossFromDb,
   moveRaiderPosition,
+  recordAoeStun3D,
+  recordPerfectDodge3D,
   registerRaiderSocket,
   startSuthiBossLoop,
   unregisterRaiderSocket,
+  updateRaiderTransform3D,
 } from './suthiBossEngine.js';
 import {
   extractClientIp,
@@ -2073,6 +2076,25 @@ io.on('connection', (socket) => {
     const pid = socket.data.playerId || socket.id;
     const players = moveRaiderPosition(io, pid, payload?.x, payload?.y);
     return reply({ ok: true, players });
+  });
+
+  socket.on('suthi:player_move', (payload = {}) => {
+    const pid = socket.data.playerId || socket.id;
+    updateRaiderTransform3D(socket, pid, payload);
+  });
+
+  socket.on('suthi:perfect_dodge', (payload = {}, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    const pid = socket.data.playerId || socket.id;
+    const res = recordPerfectDodge3D(io, pid, payload?.aoeId);
+    return reply(res);
+  });
+
+  socket.on('suthi:aoe_stun', (payload = {}, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    const pid = socket.data.playerId || socket.id;
+    const res = recordAoeStun3D(io, pid, payload?.aoeId);
+    return reply(res);
   });
 
   socket.on('suthi:leave', (_payload = {}, callback) => {
