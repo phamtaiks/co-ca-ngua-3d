@@ -652,6 +652,7 @@ export class BoardBuilder {
   }
 
   buildCornerStables() {
+    const texLoader = new THREE.TextureLoader();
     const goldMountMat = new THREE.MeshStandardMaterial({
       color: 0xd9b158,
       roughness: 0.3,
@@ -661,21 +662,22 @@ export class BoardBuilder {
     for (const faction of FACTION_LIST) {
       const cfg = FACTION_TRACK_CONFIG[faction.id];
       const { x, z } = faction.stableCenter;
-      const floorTexSet = createCornerFloorTextureSet(faction.id);
+      const yardTex = texLoader.load(`/textures/board/yard_${faction.id}.jpg`);
+      yardTex.colorSpace = THREE.SRGBColorSpace;
+      yardTex.anisotropy = 4;
 
       const zoneMat = new THREE.MeshStandardMaterial({
         color: faction.color,
-        roughness: 0.34,
-        metalness: 0.42,
+        roughness: 0.42,
+        metalness: 0.38,
       });
 
       const innerMat = new THREE.MeshStandardMaterial({
-        map: floorTexSet.map,
+        map: yardTex,
         emissive: new THREE.Color(faction.accentColor),
-        emissiveMap: floorTexSet.emissiveMap,
-        emissiveIntensity: faction.id === 'suthi' ? 0.85 : 0.65,
-        roughness: 0.32,
-        metalness: 0.28,
+        emissiveIntensity: faction.id === 'suthi' ? 0.08 : 0.04,
+        roughness: 0.56,
+        metalness: 0.1,
       });
       if (faction.id === 'suthi') {
         this.suthiYardMat = innerMat;
@@ -684,9 +686,9 @@ export class BoardBuilder {
       const glowMat = new THREE.MeshStandardMaterial({
         color: faction.accentColor,
         emissive: new THREE.Color(faction.accentColor),
-        emissiveIntensity: 0.35,
+        emissiveIntensity: 0.32,
         roughness: 0.34,
-        metalness: 0.62,
+        metalness: 0.58,
       });
 
       // Khung viền vàng cổ bao quanh chuồng
@@ -700,14 +702,14 @@ export class BoardBuilder {
       innerPad.receiveShadow = true;
       this.root.add(innerPad);
 
-      // Lớp trận pháp Bát Quái (Tu Tiên) & xoáy Ngân Hà (Vũ Trụ) xoay chậm phát sáng Additive!
+      // Lớp hào quang động nhẹ xoay chậm trên chuồng Tu Tiên & Vũ Trụ (không che artwork nền chuồng)
       if (faction.id === 'tutien' || faction.id === 'vutru') {
         const rotPlane = new THREE.Mesh(
-          new THREE.PlaneGeometry(4.65, 4.65),
+          new THREE.PlaneGeometry(4.55, 4.55),
           new THREE.MeshBasicMaterial({
             map: createRotatingYardOverlayTexture(faction.id === 'tutien' ? 'bagua' : 'galaxy'),
             transparent: true,
-            opacity: faction.id === 'tutien' ? 0.72 : 0.62,
+            opacity: faction.id === 'tutien' ? 0.3 : 0.26,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             side: THREE.DoubleSide,
@@ -716,17 +718,24 @@ export class BoardBuilder {
         rotPlane.rotation.x = -Math.PI / 2;
         rotPlane.position.set(x, 0.014, z);
         this.root.add(rotPlane);
-        this.yardRotators.push({ mesh: rotPlane, speed: faction.id === 'tutien' ? 0.24 : -0.18 });
+        this.yardRotators.push({ mesh: rotPlane, speed: faction.id === 'tutien' ? 0.2 : -0.15 });
       }
 
-      // 4 bệ đứng trong chuồng (mặt trên ở đúng y = 0, giữ nguyên tọa độ)
+      // 4 vòng đứng gọn đẹp trong chuồng (mặt trên ở đúng y = 0, giữ nguyên tọa độ)
       for (const slot of cfg.stableSlots) {
-        const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.65, 0.045, 24), zoneMat);
-        disc.position.set(slot.x, -0.02, slot.z);
+        const disc = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.52, 0.58, 0.032, 24),
+          new THREE.MeshStandardMaterial({
+            color: 0x161b24,
+            roughness: 0.48,
+            metalness: 0.45,
+          })
+        );
+        disc.position.set(slot.x, -0.015, slot.z);
         disc.receiveShadow = true;
         this.root.add(disc);
 
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.61, 0.036, 8, 28), glowMat);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.032, 8, 28), glowMat);
         ring.rotation.x = Math.PI / 2;
         ring.position.set(slot.x, 0.01, slot.z);
         this.root.add(ring);
@@ -1258,7 +1267,7 @@ export class BoardBuilder {
     this.worldEnvironments?.applyGraphicsPreset(preset);
   }
 
-  update(dt, elapsed) {
+  update(dt, elapsed, camera = null) {
     // 4 cọc pha lê góc bàn cờ xoay & bồng bềnh nhẹ
     for (const ca of this.cornerAccents) {
       ca.group.rotation.y = elapsed * 0.85 + ca.phase;
@@ -1272,7 +1281,7 @@ export class BoardBuilder {
 
     // Mạch dung nham chuồng Sử Thi nhấp nháy nhẹ
     if (this.suthiYardMat) {
-      this.suthiYardMat.emissiveIntensity = 0.72 + Math.sin(elapsed * 2.6) * 0.2;
+      this.suthiYardMat.emissiveIntensity = 0.06 + Math.sin(elapsed * 2.4) * 0.035;
     }
 
     // 4 cột nguyên tố Thánh Điện phát sáng luân phiên
@@ -1318,6 +1327,6 @@ export class BoardBuilder {
       }
     }
 
-    this.worldEnvironments?.update(dt, elapsed);
+    this.worldEnvironments?.update(dt, elapsed, camera);
   }
 }

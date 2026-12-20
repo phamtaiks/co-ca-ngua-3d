@@ -79,6 +79,11 @@ body {
     radial-gradient(circle at 50% 52%, rgba(6, 12, 28, 0.14) 0%, rgba(4, 9, 22, 0.44) 100%);
 }
 
+.bg-video-stage.is-sunlit-image .bg-video-vignette {
+  background:
+    radial-gradient(circle at 50% 45%, rgba(255, 248, 220, 0.04) 0%, rgba(10, 26, 28, 0.24) 100%);
+}
+
 .hidden {
   display: none !important;
 }

@@ -23,6 +23,8 @@ export class VideoBackgroundLayer {
     this.stageEl = null;
     this.vidA = null;
     this.vidB = null;
+    this.imgEl = null;
+    this.vignetteEl = null;
     this.frontVid = null; // Video đang phát chính
     this.backVid = null; // Video dự bị chờ crossfade
 
@@ -57,11 +59,19 @@ export class VideoBackgroundLayer {
     this.vidA = this.createVideoEl('bg-video-a');
     this.vidB = this.createVideoEl('bg-video-b');
 
+    this.imgEl = document.createElement('img');
+    this.imgEl.id = 'bg-image-el';
+    this.imgEl.className = 'bg-video-el bg-image-el hidden';
+    this.imgEl.alt = '';
+    this.imgEl.decoding = 'async';
+
     const vignette = document.createElement('div');
     vignette.className = 'bg-video-vignette';
+    this.vignetteEl = vignette;
 
     stage.appendChild(this.vidA);
     stage.appendChild(this.vidB);
+    stage.appendChild(this.imgEl);
     stage.appendChild(vignette);
     document.body.prepend(stage);
 
@@ -85,13 +95,37 @@ export class VideoBackgroundLayer {
     window.addEventListener('keydown', this.unlockHandler, { passive: true });
   }
 
+  showImage(imageSrc) {
+    if (!this.stageEl || !this.imgEl || !imageSrc) return;
+    this.active = false;
+    this.crossfading = false;
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.vidA?.pause();
+    this.vidB?.pause();
+    this.vidA?.classList.add('hidden');
+    this.vidB?.classList.add('hidden');
+
+    if (this.imgEl.getAttribute('src') !== imageSrc) {
+      this.imgEl.src = imageSrc;
+    }
+    this.imgEl.classList.remove('hidden');
+    this.stageEl.classList.remove('hidden');
+    this.stageEl.classList.add('is-sunlit-image');
+  }
+
   show(src) {
     if (!this.stageEl || !src) return;
     const srcChanged = this.currentSrc !== src;
     this.currentSrc = src;
     this.active = true;
     this.crossfading = false;
-    this.stageEl.classList.remove('hidden');
+    this.imgEl?.classList.add('hidden');
+    this.vidA?.classList.remove('hidden');
+    this.vidB?.classList.remove('hidden');
+    this.stageEl.classList.remove('hidden', 'is-sunlit-image');
 
     if (srcChanged) {
       this.vidA.src = src;
@@ -128,7 +162,9 @@ export class VideoBackgroundLayer {
     }
     if (this.stageEl) {
       this.stageEl.classList.add('hidden');
+      this.stageEl.classList.remove('is-sunlit-image');
     }
+    this.imgEl?.classList.add('hidden');
     this.vidA?.pause();
     this.vidB?.pause();
   }

@@ -1124,17 +1124,17 @@ export class BackgroundManager {
     const bg = getBackgroundById(bgId);
     this.currentBgId = bg.id;
     this.currentBg = bg;
-    const isVideoBg = Boolean(bg.isVideoBg && bg.videoSrc);
+    const isBackdrop2D = Boolean((bg.isVideoBg && bg.videoSrc) || (bg.isImageBg && bg.imageSrc));
 
-    // 1. Bật/tắt vòm bầu trời 3D tùy theo nền Video Động hay Ngân Hà 3D
-    if (this.skyDome) this.skyDome.visible = !isVideoBg;
-    if (this.starPoints) this.starPoints.visible = !isVideoBg;
-    if (this.starGlowPoints) this.starGlowPoints.visible = !isVideoBg;
-    if (this.galaxyGroup) this.galaxyGroup.visible = !isVideoBg;
-    if (this.featureGroup) this.featureGroup.visible = !isVideoBg;
+    // 1. Bật/tắt vòm bầu trời 3D tùy theo nền Video/Ảnh AAA hay Ngân Hà 3D
+    if (this.skyDome) this.skyDome.visible = !isBackdrop2D;
+    if (this.starPoints) this.starPoints.visible = !isBackdrop2D;
+    if (this.starGlowPoints) this.starGlowPoints.visible = !isBackdrop2D;
+    if (this.galaxyGroup) this.galaxyGroup.visible = !isBackdrop2D;
+    if (this.featureGroup) this.featureGroup.visible = !isBackdrop2D;
 
-    if (isVideoBg) {
-      // Giữ canvas WebGL trong suốt hoàn toàn để video tiên cảnh HD hiển thị sắc nét phía sau
+    if (isBackdrop2D) {
+      // Giữ canvas WebGL trong suốt hoàn toàn để nền tiên cảnh HD hiển thị sắc nét phía sau
       this.scene.background = null;
       this.scene.fog = null;
     } else {
@@ -1148,17 +1148,18 @@ export class BackgroundManager {
     }
 
     // 3. Cập nhật ánh sáng môi trường sâu màu giàu tương phản (tuyệt đối không cháy lóa ô cờ)
+    const isWarmSunlit = bg.id === 'xianxia_sunlit_valley' || bg.id === 'default_four_realms';
     if (this.lights.hemiLight) {
-      this.lights.hemiLight.color.setHex(bg.id === 'default_four_realms' ? 0xffe8c2 : bg.hemiSkyColor);
-      this.lights.hemiLight.groundColor.setHex(bg.id === 'default_four_realms' ? 0x0f2626 : bg.hemiGroundColor);
-      this.lights.hemiLight.intensity = 0.58;
+      this.lights.hemiLight.color.setHex(isWarmSunlit ? 0xfff3d4 : bg.hemiSkyColor);
+      this.lights.hemiLight.groundColor.setHex(isWarmSunlit ? 0x163834 : bg.hemiGroundColor);
+      this.lights.hemiLight.intensity = isWarmSunlit ? 0.68 : 0.58;
     }
     if (this.lights.dirLight) {
-      this.lights.dirLight.color.setHex(bg.id === 'default_four_realms' ? 0xfff0d4 : bg.dirColor);
-      this.lights.dirLight.intensity = 1.28;
+      this.lights.dirLight.color.setHex(isWarmSunlit ? 0xfff4d8 : bg.dirColor);
+      this.lights.dirLight.intensity = isWarmSunlit ? 1.38 : 1.28;
     }
     if (this.lights.rimLight) {
-      this.lights.rimLight.color.setHex(bg.id === 'default_four_realms' ? 0xf59e0b : bg.rimColor);
+      this.lights.rimLight.color.setHex(isWarmSunlit ? 0xf59e0b : bg.rimColor);
       this.lights.rimLight.intensity = 0.46;
     }
 
@@ -1167,8 +1168,8 @@ export class BackgroundManager {
       document.documentElement.style.setProperty('--lobby-bg-tint', bg.lobbyOverlayBg);
     }
 
-    // 5. Dựng cảnh quan Ngân Hà 3D mở (chỉ khi không dùng Video nền) + giữ hạt bụi tiên lấp lánh quanh bàn
-    if (!isVideoBg) {
+    // 5. Dựng cảnh quan Ngân Hà 3D mở (chỉ khi không dùng Video/Ảnh nền) + giữ hạt bụi tiên lấp lánh quanh bàn
+    if (!isBackdrop2D) {
       this.buildOpenGalaxyPanorama(bg);
       this.buildThemeFeatures(bg);
     }
@@ -1190,7 +1191,8 @@ export class BackgroundManager {
         preset?.id === 'low' ? 60 : preset?.id === 'high' ? this.starGlowMaxCount : 150;
       this.starGlowPoints.geometry.setDrawRange(0, gCount);
     }
-    if (prevId && prevId !== preset?.id && !this.currentBg?.isVideoBg) {
+    const isBackdrop2D = Boolean(this.currentBg?.isVideoBg || this.currentBg?.isImageBg);
+    if (prevId && prevId !== preset?.id && !isBackdrop2D) {
       this.buildOpenGalaxyPanorama(this.currentBg);
       this.buildThemeFeatures(this.currentBg);
     }

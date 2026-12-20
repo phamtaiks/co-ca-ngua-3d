@@ -47,6 +47,8 @@ export class PieceManager {
 
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
+    this._tmpParentQuat = new THREE.Quaternion();
+    this._tmpCamRight = new THREE.Vector3();
     this.onSelectMove = null;
     this.onSelectSkillTarget = null;
   }
@@ -142,6 +144,8 @@ export class PieceManager {
             orbitRingA: mesh.getObjectByName('anim_orbit_ring_a') || null,
             orbitRingB: mesh.getObjectByName('anim_orbit_ring_b') || null,
             starMotes: mesh.getObjectByName('anim_star_motes') || null,
+            hd2dBillboard: mesh.getObjectByName('hd2d_horse_billboard') || null,
+            hd2dSprite: mesh.getObjectByName('hd2d_horse_sprite') || null,
           };
 
           this.pieces.set(pieceId, {
@@ -157,6 +161,7 @@ export class PieceManager {
             lockedTurns: 0,
             hasCounterShield: false,
             state: 'stable',
+            spriteFlip: faction.id === 'suthi' || faction.id === 'robot' ? -1 : 1,
             basePos: new THREE.Vector3(slot.x, slot.y, slot.z),
             settleTimer: 0,
             isAnimating: false,
@@ -332,10 +337,14 @@ export class PieceManager {
 
     for (const entry of this.pieces.values()) {
       entry.isAnimating = false;
+      entry.isKicking = false;
       entry.settleTimer = 0;
       entry.mesh.scale.set(1, 1, 1);
       entry.mesh.rotation.x = 0;
       entry.mesh.rotation.z = 0;
+      if (entry.fxNodes?.hd2dSprite) {
+        entry.fxNodes.hd2dSprite.rotation.z = 0;
+      }
     }
   }
 
@@ -543,6 +552,7 @@ export class PieceManager {
         (a) => a.pieceId !== kickData.victimPieceId
       );
       entry.isAnimating = true;
+      entry.isKicking = true;
       entry.selectionRing.visible = false;
 
       this.kickAnimations.push({
@@ -697,7 +707,11 @@ export class PieceManager {
     return false;
   }
 
-  update(dt, elapsed) {
+  update(dt, elapsed, camera = null) {
+    if (camera) {
+      this._tmpCamRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    }
+
     // 1. Nhảy từng bước parabol
     for (let i = this.moveAnimations.length - 1; i >= 0; i--) {
       const anim = this.moveAnimations[i];
@@ -730,6 +744,12 @@ export class PieceManager {
       if (Math.abs(dx) > 0.001 || Math.abs(dz) > 0.001) {
         const targetYaw = Math.atan2(dx, dz);
         anim.entry.mesh.rotation.y = lerpAngle(anim.entry.mesh.rotation.y, targetYaw, 0.42);
+        if (camera) {
+          const screenDot = dx * this._tmpCamRight.x + dz * this._tmpCamRight.z;
+          if (Math.abs(screenDot) > 0.08) {
+            anim.entry.spriteFlip = screenDot >= 0 ? 1 : -1;
+          }
+        }
       }
 
       // Nghiêng thân chúi nhẹ về trước lúc bật nhảy và ngả nhẹ khi chạm đất
@@ -798,6 +818,10 @@ export class PieceManager {
         );
         this.spawnLandingRipple(anim.endPos, 0xf97316, 2.8, 0.45);
         anim.entry.isAnimating = false;
+        anim.entry.isKicking = false;
+        if (anim.entry.fxNodes?.hd2dSprite) {
+          anim.entry.fxNodes.hd2dSprite.rotation.z = 0;
+        }
         this.kickAnimations.splice(i, 1);
       }
     }
@@ -911,6 +935,14 @@ export class PieceManager {
 
       const fx = entry.fxNodes;
       if (fx) {
+        if (camera && fx.hd2dBillboard) {
+          this._tmpParentQuat.copy(entry.mesh.quaternion).invert().multiply(camera.quaternion);
+          fx.hd2dBillboard.quaternion.copy(this._tmpParentQuat);
+          if (fx.hd2dSprite) {
+            fx.hd2dSprite.scale.x = entry.spriteFlip || 1;
+            fx.hd2dSprite.rotation.z = entry.isKicking ? elapsed * 12 : 0;
+          }
+        }
         const phase = entry.pieceIndex * 1.1;
         if (fx.baguaRing) fx.baguaRing.rotation.z = elapsed * 0.65 + phase;
         if (fx.orbitSwords) {

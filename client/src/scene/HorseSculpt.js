@@ -1,11 +1,43 @@
 import * as THREE from 'three';
 
-// ================= SHARED CACHED GEOMETRIES =================
+// ================= SHARED CACHED GEOMETRIES & HD-2D TEXTURES =================
+const horseTexLoader = new THREE.TextureLoader();
+const cachedHorseCutoutTextures = new Map();
+let cachedContactShadowTex = null;
 let cachedHorseBodyGeo = null;
 let cachedManeGeo = null;
 let cachedPedestalGeo = null;
 let cachedBaguaTex = null;
 let cachedLavaTex = null;
+
+function getHorseCutoutTexture(factionId) {
+  const key = ['tutien', 'suthi', 'robot', 'vutru'].includes(factionId) ? factionId : 'tutien';
+  if (!cachedHorseCutoutTextures.has(key)) {
+    const tex = horseTexLoader.load(`/textures/board/horse_${key}_cutout.png`);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    cachedHorseCutoutTextures.set(key, tex);
+  }
+  return cachedHorseCutoutTextures.get(key);
+}
+
+function getContactShadowTexture() {
+  if (cachedContactShadowTex) return cachedContactShadowTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 10, 64, 64, 62);
+  g.addColorStop(0, 'rgba(0, 0, 0, 0.56)');
+  g.addColorStop(0.55, 'rgba(0, 0, 0, 0.28)');
+  g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedContactShadowTex = tex;
+  return tex;
+}
 
 /**
  * Tạo hình khối Chiến Mã kiểu Quân Mã Cờ Vua 3D bằng ExtrudeGeometry (bevel mượt).
@@ -253,342 +285,121 @@ export function attachTouchHitbox(pieceGroup, pieceId = null) {
 }
 
 /**
- * Điêu khắc Tượng Chiến Mã 3D chuẩn Cờ Vua cao cấp cho từng phe trong 4 Thế Giới.
+ * Tượng Chiến Mã HD-2D AAA đứng trên bệ đế tròn 3D mạ kim loại & vòng linh khí theo 4 thế giới:
+ * - Giữ nguyên sắc độ, ánh kim, bờm lửa / giáp ngọc / LED robot / tinh vân y hệt bản họa phẩm AAA.
+ * - Luôn xoay mượt về phía Camera trong PieceManager.update() và hỗ trợ đổi hướng trái/phải khi di chuyển.
+ * - Nếu người dùng bổ sung file .glb thật trong client/public/models/horse_<id>.glb, assetLoader sẽ tự ưu tiên .glb!
  */
 export function createFactionHorse(factionId) {
   const root = new THREE.Group();
   root.name = `sculpt_horse_${factionId}`;
 
-  const bodyGeo = getHorseBodyGeometry();
-  const maneGeo = getManeGeometry();
-  const pedestalGeo = getPedestalGeometry();
-
-  // Cấu hình vật liệu PBR đậm màu & sắc nét từng đường điêu khắc (không bị trắng lóa!)
-  const styles = {
-    tutien: {
-      body: new THREE.MeshStandardMaterial({
-        color: 0xd6e5de,
-        emissive: 0x065f46,
-        emissiveIntensity: 0.02,
-        roughness: 0.36,
-        metalness: 0.14,
-      }),
-      pedestal: new THREE.MeshStandardMaterial({
-        color: 0xc9963b,
-        roughness: 0.3,
-        metalness: 0.8,
-      }),
-      mane: new THREE.MeshStandardMaterial({
-        color: 0x0d9488,
-        emissive: 0x065f46,
-        emissiveIntensity: 0.15,
-        roughness: 0.34,
-        metalness: 0.22,
-      }),
-      accent: new THREE.MeshStandardMaterial({
-        color: 0xd4a243,
-        emissive: 0x78350f,
-        emissiveIntensity: 0.08,
-        roughness: 0.28,
-        metalness: 0.84,
-      }),
-      eye: new THREE.MeshStandardMaterial({
-        color: 0xecfdf5,
-        emissive: 0x10b981,
-        emissiveIntensity: 1.1,
-        roughness: 0.12,
-      }),
-    },
-    suthi: {
-      body: new THREE.MeshStandardMaterial({
-        color: 0x1c1514,
-        emissive: 0x3b0a04,
-        emissiveIntensity: 0.12,
-        roughness: 0.38,
-        metalness: 0.58,
-      }),
-      pedestal: new THREE.MeshStandardMaterial({
-        color: 0x261a16,
-        roughness: 0.44,
-        metalness: 0.62,
-      }),
-      mane: new THREE.MeshStandardMaterial({
-        color: 0xea580c,
-        emissive: 0xc2410c,
-        emissiveIntensity: 0.48,
-        roughness: 0.38,
-        metalness: 0.16,
-      }),
-      accent: new THREE.MeshStandardMaterial({
-        color: 0xd99b26,
-        emissive: 0x7c2d12,
-        emissiveIntensity: 0.14,
-        roughness: 0.28,
-        metalness: 0.82,
-      }),
-      eye: new THREE.MeshStandardMaterial({
-        color: 0xfef08a,
-        emissive: 0xff4500,
-        emissiveIntensity: 1.3,
-        roughness: 0.1,
-      }),
-    },
-    robot: {
-      body: new THREE.MeshStandardMaterial({
-        color: 0x9cb3c9,
-        emissive: 0x0369a1,
-        emissiveIntensity: 0.02,
-        roughness: 0.3,
-        metalness: 0.78,
-      }),
-      pedestal: new THREE.MeshStandardMaterial({
-        color: 0x1e293b,
-        roughness: 0.3,
-        metalness: 0.8,
-      }),
-      mane: new THREE.MeshStandardMaterial({
-        color: 0x0284c7,
-        emissive: 0x0ea5e9,
-        emissiveIntensity: 0.38,
-        roughness: 0.26,
-        metalness: 0.58,
-      }),
-      accent: new THREE.MeshStandardMaterial({
-        color: 0x64748b,
-        roughness: 0.26,
-        metalness: 0.86,
-      }),
-      eye: new THREE.MeshStandardMaterial({
-        color: 0xe0f2fe,
-        emissive: 0x22d3ee,
-        emissiveIntensity: 1.3,
-        roughness: 0.1,
-      }),
-    },
-    vutru: {
-      body: new THREE.MeshStandardMaterial({
-        color: 0x5b21b6,
-        emissive: 0x3b0764,
-        emissiveIntensity: 0.1,
-        roughness: 0.28,
-        metalness: 0.36,
-      }),
-      pedestal: new THREE.MeshStandardMaterial({
-        color: 0x1b1038,
-        roughness: 0.32,
-        metalness: 0.6,
-      }),
-      mane: new THREE.MeshStandardMaterial({
-        color: 0xc026d3,
-        emissive: 0x86198f,
-        emissiveIntensity: 0.38,
-        roughness: 0.28,
-        metalness: 0.3,
-      }),
-      accent: new THREE.MeshStandardMaterial({
-        color: 0xd4a243,
-        emissive: 0x713f12,
-        emissiveIntensity: 0.12,
-        roughness: 0.28,
-        metalness: 0.82,
-      }),
-      eye: new THREE.MeshStandardMaterial({
-        color: 0xfef08a,
-        emissive: 0xe879f9,
-        emissiveIntensity: 1.25,
-        roughness: 0.1,
-      }),
-    },
+  const pedestalStyles = {
+    tutien: { base: 0x0f3d36, rim: 0xe6be63, glow: 0x34d399 },
+    suthi: { base: 0x261511, rim: 0xd97706, glow: 0xf97316 },
+    robot: { base: 0x0f253a, rim: 0x38bdf8, glow: 0x22d3ee },
+    vutru: { base: 0x241046, rim: 0xd9a84e, glow: 0xc084fc },
   };
+  const ps = pedestalStyles[factionId] || pedestalStyles.tutien;
 
-  const mat = styles[factionId] || styles.tutien;
+  // 1. Bóng tiếp đất mềm mại ngay dưới chân tượng
+  const shadowDisc = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.12, 1.12),
+    new THREE.MeshBasicMaterial({
+      map: getContactShadowTexture(),
+      transparent: true,
+      opacity: 0.82,
+      depthWrite: false,
+    })
+  );
+  shadowDisc.rotation.x = -Math.PI / 2;
+  shadowDisc.position.y = 0.008;
+  shadowDisc.userData.noShadow = true;
+  root.add(shadowDisc);
 
-  // 1. Bệ đế nhiều tầng (LatheGeometry) + vòng viền kim loại nổi
-  const pedestal = new THREE.Mesh(pedestalGeo, mat.pedestal);
-  root.add(pedestal);
+  // 2. Bệ đế 3D tròn chạm kim loại giúp quân cờ bám chặt mặt bàn & đổ bóng thật
+  const baseDisc = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.4, 0.46, 0.075, 24),
+    new THREE.MeshStandardMaterial({
+      color: ps.base,
+      roughness: 0.36,
+      metalness: 0.52,
+    })
+  );
+  baseDisc.position.y = 0.038;
+  root.add(baseDisc);
 
-  const collarRing = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.024, 10, 28), mat.accent);
-  collarRing.rotation.x = Math.PI / 2;
-  collarRing.position.y = 0.145;
-  root.add(collarRing);
+  const rimRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.43, 0.024, 8, 28),
+    new THREE.MeshStandardMaterial({
+      color: ps.rim,
+      emissive: new THREE.Color(ps.glow),
+      emissiveIntensity: 0.22,
+      roughness: 0.28,
+      metalness: 0.8,
+    })
+  );
+  rimRing.rotation.x = Math.PI / 2;
+  rimRing.position.y = 0.068;
+  root.add(rimRing);
 
-  // 2. Thân tượng Chiến Mã bo cạnh (ExtrudeGeometry) + Bờm nổi
-  const bodyMesh = new THREE.Mesh(bodyGeo, mat.body);
-  root.add(bodyMesh);
-
-  const maneMesh = new THREE.Mesh(maneGeo, mat.mane);
-  root.add(maneMesh);
-
-  // 3. Đôi mắt phát sáng sắc nét ở 2 bên đầu
-  const eyeGeo = new THREE.SphereGeometry(0.032, 10, 8);
-  const eyeL = new THREE.Mesh(eyeGeo, mat.eye);
-  eyeL.position.set(-0.145, 1.07, 0.24);
-  const eyeR = eyeL.clone();
-  eyeR.position.x = 0.145;
-  root.add(eyeL, eyeR);
-
-  // 4. Giáp mũi (Chamfron) mảnh dọc sống mũi
-  const chamfron = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.035, 0.27), mat.accent);
-  chamfron.position.set(0, 1.04, 0.34);
-  chamfron.rotation.x = 0.44;
-  root.add(chamfron);
-
-  // 5. Phụ kiện điêu khắc đặc trưng từng phe
+  // 3. Vòng ấn chú động mỏng dưới đế (giữ nét riêng 4 phe)
   if (factionId === 'tutien') {
-    // Giáp cổ vàng đồng uốn quanh cổ ngựa
-    const neckCollar = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.042, 8, 20), mat.accent);
-    neckCollar.rotation.x = Math.PI / 2 + 0.18;
-    neckCollar.position.set(0, 0.46, 0.04);
-    root.add(neckCollar);
-
-    // Vòng Bát Quái phát sáng xoay chậm sát mặt đế
     const baguaDisc = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.18, 1.18),
+      new THREE.PlaneGeometry(1.16, 1.16),
       new THREE.MeshBasicMaterial({
         map: getBaguaTexture(),
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.65,
         side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
     baguaDisc.name = 'anim_bagua_ring';
     baguaDisc.rotation.x = -Math.PI / 2;
-    baguaDisc.position.y = 0.022;
+    baguaDisc.position.y = 0.018;
+    baguaDisc.userData.noShadow = true;
     root.add(baguaDisc);
-
-    // 2 thanh phi kiếm mini lơ lửng xoay quanh thân
-    const swordOrbit = new THREE.Group();
-    swordOrbit.name = 'anim_orbit_swords';
-    swordOrbit.position.y = 0.72;
-
-    const bladeMat = new THREE.MeshStandardMaterial({
-      color: 0xa7f3d0,
-      emissive: 0x10b981,
-      emissiveIntensity: 1.1,
-      roughness: 0.15,
-      metalness: 0.7,
-    });
-
-    for (let i = 0; i < 2; i++) {
-      const sword = createMiniSpiritSword(bladeMat, mat.accent);
-      const angle = i * Math.PI;
-      sword.position.set(Math.cos(angle) * 0.42, 0.06 * (i === 0 ? 1 : -1), Math.sin(angle) * 0.42);
-      sword.rotation.set(0.18, -angle, 0.25);
-      swordOrbit.add(sword);
-    }
-    root.add(swordOrbit);
   } else if (factionId === 'suthi') {
-    // Giáp vai đồng có gai 2 bên
-    const spikeGeo = new THREE.ConeGeometry(0.045, 0.18, 6);
-    for (const side of [-1, 1]) {
-      const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), mat.accent);
-      pauldron.scale.set(0.65, 0.95, 1.25);
-      pauldron.position.set(side * 0.22, 0.52, 0.05);
-      root.add(pauldron);
-
-      const spikeA = new THREE.Mesh(spikeGeo, mat.accent);
-      spikeA.position.set(side * 0.31, 0.59, 0.08);
-      spikeA.rotation.z = -side * 0.95;
-      root.add(spikeA);
-
-      const spikeB = new THREE.Mesh(spikeGeo, mat.mane);
-      spikeB.scale.setScalar(0.8);
-      spikeB.position.set(side * 0.28, 0.47, -0.02);
-      spikeB.rotation.z = -side * 1.15;
-      root.add(spikeB);
-
-      // Cặp sừng Chiến Thần
-      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.26, 7), mat.accent);
-      horn.position.set(side * 0.14, 1.32, 0.18);
-      horn.rotation.set(0.28, 0, -side * 0.52);
-      root.add(horn);
-    }
-
-    // Vòng rạn dung nham đỏ rực dưới đế
     const lavaRing = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.18, 1.18),
+      new THREE.PlaneGeometry(1.16, 1.16),
       new THREE.MeshBasicMaterial({
         map: getLavaCrackTexture(),
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.72,
         side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
     lavaRing.name = 'anim_lava_ring';
     lavaRing.rotation.x = -Math.PI / 2;
-    lavaRing.position.y = 0.02;
+    lavaRing.position.y = 0.018;
+    lavaRing.userData.noShadow = true;
     root.add(lavaRing);
-  } else if (factionId === 'robot') {
-    // Kính LED visor xanh cyan phát sáng ngang mắt + khe LED dọc cổ
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.065, 0.16), mat.eye);
-    visor.position.set(0, 1.07, 0.29);
-    root.add(visor);
-
-    const purpleLedMat = new THREE.MeshStandardMaterial({
-      color: 0xc084fc,
-      emissive: 0xa855f7,
-      emissiveIntensity: 1.4,
-      roughness: 0.12,
-    });
-
-    for (let i = 0; i < 3; i++) {
-      const neckLed = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.032, 0.05), i === 1 ? purpleLedMat : mat.eye);
-      neckLed.position.set(0, 0.56 + i * 0.13, 0.16 - i * 0.02);
-      root.add(neckLed);
-    }
-
-    // 2 tấm khiên năng lượng hologram mảnh 2 bên hông
-    const shieldGroup = new THREE.Group();
-    shieldGroup.name = 'anim_energy_shields';
-    const shieldMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x06b6d4,
-      emissiveIntensity: 0.42,
-      transparent: true,
-      opacity: 0.42,
-      roughness: 0.22,
-      metalness: 0.3,
-      side: THREE.DoubleSide,
-    });
-
-    for (const side of [-1, 1]) {
-      const shield = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.42, 0.52), shieldMat);
-      shield.position.set(side * 0.34, 0.62, 0.02);
-      shield.rotation.y = side * 0.22;
-      shield.rotation.z = -side * 0.16;
-      shieldGroup.add(shield);
-    }
-    root.add(shieldGroup);
-  } else if (factionId === 'vutru') {
-    // 2 vòng quỹ đạo thiên văn mảnh nghiêng chéo xoay quanh thân
-    const ringA = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.018, 8, 36), mat.accent);
-    ringA.name = 'anim_orbit_ring_a';
-    ringA.position.set(0, 0.78, 0.02);
-    ringA.rotation.set(Math.PI * 0.34, 0.3, 0.25);
-    root.add(ringA);
-
-    const ringB = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.015, 8, 32), mat.mane);
-    ringB.name = 'anim_orbit_ring_b';
-    ringB.position.set(0, 0.84, 0.02);
-    ringB.rotation.set(-Math.PI * 0.3, -0.45, 0.4);
-    root.add(ringB);
-
-    // Các hạt sao lấp lánh quay quanh thân
-    const starGroup = new THREE.Group();
-    starGroup.name = 'anim_star_motes';
-    starGroup.position.set(0, 0.8, 0.02);
-    const starGeo = new THREE.OctahedronGeometry(0.036, 0);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const r = 0.44 + (i % 2) * 0.07;
-      const mote = new THREE.Mesh(starGeo, i % 2 === 0 ? mat.accent : mat.eye);
-      mote.position.set(Math.cos(a) * r, Math.sin(a * 2) * 0.22, Math.sin(a) * r);
-      starGroup.add(mote);
-    }
-    root.add(starGroup);
   }
 
+  // 4. Tượng Chiến Mã HD-2D AAA (luôn xoay mượt về Camera, không bị méo phối cảnh)
+  const billboardHolder = new THREE.Group();
+  billboardHolder.name = 'hd2d_horse_billboard';
+  billboardHolder.position.y = 0.06;
+
+  const horseTex = getHorseCutoutTexture(factionId);
+  const spritePlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.48, 1.48),
+    new THREE.MeshBasicMaterial({
+      map: horseTex,
+      transparent: true,
+      alphaTest: 0.08,
+      side: THREE.DoubleSide,
+    })
+  );
+  spritePlane.name = 'hd2d_horse_sprite';
+  spritePlane.position.y = 0.72;
+  spritePlane.userData.noShadow = true;
+  billboardHolder.add(spritePlane);
+
+  root.add(billboardHolder);
   return root;
 }

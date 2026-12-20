@@ -93,9 +93,9 @@ class AuthClient {
 
   getGuestBackground() {
     try {
-      return window.localStorage?.getItem(GUEST_BG_KEY) || 'fantasy_sanctuary';
+      return window.localStorage?.getItem(GUEST_BG_KEY) || 'xianxia_sunlit_valley';
     } catch {
-      return 'fantasy_sanctuary';
+      return 'xianxia_sunlit_valley';
     }
   }
 

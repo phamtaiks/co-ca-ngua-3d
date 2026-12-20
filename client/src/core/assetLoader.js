@@ -47,7 +47,12 @@ class AssetLoader {
 
     wrapper.traverse((child) => {
       if (child.isMesh) {
-        if (child.userData?.isHitbox || child.name.startsWith('anim_bagua') || child.name.startsWith('anim_lava')) {
+        if (
+          child.userData?.isHitbox ||
+          child.userData?.noShadow ||
+          child.name.startsWith('anim_bagua') ||
+          child.name.startsWith('anim_lava')
+        ) {
           child.castShadow = false;
           child.receiveShadow = false;
         } else {
@@ -89,7 +94,7 @@ class AssetLoader {
    */
   createFallbackPiece(faction) {
     const sculpted = createFactionHorse(faction.id);
-    const normalized = this.normalizeModel(sculpted, faction.targetHeight || 1.48);
+    const normalized = this.normalizeModel(sculpted, faction.targetHeight || 1.56);
     attachTouchHitbox(normalized);
     return normalized;
   }

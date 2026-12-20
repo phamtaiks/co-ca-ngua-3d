@@ -1,4 +1,30 @@
 export const BACKGROUNDS = {
+  xianxia_sunlit_valley: {
+    id: 'xianxia_sunlit_valley',
+    name: 'Tiên Cảnh Nắng Sớm (AAA)',
+    icon: '🏞️',
+    unlockLevel: 1,
+    isImageBg: true,
+    imageSrc: '/textures/board/arena_bg_xianxia.jpg',
+    description: 'Thung lũng tiên cảnh ngập nắng mai, thác nước ngọc bích & đình đài cổ phong chuẩn AAA.',
+    previewGradient: 'linear-gradient(135deg, #fde68a 0%, #34d399 45%, #0d9488 78%, #1e3a5f 100%)',
+    lobbyOverlayBg:
+      'radial-gradient(circle at center, rgba(10, 28, 30, 0.14), rgba(6, 18, 22, 0.48))',
+    accentHex: '#34d399',
+    skyColors: ['#fef3c7', '#a7f3d0', '#0d9488', '#0f2d2e'],
+    fogColor: 0x0f2d2e,
+    fogDensity: 0.003,
+    hemiSkyColor: 0xfff5db,
+    hemiGroundColor: 0x163c3a,
+    hemiIntensity: 0.62,
+    dirColor: 0xfff3d4,
+    dirIntensity: 1.32,
+    rimColor: 0xf59e0b,
+    rimIntensity: 0.44,
+    particleColors: [0xfde68a, 0x6ee7b7, 0xfffbeb, 0x7dd3fc],
+    particleMotion: 'drift_up',
+    skyFeature: 'xianxia_sunlit',
+  },
   fantasy_sanctuary: {
     id: 'fantasy_sanctuary',
     name: 'Thần Mộc Tiên Cảnh (Video Động)',
@@ -27,26 +53,28 @@ export const BACKGROUNDS = {
   },
   default_four_realms: {
     id: 'default_four_realms',
-    name: 'Tứ Giới Nguyên Sơ',
-    icon: '🌌',
+    name: 'Tứ Giới Tiên Cảnh (AAA)',
+    icon: '⛰️',
     unlockLevel: 1,
-    description: 'Bầu trời đêm nguyên sơ giao hòa 4 luồng nguyên tố Tứ Giới.',
-    previewGradient: 'linear-gradient(135deg, #040712 0%, #10254a 48%, #2e1065 100%)',
+    isImageBg: true,
+    imageSrc: '/textures/board/arena_bg_xianxia.jpg',
+    description: 'Bối cảnh tiên sơn thác nước rực nắng sớm hài hòa cùng 4 thế giới trên bàn cờ 3D.',
+    previewGradient: 'linear-gradient(135deg, #fef3c7 0%, #10b981 48%, #0f766e 100%)',
     lobbyOverlayBg:
-      'radial-gradient(circle at center, rgba(6, 10, 22, 0.45), rgba(4, 7, 16, 0.86))',
-    accentHex: '#38bdf8',
-    skyColors: ['#040712', '#0b1430', '#131b38', '#070a14'],
-    fogColor: 0x060a16,
-    fogDensity: 0.011,
-    hemiSkyColor: 0xcbd5f5,
-    hemiGroundColor: 0x1e293b,
-    hemiIntensity: 0.72,
-    dirColor: 0xfff6e5,
-    dirIntensity: 1.9,
-    rimColor: 0x60a5fa,
-    rimIntensity: 0.55,
-    particleColors: [0x34d399, 0xf97316, 0x38bdf8, 0xe879f9],
-    particleMotion: 'orbit',
+      'radial-gradient(circle at center, rgba(10, 28, 30, 0.14), rgba(6, 18, 22, 0.48))',
+    accentHex: '#34d399',
+    skyColors: ['#fef3c7', '#a7f3d0', '#0d9488', '#0f2d2e'],
+    fogColor: 0x0f2d2e,
+    fogDensity: 0.003,
+    hemiSkyColor: 0xfff5db,
+    hemiGroundColor: 0x163c3a,
+    hemiIntensity: 0.62,
+    dirColor: 0xfff3d4,
+    dirIntensity: 1.32,
+    rimColor: 0xf59e0b,
+    rimIntensity: 0.44,
+    particleColors: [0xfde68a, 0x6ee7b7, 0xfffbeb, 0x7dd3fc],
+    particleMotion: 'drift_up',
     skyFeature: 'four_realms',
   },
   moonlit_citadel: {
@@ -148,7 +176,7 @@ export const BACKGROUNDS = {
 };
 
 export const BACKGROUND_LIST = Object.values(BACKGROUNDS);
-export const DEFAULT_BACKGROUND_ID = 'fantasy_sanctuary';
+export const DEFAULT_BACKGROUND_ID = 'xianxia_sunlit_valley';
 
 export function getBackgroundById(id) {
   return BACKGROUNDS[id] || BACKGROUNDS[DEFAULT_BACKGROUND_ID];

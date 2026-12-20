@@ -61,9 +61,13 @@ export class SceneManager {
       },
       this.preset
     );
-    if (this.backgroundManager.currentBg?.isVideoBg && this.backgroundManager.currentBg?.videoSrc) {
+    const initBg = this.backgroundManager.currentBg;
+    if (initBg?.isVideoBg && initBg?.videoSrc) {
       this.isVideoBackgroundActive = true;
-      this.videoBgLayer.show(this.backgroundManager.currentBg.videoSrc);
+      this.videoBgLayer.show(initBg.videoSrc);
+    } else if (initBg?.isImageBg && initBg?.imageSrc) {
+      this.isVideoBackgroundActive = true;
+      this.videoBgLayer.showImage(initBg.imageSrc);
     }
     this.boardBuilder = new BoardBuilder(this.scene, this.preset);
     this.pieceManager = new PieceManager(this.scene, this.boardBuilder);
@@ -477,6 +481,9 @@ export class SceneManager {
     if (bg?.isVideoBg && bg.videoSrc) {
       this.isVideoBackgroundActive = true;
       this.videoBgLayer.show(bg.videoSrc);
+    } else if (bg?.isImageBg && bg.imageSrc) {
+      this.isVideoBackgroundActive = true;
+      this.videoBgLayer.showImage(bg.imageSrc);
     } else {
       this.isVideoBackgroundActive = false;
       this.videoBgLayer.hide();
@@ -577,7 +584,7 @@ export class SceneManager {
 
     this.cameraController.update(dt);
     this.backgroundManager.update(dt, elapsed);
-    this.boardBuilder.update(dt, elapsed);
+    this.boardBuilder.update(dt, elapsed, this.camera);
 
     // Trôi nhẹ lớp hạt linh khí vàng/ngọc quanh rìa ngoài bàn cờ (mức Cao)
     if (this.particles && this.spiritParticleMeta) {
@@ -600,7 +607,7 @@ export class SceneManager {
     if (this.hitStopLeft > 0) {
       this.hitStopLeft = Math.max(0, this.hitStopLeft - dt);
     } else {
-      this.pieceManager.update(dt, elapsed);
+      this.pieceManager.update(dt, elapsed, this.camera);
       this.diceRoller.update(dt);
       this.vfxManager.update(dt);
     }
