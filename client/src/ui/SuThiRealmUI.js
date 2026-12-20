@@ -517,6 +517,7 @@ export class SuThiRealmUI {
             <span id="st-server-buff" class="st-mini-tag buff hidden">🏹 +20% ST TOÀN ĐỘI</span>
             <span id="st-aoe-banner" class="st-mini-tag aoe hidden">⚠️ NÉ VÙNG ĐỎ!</span>
             <span id="st-respawn-banner" class="st-mini-tag respawn hidden">💀 Boss hồi sinh sau 25s</span>
+            <span id="st-mixamo-pill" class="st-mini-tag buff hidden">⏳ Đang nạp 3D Mixamo...</span>
           </div>
         </div>
 
@@ -597,6 +598,22 @@ export class SuThiRealmUI {
       onRequestAction: (type) => this.handleAttack(type),
       onDash: () => audioManager.play('cong_khong_gian'),
       onRangeHint: (msg) => this.setMessage(msg, false),
+      onMixamoStatus: (phase, text) => {
+        const pill = this.mountEl?.querySelector('#st-mixamo-pill');
+        if (!pill) return;
+        clearTimeout(this.mixamoPillTimer);
+        if (!text) {
+          pill.classList.add('hidden');
+          return;
+        }
+        pill.textContent = text;
+        pill.classList.remove('hidden');
+        if (phase === 'ready') {
+          this.mixamoPillTimer = setTimeout(() => {
+            pill.classList.add('hidden');
+          }, 2600);
+        }
+      },
       onSpawnDamageNumber: (ev, pt, isMine) => this.spawnProjectedDamageNumber(ev, pt, isMine),
       onPerfectDodge: async (aoeId, pt) => {
         audioManager.play('bat_quai');

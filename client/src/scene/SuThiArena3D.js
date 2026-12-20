@@ -1,4 +1,95 @@
 import * as THREE from 'three';
+import { loadMixamoRig, instantiateMixamoCharacter } from './MixamoAssetManager.js';
+
+function lerpAngle(a, b, t) {
+  let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return a + diff * t;
+}
+
+/**
+ * Dựng xe Pháo Đá Công Thành 3D (gỗ hắc diện + viền sắt + 4 bánh quay + cần ném có tảng đá dung nham)
+ * kết hợp cùng tướng chỉ huy Mixamo đứng bên cạnh!
+ */
+function createCatapult3DMesh() {
+  const group = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.85, metalness: 0.1 });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x3b3f46, roughness: 0.45, metalness: 0.72 });
+  const rockMat = new THREE.MeshStandardMaterial({
+    color: 0x3f1d14,
+    emissive: 0xf97316,
+    emissiveIntensity: 0.95,
+    roughness: 0.6,
+  });
+
+  // Khung sườn gỗ
+  const frameL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, 2.3), woodMat);
+  frameL.position.set(-0.75, 0.65, 0);
+  frameL.castShadow = true;
+  group.add(frameL);
+
+  const frameR = frameL.clone();
+  frameR.position.x = 0.75;
+  group.add(frameR);
+
+  const crossF = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.24, 0.26), woodMat);
+  crossF.position.set(0, 0.65, 0.95);
+  group.add(crossF);
+
+  const crossB = crossF.clone();
+  crossB.position.z = -0.95;
+  group.add(crossB);
+
+  // Thanh chống chữ A đỡ cần ném
+  const uprightL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.35, 0.24), woodMat);
+  uprightL.position.set(-0.7, 1.35, 0.35);
+  group.add(uprightL);
+
+  const uprightR = uprightL.clone();
+  uprightR.position.x = 0.7;
+  group.add(uprightR);
+
+  const topBar = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.22, 0.24), ironMat);
+  topBar.position.set(0, 1.95, 0.35);
+  group.add(topBar);
+
+  // 4 bánh xe có vành sắt quay khi di chuyển
+  const wheels = [];
+  const wheelGeo = new THREE.CylinderGeometry(0.52, 0.52, 0.2, 14);
+  wheelGeo.rotateZ(Math.PI / 2);
+  const wheelCoords = [
+    [-0.95, 0.52, 0.75],
+    [0.95, 0.52, 0.75],
+    [-0.95, 0.52, -0.75],
+    [0.95, 0.52, -0.75],
+  ];
+  for (const [wx, wy, wz] of wheelCoords) {
+    const w = new THREE.Mesh(wheelGeo, ironMat);
+    w.position.set(wx, wy, wz);
+    w.castShadow = true;
+    group.add(w);
+    wheels.push(w);
+  }
+
+  // Cần ném đá xoay quanh trục (pivot)
+  const armPivot = new THREE.Group();
+  armPivot.position.set(0, 0.95, -0.35);
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 2.35), woodMat);
+  beam.position.set(0, 0.45, -0.55);
+  beam.rotation.x = -0.45;
+  armPivot.add(beam);
+
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.26, 0.32, 10), ironMat);
+  cup.position.set(0, 0.95, -1.55);
+  armPivot.add(cup);
+
+  const boulder = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), rockMat);
+  boulder.position.set(0, 1.18, -1.55);
+  armPivot.add(boulder);
+
+  group.add(armPivot);
+  return { group, wheels, armPivot, boulder };
+}
 
 const ARENA_RADIUS = 22;
 const MOVE_LIMIT_RADIUS = 20.4;
@@ -186,6 +277,15 @@ export class SuThiArena3D {
       hitFlashLeft: 0,
       slamAnimLeft: 0,
       telegraphActive: false,
+      lastSwipeMs: 0,
+      deathCollapseProgress: 0,
+      isDying: false,
+    };
+
+    this.mixamoRigs = {
+      boss: null,
+      knight: null,
+      archer: null,
     };
 
     this.textureLoader = new THREE.TextureLoader();
@@ -207,6 +307,49 @@ export class SuThiArena3D {
     this.buildLocalUnit(this.myClassId);
     this.bindInputs();
     this.startLoop();
+
+    // Tải bất đồng bộ bộ xương 3D Mixamo (.fbx) ở nền — không làm đen màn hình khi chờ tải!
+    this.loadMixamoRigsAsync();
+  }
+
+  async loadMixamoRigsAsync() {
+    this.callbacks.onMixamoStatus?.('loading', '⏳ Đang nạp nhân vật 3D Mixamo...');
+    try {
+      const [bossRig, knightRig, archerRig] = await Promise.all([
+        loadMixamoRig('boss'),
+        loadMixamoRig('knight'),
+        loadMixamoRig('archer'),
+      ]);
+      if (this.disposed) return;
+
+      this.mixamoRigs.boss = bossRig;
+      this.mixamoRigs.knight = knightRig;
+      this.mixamoRigs.archer = archerRig || knightRig;
+
+      let loadedCount = 0;
+      if (bossRig) {
+        this.attachMixamoBoss(bossRig);
+        loadedCount++;
+      }
+      if (knightRig || archerRig) {
+        if (this.localUnit) this.attachMixamoToUnit(this.localUnit);
+        for (const entry of this.remotePlayers.values()) {
+          this.attachMixamoToUnit(entry.unit);
+        }
+        loadedCount++;
+      }
+
+      if (loadedCount > 0) {
+        this.callbacks.onMixamoStatus?.('ready', '✨ Đã kích hoạt nhân vật 3D Mixamo!');
+      } else {
+        this.callbacks.onMixamoStatus?.('fallback', '');
+      }
+    } catch (err) {
+      console.warn('[SuThiArena3D] Lỗi tải Mixamo FBX, giữ nguyên mô hình dự phòng:', err);
+      if (!this.disposed) {
+        this.callbacks.onMixamoStatus?.('fallback', '');
+      }
+    }
   }
 
   getCachedTexture(url) {
@@ -232,7 +375,9 @@ export class SuThiArena3D {
     this.renderer.setSize(w, h);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.shadowMap.enabled = !isMobile;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.className = 'st-3d-canvas';
     this.containerEl.appendChild(this.renderer.domElement);
 
@@ -244,14 +389,30 @@ export class SuThiArena3D {
     this.camera.position.set(0, 16.5, 25);
     this.cameraTarget = new THREE.Vector3(0, 2.5, -2.5);
 
-    this.scene.add(new THREE.HemisphereLight(0xffc394, 0x3b0b08, 1.15));
+    this.scene.add(new THREE.HemisphereLight(0xffd7b5, 0x3b0b08, 1.35));
 
-    const keyLight = new THREE.DirectionalLight(0xfff1d6, 1.4);
-    keyLight.position.set(16, 28, 18);
+    const keyLight = new THREE.DirectionalLight(0xfff1d6, 1.85);
+    keyLight.position.set(16, 28, 20);
+    if (!isMobile) {
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.camera.near = 4;
+      keyLight.shadow.camera.far = 75;
+      keyLight.shadow.camera.left = -24;
+      keyLight.shadow.camera.right = 24;
+      keyLight.shadow.camera.top = 24;
+      keyLight.shadow.camera.bottom = -24;
+      keyLight.shadow.bias = -0.0012;
+    }
     this.scene.add(keyLight);
 
-    this.bossGlowLight = new THREE.PointLight(0xff5500, 4.5, 36);
-    this.bossGlowLight.position.set(0, 6.0, -8.5);
+    // Đèn viền lửa từ phía sau tạo nổi khối 3D cho giáp Hiệp Sĩ và cơ bắp Ma Vương
+    const rimLight = new THREE.DirectionalLight(0xff6b2b, 1.35);
+    rimLight.position.set(-14, 14, -22);
+    this.scene.add(rimLight);
+
+    this.bossGlowLight = new THREE.PointLight(0xff5500, 5.2, 38);
+    this.bossGlowLight.position.set(0, 6.2, -7.8);
     this.scene.add(this.bossGlowLight);
   }
 
@@ -272,6 +433,7 @@ export class SuThiArena3D {
       new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.72, metalness: 0.16 })
     );
     floorMesh.position.y = -0.6;
+    floorMesh.receiveShadow = true;
     this.scene.add(floorMesh);
 
     const rimMesh = new THREE.Mesh(
@@ -382,20 +544,54 @@ export class SuThiArena3D {
     spritePivot.add(spriteMesh);
     root.add(spritePivot);
 
+    // Khung chứa mô hình Mixamo 3D (hiện lên thay cho spritePivot ngay khi tải xong .fbx)
+    const modelHolder = new THREE.Group();
+    root.add(modelHolder);
+
     // Quả cầu lửa 3D tụ trên sừng khi gồng chiêu AoE
     const chargeOrb = new THREE.Mesh(
       new THREE.SphereGeometry(1.75, 16, 16),
       new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.9 })
     );
-    chargeOrb.position.set(0, 13.8, 1.4);
+    chargeOrb.position.set(0, 11.4, 1.4);
     chargeOrb.visible = false;
     root.add(chargeOrb);
 
-    return { root, spritePivot, spriteMesh, bossMat, basePool, staggerRing, chargeOrb };
+    return {
+      root,
+      spritePivot,
+      spriteMesh,
+      bossMat,
+      modelHolder,
+      mixamo: null,
+      basePool,
+      staggerRing,
+      chargeOrb,
+    };
   }
 
   /**
-   * Nhân vật 3 Binh Chủng HD-2D chất lượng cao dùng ảnh cutout thật đứng trong không gian 3D!
+   * Gắn Boss Ma Vương 3D Mixamo vào sân đấu thay thế mượt cho tấm dự phòng HD-2D.
+   */
+  attachMixamoBoss(rigData) {
+    if (!this.boss || !rigData || this.disposed) return;
+    if (this.boss.mixamo) {
+      this.disposeMixamoInstance(this.boss.mixamo);
+      this.boss.modelHolder.clear();
+      this.boss.mixamo = null;
+    }
+
+    const inst = instantiateMixamoCharacter(rigData);
+    if (!inst) return;
+    this.boss.mixamo = inst;
+    this.boss.modelHolder.add(inst.modelRoot);
+    this.boss.spritePivot.visible = false;
+    this.boss.chargeOrb.position.set(0, 10.6, 1.8);
+  }
+
+  /**
+   * Nhân vật 3 Binh Chủng: khởi tạo ngay lập tức với HD-2D dự phòng và tự nâng cấp lên Mixamo 3D
+   * (mỗi người chơi Multiplayer được clone độc lập bằng SkeletonUtils + AnimationMixer riêng!).
    */
   createUnitHD2D(classId, displayName = 'Chiến Binh', isSelf = false) {
     const meta = CLASS_SPRITE_META[classId] || CLASS_SPRITE_META.cavalry;
@@ -447,7 +643,7 @@ export class SuThiArena3D {
     }
     root.add(stunGroup);
 
-    // Tấm Cutout HD-2D nhân vật luôn xoay hướng về Camera
+    // Tấm Cutout HD-2D dự phòng (ẩn ngay khi Mixamo 3D đã tải xong)
     const tex = this.getCachedTexture(meta.url);
     const spriteMat = new THREE.MeshBasicMaterial({
       map: tex,
@@ -462,15 +658,22 @@ export class SuThiArena3D {
     spritePivot.add(spriteMesh);
     root.add(spritePivot);
 
+    // Khung chứa nhân vật 3D Mixamo / Xe Pháo Đá xoay đủ 360 độ
+    const modelHolder = new THREE.Group();
+    root.add(modelHolder);
+
     const nameplate = createNameplateSprite(displayName, isSelf);
     nameplate.position.set(0, meta.size + 0.55, 0);
     root.add(nameplate);
 
-    return {
+    const unit = {
       root,
       spritePivot,
       spriteMesh,
       spriteMat,
+      modelHolder,
+      mixamo: null,
+      catapultRig: null,
       footRing,
       buffRing,
       stunGroup,
@@ -478,17 +681,84 @@ export class SuThiArena3D {
       classId,
       meta,
       facingSign: meta.defaultFlip,
+      currentRotY: Math.PI,
     };
+
+    // Nếu Mixamo đã tải sẵn trong cache thì gắn ngay lập tức không cần chờ!
+    this.attachMixamoToUnit(unit);
+    return unit;
+  }
+
+  /**
+   * Gắn mô hình 3D Mixamo (+ xe pháo đá 3D cho Catapult) vào 1 unit bất kỳ (local hoặc đồng đội).
+   */
+  attachMixamoToUnit(unit) {
+    if (!unit || this.disposed) return;
+    const classId = unit.classId || 'cavalry';
+    const rig =
+      classId === 'pyro_archer'
+        ? this.mixamoRigs.archer || this.mixamoRigs.knight
+        : this.mixamoRigs.knight;
+
+    if (!rig) return;
+
+    // Dọn bản cũ nếu có
+    if (unit.mixamo) {
+      this.disposeMixamoInstance(unit.mixamo);
+      unit.mixamo = null;
+    }
+    if (unit.catapultRig) {
+      this.disposeTempObject(unit.catapultRig.group);
+      unit.catapultRig = null;
+    }
+    unit.modelHolder.clear();
+
+    const accentHex =
+      classId === 'pyro_archer' ? 0xf97316 : classId === 'catapult' ? 0xd97706 : null;
+    const inst = instantiateMixamoCharacter(rig, { accentHex });
+    if (!inst) return;
+
+    unit.mixamo = inst;
+
+    if (classId === 'catapult') {
+      // Xe Pháo Đá 3D ở giữa + Hiệp sĩ chỉ huy Mixamo đứng ngay bên cạnh!
+      const cat = createCatapult3DMesh();
+      cat.group.position.set(-0.45, 0, 0);
+      unit.modelHolder.add(cat.group);
+      unit.catapultRig = cat;
+
+      inst.modelRoot.position.set(1.3, 0, -0.25);
+      inst.modelRoot.scale.setScalar(0.95);
+      unit.modelHolder.add(inst.modelRoot);
+    } else {
+      unit.modelHolder.add(inst.modelRoot);
+      // Điểm nhấn nhận diện Cung Thủ Hỏa Long (vòng lửa sau lưng nếu dùng fallback từ knight)
+      if (classId === 'pyro_archer' && rig.rigKey !== 'archer') {
+        const halo = new THREE.Mesh(
+          new THREE.TorusGeometry(0.55, 0.055, 8, 24),
+          new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.9 })
+        );
+        halo.position.set(0, 1.75, -0.38);
+        unit.modelHolder.add(halo);
+      }
+    }
+
+    unit.spritePivot.visible = false;
+    unit.stunGroup.position.y = 3.05;
+    unit.nameplate.position.y = 3.55;
   }
 
   buildLocalUnit(classId) {
     if (this.localUnit) {
+      if (this.localUnit.mixamo) this.disposeMixamoInstance(this.localUnit.mixamo);
       this.scene.remove(this.localUnit.root);
       this.disposeUnitObject(this.localUnit.root);
     }
     this.myClassId = classId;
     this.localUnit = this.createUnitHD2D(classId, this.myDisplayName, true);
     this.localUnit.root.position.set(this.local.x, 0, this.local.z);
+    this.localUnit.currentRotY = this.local.rotY;
+    this.localUnit.modelHolder.rotation.y = this.local.rotY;
     this.scene.add(this.localUnit.root);
   }
 
@@ -506,8 +776,13 @@ export class SuThiArena3D {
     this.boss.staggerRing.visible = this.bossState.status === 'active' && this.bossState.isBroken;
     if (wasDead && this.bossState.status === 'active') {
       this.clearBossChests();
+      this.bossState.isDying = false;
+      this.bossState.deathCollapseProgress = 0;
       this.boss.root.visible = true;
       this.boss.root.position.y = 0;
+      this.boss.modelHolder.rotation.set(0, 0, 0);
+      this.boss.modelHolder.position.set(0, 0, 0);
+      this.boss.mixamo?.anim?.clearOneShotAndResume('idle');
     }
   }
 
@@ -586,7 +861,15 @@ export class SuThiArena3D {
     if (Math.abs(this.local.dashDirX) > 0.1) {
       this.local.facingSign = this.local.dashDirX >= 0 ? 1 : -1;
     }
-    this.spawnDashAfterimage(this.local.x, this.local.z, this.myClassId, this.local.facingSign);
+    if (this.localUnit?.mixamo?.anim) {
+      const playedRoll = this.localUnit.mixamo.anim.playOneShot('roll', { timeScale: 1.4, fadeSec: 0.08 });
+      if (!playedRoll) {
+        this.localUnit.mixamo.anim.setLocomotion('run', 1.9);
+      }
+      this.spawnShockwave3D(this.local.x, this.local.z, 0x38bdf8, 2.6, 0.34);
+    } else {
+      this.spawnDashAfterimage(this.local.x, this.local.z, this.myClassId, this.local.facingSign);
+    }
     this.callbacks.onDash?.();
     return true;
   }
@@ -608,7 +891,8 @@ export class SuThiArena3D {
       this.callbacks.onRangeHint?.('⚡ Tiến lại gần Ma Vương hơn để đâm thương!');
       return;
     }
-    this.local.attackAnimLeft = 0.42;
+    this.local.attackAnimLeft = 0.48;
+    this.localUnit?.mixamo?.anim?.playOneShot('attack', { timeScale: 1.35, fadeSec: 0.09 });
     this.callbacks.onRequestAction?.('attack');
   }
 
@@ -618,7 +902,10 @@ export class SuThiArena3D {
     if (Math.abs(BOSS_POS.x - this.local.x) > 0.5) {
       this.local.facingSign = BOSS_POS.x >= this.local.x ? 1 : -1;
     }
-    this.local.attackAnimLeft = 0.6;
+    this.local.attackAnimLeft = 0.72;
+    if (!this.localUnit?.mixamo?.anim?.playOneShot('skill', { timeScale: 1.15, fadeSec: 0.1 })) {
+      this.localUnit?.mixamo?.anim?.playOneShot('attack', { timeScale: 1.15, fadeSec: 0.1 });
+    }
     this.callbacks.onRequestAction?.('skill');
   }
 
@@ -646,11 +933,14 @@ export class SuThiArena3D {
       let entry = this.remotePlayers.get(pid);
       if (!entry || entry.unit.classId !== p.classId) {
         if (entry) {
+          if (entry.unit.mixamo) this.disposeMixamoInstance(entry.unit.mixamo);
           this.scene.remove(entry.unit.root);
           this.disposeUnitObject(entry.unit.root);
         }
         const unit = this.createUnitHD2D(p.classId || 'cavalry', p.displayName || 'Chiến Binh', false);
         unit.root.position.set(p.x ?? 0, 0, p.z ?? 10);
+        unit.currentRotY = p.rotY ?? Math.PI;
+        unit.modelHolder.rotation.y = unit.currentRotY;
         this.scene.add(unit.root);
         entry = {
           unit,
@@ -673,6 +963,7 @@ export class SuThiArena3D {
 
     for (const [pid, entry] of this.remotePlayers.entries()) {
       if (!seen.has(pid)) {
+        if (entry.unit.mixamo) this.disposeMixamoInstance(entry.unit.mixamo);
         this.scene.remove(entry.unit.root);
         this.disposeUnitObject(entry.unit.root);
         this.remotePlayers.delete(pid);
@@ -700,7 +991,12 @@ export class SuThiArena3D {
     entry.targetRotY = pkt.rotY ?? entry.targetRotY;
     entry.state = pkt.state || 'idle';
     if (pkt.state === 'dash') {
-      this.spawnDashAfterimage(entry.unit.root.position.x, entry.unit.root.position.z, entry.unit.classId, entry.unit.facingSign);
+      if (entry.unit.mixamo?.anim) {
+        entry.unit.mixamo.anim.playOneShot('roll', { timeScale: 1.4, fadeSec: 0.08 });
+        this.spawnShockwave3D(entry.unit.root.position.x, entry.unit.root.position.z, 0x38bdf8, 2.4, 0.34);
+      } else {
+        this.spawnDashAfterimage(entry.unit.root.position.x, entry.unit.root.position.z, entry.unit.classId, entry.unit.facingSign);
+      }
     }
   }
 
@@ -714,18 +1010,40 @@ export class SuThiArena3D {
     if (isMine) {
       sx = this.local.x;
       sz = this.local.z;
-      this.local.attackAnimLeft = ev.actionType === 'skill' ? 0.6 : 0.4;
+      this.local.attackAnimLeft = ev.actionType === 'skill' ? 0.72 : 0.48;
     } else {
       const rem = this.remotePlayers.get(String(ev.playerId));
       if (rem) {
         sx = rem.unit.root.position.x;
         sz = rem.unit.root.position.z;
-        rem.attackAnimLeft = ev.actionType === 'skill' ? 0.6 : 0.4;
+        rem.attackAnimLeft = ev.actionType === 'skill' ? 0.72 : 0.48;
+        rem.targetRotY = Math.atan2(BOSS_POS.x - sx, BOSS_POS.z - sz);
         rem.unit.facingSign = BOSS_POS.x >= sx ? 1 : -1;
+        if (rem.unit.mixamo?.anim) {
+          if (ev.actionType === 'skill') {
+            if (!rem.unit.mixamo.anim.playOneShot('skill', { timeScale: 1.15, fadeSec: 0.1 })) {
+              rem.unit.mixamo.anim.playOneShot('attack', { timeScale: 1.15, fadeSec: 0.1 });
+            }
+          } else {
+            rem.unit.mixamo.anim.playOneShot('attack', { timeScale: 1.35, fadeSec: 0.09 });
+          }
+        }
       }
     }
 
     this.bossState.hitFlashLeft = 0.24;
+    // Khi bị đánh, thi thoảng Boss vung vuốt đáp trả để trông sống động (chặn spam bằng cooldown 4.2s)
+    const nowMs = performance.now();
+    if (
+      this.boss?.mixamo?.anim &&
+      this.bossState.status === 'active' &&
+      !this.bossState.isBroken &&
+      !this.bossState.telegraphActive &&
+      nowMs - this.bossState.lastSwipeMs > 4200
+    ) {
+      this.bossState.lastSwipeMs = nowMs;
+      this.boss.mixamo.anim.playOneShot('attack', { timeScale: 1.15, fadeSec: 0.14 });
+    }
     this.cameraShake = Math.max(this.cameraShake, ev.actionType === 'skill' ? 0.65 : ev.isCrit ? 0.3 : 0.14);
 
     const hitWorld = new THREE.Vector3(
@@ -867,7 +1185,16 @@ export class SuThiArena3D {
     this.cameraShake = 0.95;
     this.spawnShockwave3D(BOSS_POS.x, BOSS_POS.z, 0xfde047, 18, 0.9);
     this.spawnShockwave3D(BOSS_POS.x, BOSS_POS.z, 0xf97316, 14, 0.7);
-    this.boss.root.visible = false;
+
+    if (this.boss?.mixamo?.anim) {
+      this.bossState.isDying = true;
+      this.bossState.deathCollapseProgress = 0;
+      if (this.boss.mixamo.anim.has('die')) {
+        this.boss.mixamo.anim.playOneShot('die', { timeScale: 1.0, fadeSec: 0.15, clampWhenFinished: true });
+      }
+    } else {
+      this.boss.root.visible = false;
+    }
 
     this.clearBossChests();
     const chestMat = new THREE.MeshStandardMaterial({
@@ -899,6 +1226,8 @@ export class SuThiArena3D {
     this.clearActiveAoes();
     this.bossState.telegraphActive = true;
     this.boss.chargeOrb.visible = true;
+    // Boss gầm lên tụ năng lượng trước khi giáng AoE!
+    this.boss?.mixamo?.anim?.playOneShot('roar', { timeScale: 1.1, fadeSec: 0.15 });
 
     const group = new THREE.Group();
     const fillMeshes = [];
@@ -988,6 +1317,10 @@ export class SuThiArena3D {
     this.bossState.slamAnimLeft = 0.55;
     this.boss.chargeOrb.visible = false;
     this.cameraShake = Math.max(this.cameraShake, 0.72);
+    // Boss nhảy đập đất (boss_smash.fbx) đúng khoảnh khắc nổ AoE!
+    if (!this.boss?.mixamo?.anim?.playOneShot('smash', { timeScale: 1.25, fadeSec: 0.1 })) {
+      this.boss?.mixamo?.anim?.playOneShot('attack', { timeScale: 1.2, fadeSec: 0.1 });
+    }
 
     if (aoe.type === 'meteor_rain') {
       for (const c of aoe.circles || []) {
@@ -1030,6 +1363,7 @@ export class SuThiArena3D {
       this.local.z += ((lz - BOSS_POS.z) / outLen) * 2.2;
       this.clampLocalPosition();
       this.local.stunTimeLeft = 3.0;
+      this.localUnit?.mixamo?.anim?.playOneShot('hit', { timeScale: 1.0, fadeSec: 0.08 });
       this.callbacks.onAoeHit?.(aoe.aoeId, screenPt);
     }
 
@@ -1123,7 +1457,11 @@ export class SuThiArena3D {
       this.clampLocalPosition();
       moveState = 'dash';
       if (Math.random() < 0.35) {
-        this.spawnDashAfterimage(this.local.x, this.local.z, this.myClassId, this.local.facingSign);
+        if (this.localUnit?.mixamo) {
+          this.spawnShockwave3D(this.local.x, this.local.z, 0x38bdf8, 1.4, 0.24);
+        } else {
+          this.spawnDashAfterimage(this.local.x, this.local.z, this.myClassId, this.local.facingSign);
+        }
       }
     } else {
       const dir = this.computeDesiredMoveDir();
@@ -1145,7 +1483,11 @@ export class SuThiArena3D {
     if (this.localUnit) {
       this.localUnit.root.position.set(this.local.x, 0, this.local.z);
       this.localUnit.facingSign = this.local.facingSign;
-      this.animateUnitHD2D(this.localUnit, moveState, this.local.attackAnimLeft, dt, elapsed);
+      if (this.localUnit.mixamo) {
+        this.animateUnitMixamo(this.localUnit, moveState, this.local.rotY, this.local.attackAnimLeft, dt, elapsed);
+      } else {
+        this.animateUnitHD2D(this.localUnit, moveState, this.local.attackAnimLeft, dt, elapsed);
+      }
       this.localUnit.buffRing.visible = this.bossState.isServerBuffed;
       this.localUnit.stunGroup.visible = this.local.stunTimeLeft > 0;
       if (this.local.stunTimeLeft > 0) this.localUnit.stunGroup.rotation.y += dt * 5;
@@ -1174,7 +1516,11 @@ export class SuThiArena3D {
       if (entry.stunTimeLeft > 0) entry.stunTimeLeft = Math.max(0, entry.stunTimeLeft - dt);
       const isMoving = Math.hypot(dx, dz) > 0.12;
       const st = entry.stunTimeLeft > 0 ? 'stun' : isMoving ? 'run' : entry.state;
-      this.animateUnitHD2D(entry.unit, st, entry.attackAnimLeft, dt, elapsed);
+      if (entry.unit.mixamo) {
+        this.animateUnitMixamo(entry.unit, st, entry.targetRotY, entry.attackAnimLeft, dt, elapsed);
+      } else {
+        this.animateUnitHD2D(entry.unit, st, entry.attackAnimLeft, dt, elapsed);
+      }
       entry.unit.buffRing.visible = this.bossState.isServerBuffed;
       entry.unit.stunGroup.visible = entry.stunTimeLeft > 0;
       if (entry.stunTimeLeft > 0) entry.unit.stunGroup.rotation.y += dt * 5;
@@ -1277,14 +1623,84 @@ export class SuThiArena3D {
 
   updateBossAnimation(dt, elapsed) {
     if (!this.boss || !this.boss.root.visible) return;
-    const pivot = this.boss.spritePivot;
-    const mat = this.boss.bossMat;
-
-    // Luôn xoay nhẹ về phía camera để tấm HD-2D luôn sắc nét không bị dẹt
-    pivot.lookAt(this.camera.position.x, pivot.position.y, this.camera.position.z);
 
     if (this.bossState.hitFlashLeft > 0) {
       this.bossState.hitFlashLeft = Math.max(0, this.bossState.hitFlashLeft - dt);
+    }
+    if (this.bossState.slamAnimLeft > 0) {
+      this.bossState.slamAnimLeft = Math.max(0, this.bossState.slamAnimLeft - dt);
+    }
+
+    // ===== NHÁNH 1: BOSS 3D MIXAMO CÓ XƯƠNG =====
+    if (this.boss.mixamo) {
+      const { anim, materials } = this.boss.mixamo;
+      const holder = this.boss.modelHolder;
+
+      anim.update(dt);
+
+      // Xử lý hoạt ảnh chết / gục xuống dung nham
+      if (this.bossState.isDying) {
+        this.bossState.deathCollapseProgress = Math.min(1, this.bossState.deathCollapseProgress + dt * 0.72);
+        const p = this.bossState.deathCollapseProgress;
+        if (!anim.has('die')) {
+          holder.rotation.x = p * 1.35;
+          holder.position.y = -p * 2.2;
+        } else {
+          holder.position.y = -Math.max(0, p - 0.65) * 3.5;
+        }
+        if (p >= 1) {
+          this.boss.root.visible = false;
+        }
+        this.bossGlowLight.intensity = (1 - p) * 4.0;
+        return;
+      }
+
+      // Màu phát sáng dung nham động theo trạng thái (trúng đòn / gồng chiêu / vỡ giáp / bình thường)
+      let targetEmissive = 0.48 + Math.sin(elapsed * 3.2) * 0.1;
+      let emissiveHex = 0xff3b00;
+      if (this.bossState.hitFlashLeft > 0) {
+        targetEmissive = 1.65;
+        emissiveHex = 0xffa94d;
+      } else if (this.bossState.telegraphActive) {
+        targetEmissive = 1.15 + Math.sin(elapsed * 14) * 0.25;
+        emissiveHex = 0xff6a00;
+      } else if (this.bossState.isBroken) {
+        targetEmissive = 0.16;
+        emissiveHex = 0x7c2d12;
+      }
+      for (const m of materials) {
+        if (m.emissive) m.emissive.setHex(emissiveHex);
+        m.emissiveIntensity = targetEmissive;
+      }
+
+      if (this.bossState.isBroken) {
+        anim.setLocomotion('idle', 0.32);
+        holder.rotation.x += (0.28 - holder.rotation.x) * Math.min(1, dt * 6);
+        holder.position.y += (-0.45 - holder.position.y) * Math.min(1, dt * 6);
+        this.boss.staggerRing.rotation.z += dt * 2.6;
+      } else {
+        anim.setLocomotion('idle', 1.0);
+        holder.rotation.x += (0 - holder.rotation.x) * Math.min(1, dt * 6);
+        holder.position.y += (0 - holder.position.y) * Math.min(1, dt * 6);
+      }
+
+      if (this.bossState.telegraphActive && this.boss.chargeOrb.visible) {
+        const orbP = 1 + Math.sin(elapsed * 14) * 0.28;
+        this.boss.chargeOrb.scale.set(orbP, orbP, orbP);
+      }
+
+      this.bossGlowLight.intensity =
+        (this.bossState.telegraphActive ? 7.2 : 4.6) + Math.sin(elapsed * 4.5) * 0.95;
+      return;
+    }
+
+    // ===== NHÁNH 2: DỰ PHÒNG HD-2D (KHI ĐANG TẢI HOẶC THIẾU .FBX) =====
+    const pivot = this.boss.spritePivot;
+    const mat = this.boss.bossMat;
+
+    pivot.lookAt(this.camera.position.x, pivot.position.y, this.camera.position.z);
+
+    if (this.bossState.hitFlashLeft > 0) {
       mat.color.setHex(0xffb4a2);
     } else if (this.bossState.telegraphActive) {
       mat.color.setHex(0xffd08a);
@@ -1294,18 +1710,12 @@ export class SuThiArena3D {
       mat.color.setHex(0xffffff);
     }
 
-    if (this.bossState.slamAnimLeft > 0) {
-      this.bossState.slamAnimLeft = Math.max(0, this.bossState.slamAnimLeft - dt);
-    }
-
     if (this.bossState.isBroken) {
-      // VỠ GIÁP: Boss gục xuống + vòng vàng quay nhanh
       pivot.scale.set(1.06, 0.84, 1);
       pivot.position.y = -0.75;
       this.boss.spriteMesh.rotation.z = -0.11;
       this.boss.staggerRing.rotation.z += dt * 2.6;
     } else if (this.bossState.telegraphActive) {
-      // GỒNG CHIÊU: Boss phồng to rực lửa + quả cầu lửa trên sừng
       const p = 1.09 + Math.sin(elapsed * 12) * 0.04;
       pivot.scale.set(p, p + 0.04, 1);
       pivot.position.y = 0.55 + Math.sin(elapsed * 10) * 0.25;
@@ -1317,7 +1727,6 @@ export class SuThiArena3D {
       pivot.position.y = -0.45;
       this.boss.spriteMesh.rotation.z = 0;
     } else {
-      // IDLE: thở phập phồng sống động
       const breathe = Math.sin(elapsed * 2.4);
       pivot.scale.set(1 - breathe * 0.02, 1 + breathe * 0.035, 1);
       pivot.position.y = breathe * 0.18;
@@ -1325,6 +1734,63 @@ export class SuThiArena3D {
     }
 
     this.bossGlowLight.intensity = 3.8 + Math.sin(elapsed * 4.5) * 0.95;
+  }
+
+  /**
+   * Diễn hoạt nhân vật 3D Mixamo (+ xe pháo đá 3D cho Catapult) mượt 60FPS với crossFadeTo 0.15s.
+   */
+  animateUnitMixamo(unit, state, targetRotY, attackAnimLeft, dt, _elapsed) {
+    const { anim, modelRoot, materials } = unit.mixamo;
+    const holder = unit.modelHolder;
+
+    // Xoay hướng nhân vật mượt 360 độ theo hướng di chuyển / hướng Boss
+    unit.currentRotY = lerpAngle(unit.currentRotY ?? Math.PI, targetRotY ?? Math.PI, Math.min(1, dt * 14));
+    holder.rotation.y = unit.currentRotY;
+
+    // Cập nhật trạng thái chạy/đứng
+    if (state === 'stun') {
+      anim.setLocomotion('idle', 0.35);
+      modelRoot.rotation.x += (-0.18 - modelRoot.rotation.x) * Math.min(1, dt * 10);
+    } else if (state === 'dash') {
+      if (!anim.has('roll')) {
+        anim.setLocomotion('run', 1.95);
+        modelRoot.rotation.x += (0.42 - modelRoot.rotation.x) * Math.min(1, dt * 14);
+      } else {
+        modelRoot.rotation.x += (0 - modelRoot.rotation.x) * Math.min(1, dt * 10);
+      }
+    } else if (state === 'run') {
+      anim.setLocomotion('run', unit.classId === 'catapult' ? 0.95 : 1.15);
+      modelRoot.rotation.x += (0 - modelRoot.rotation.x) * Math.min(1, dt * 10);
+    } else {
+      anim.setLocomotion('idle', 1.0);
+      modelRoot.rotation.x += (0 - modelRoot.rotation.x) * Math.min(1, dt * 10);
+    }
+
+    // Tinh chỉnh phát sáng nhẹ khi tung đòn hoặc tối lại khi bị choáng
+    for (const m of materials) {
+      const baseInt = m.userData?.baseEmissiveIntensity ?? 0.1;
+      if (state === 'stun') {
+        m.emissiveIntensity = 0.02;
+      } else if (attackAnimLeft > 0) {
+        m.emissiveIntensity = Math.min(0.85, baseInt + 0.4);
+      } else {
+        m.emissiveIntensity = baseInt;
+      }
+    }
+
+    // Hoạt ảnh riêng cho Xe Pháo Đá 3D (quay 4 bánh + bật cần ném đá)
+    if (unit.catapultRig) {
+      const { wheels, armPivot, boulder } = unit.catapultRig;
+      if (state === 'run' || state === 'dash') {
+        const wheelSpin = dt * (state === 'dash' ? 12 : 6.5);
+        for (const w of wheels) w.rotation.x += wheelSpin;
+      }
+      const targetArmX = attackAnimLeft > 0.16 ? 1.15 : 0;
+      armPivot.rotation.x += (targetArmX - armPivot.rotation.x) * Math.min(1, dt * 18);
+      if (boulder) boulder.visible = attackAnimLeft <= 0.12;
+    }
+
+    anim.update(dt);
   }
 
   animateUnitHD2D(unit, state, attackAnimLeft, dt, elapsed) {
@@ -1365,15 +1831,25 @@ export class SuThiArena3D {
     }
   }
 
+  disposeMixamoInstance(mixamoInst) {
+    if (!mixamoInst) return;
+    mixamoInst.anim?.dispose?.();
+    if (Array.isArray(mixamoInst.materials)) {
+      for (const m of mixamoInst.materials) m?.dispose?.();
+      mixamoInst.materials.length = 0;
+    }
+  }
+
   disposeUnitObject(obj) {
     if (!obj) return;
     obj.traverse((child) => {
-      if (child.geometry) child.geometry.dispose();
+      const isMixamo = Boolean(child.userData?.isMixamoClone);
+      // KHÔNG dispose geometry/texture dùng chung của bản clone Mixamo đang lưu trong rigCache!
+      if (child.geometry && !isMixamo) child.geometry.dispose();
       if (child.material) {
         const mats = Array.isArray(child.material) ? child.material : [child.material];
         for (const m of mats) {
-          // Chỉ dispose texture riêng (như nameplate), KHÔNG dispose shared cutout texture!
-          if (m.map && !this.isSharedTex(m.map)) m.map.dispose();
+          if (!isMixamo && m.map && !this.isSharedTex(m.map)) m.map.dispose();
           m.dispose();
         }
       }
@@ -1383,11 +1859,12 @@ export class SuThiArena3D {
   disposeTempObject(obj, preserveSharedMap = false) {
     if (!obj) return;
     obj.traverse((child) => {
-      if (child.geometry) child.geometry.dispose();
+      const isMixamo = Boolean(child.userData?.isMixamoClone);
+      if (child.geometry && !isMixamo) child.geometry.dispose();
       if (child.material) {
         const mats = Array.isArray(child.material) ? child.material : [child.material];
         for (const m of mats) {
-          if (m.map && !preserveSharedMap && !this.isSharedTex(m.map)) m.map.dispose();
+          if (!isMixamo && m.map && !preserveSharedMap && !this.isSharedTex(m.map)) m.map.dispose();
           m.dispose();
         }
       }
@@ -1413,6 +1890,13 @@ export class SuThiArena3D {
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('resize', this.onResize);
     this.renderer?.domElement?.removeEventListener('pointerdown', this.onCanvasPointerDown);
+
+    // Dừng toàn bộ AnimationMixer của Boss & tất cả người chơi trước khi dọn scene
+    if (this.boss?.mixamo) this.disposeMixamoInstance(this.boss.mixamo);
+    if (this.localUnit?.mixamo) this.disposeMixamoInstance(this.localUnit.mixamo);
+    for (const entry of this.remotePlayers.values()) {
+      if (entry.unit?.mixamo) this.disposeMixamoInstance(entry.unit.mixamo);
+    }
 
     this.clearActiveAoes();
     this.clearBossChests();
