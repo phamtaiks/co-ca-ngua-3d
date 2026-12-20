@@ -982,6 +982,7 @@ export class WorldEnvironments {
     this.root.add(this.outerDustPoints);
 
     // Đốm sáng linh hồn nhỏ lượn vòng ngoài 4 góc
+    const accents = [0x34d399, 0xf97316, 0x38bdf8, 0xc084fc];
     const wispGeo = new THREE.SphereGeometry(0.11, 10, 8);
     for (let i = 0; i < 8; i++) {
       const col = accents[i % 4];
