@@ -465,6 +465,46 @@ class AuthClient {
       body: { faction },
     });
   }
+
+  // ===== PHASE 14 MULTIVERSE & WORMHOLE APIs =====
+  async fetchMultiverseState() {
+    return this.request('/api/multiverse/state', {
+      method: 'GET',
+      auth: Boolean(this.getToken()),
+    });
+  }
+
+  async openPersonalWormhole(realmId) {
+    return this.request('/api/multiverse/personal-open', {
+      method: 'POST',
+      auth: true,
+      body: { realmId },
+    });
+  }
+
+  async harvestRealm(realmId) {
+    return this.request('/api/multiverse/harvest', {
+      method: 'POST',
+      auth: true,
+      body: { realmId },
+    });
+  }
+
+  async devForceOpenWormhole(realmId = 'tutien', durationMinutes = 10) {
+    return this.request('/api/multiverse/dev/force-open', {
+      method: 'POST',
+      auth: false,
+      body: { realmId, durationMinutes },
+    });
+  }
+
+  async devAddTimeShards(amount = 50) {
+    return this.request('/api/multiverse/dev/add-shards', {
+      method: 'POST',
+      auth: true,
+      body: { amount },
+    });
+  }
 }
 
 export const authClient = new AuthClient();

@@ -1,6 +1,18 @@
 import { FACTIONS, FACTION_LIST } from '../../../shared/factions.js';
 import { getCosmeticTierByLevel } from '../../../shared/cosmetics.js';
 import { createDefaultFactionMastery } from '../../../shared/skills.js';
+import { getRealmById, WORMHOLE_IMAGE } from '../../../shared/multiverse.js';
+
+function formatWormholeClock(ms) {
+  const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (hrs > 0) {
+    return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
 
 export class LobbyUI {
   constructor(rootEl, handlers) {
@@ -8,12 +20,17 @@ export class LobbyUI {
     this.handlers = handlers;
     this.selectedFactionId = FACTION_LIST[0].id;
     this.factionMastery = createDefaultFactionMastery();
+    this.worldWormhole = null;
+    this.mvProfile = null;
+    this.wormholeTickTimer = null;
     this.graphicsLevel = handlers.initialGraphicsLevel || 'medium';
 
     this.renderShell();
     this.bindEvents();
     this.renderFactionCards();
+    this.renderWormholeCard();
     this.syncGraphicsButtons(this.graphicsLevel);
+    this.wormholeTickTimer = setInterval(() => this.updateWormholeCountdownTick(), 1000);
   }
 
   renderShell() {
@@ -58,6 +75,9 @@ export class LobbyUI {
         </div>
 
         <div id="lobby-profile-slot"></div>
+
+        <!-- Thẻ nổi Lỗ Giun Thời Không & Đa Vũ Trụ (Giai đoạn 14) -->
+        <div id="lobby-wormhole-card" class="lobby-wormhole-card"></div>
 
         <!-- Bước 1: Chọn phe & Tạo/Vào phòng -->
         <div id="lobby-setup-section" style="display:flex; flex-direction:column; gap:14px;">
@@ -190,6 +210,7 @@ export class LobbyUI {
     this.btnReconnectDismiss = this.rootEl.querySelector('#lobby-btn-reconnect-dismiss');
     this.activeReconnectSession = null;
     this.profileSlot = this.rootEl.querySelector('#lobby-profile-slot');
+    this.wormholeCardEl = this.rootEl.querySelector('#lobby-wormhole-card');
     this.graphicsSwitcher = this.rootEl.querySelector('#lobby-graphics-switcher');
     this.setupSection = this.rootEl.querySelector('#lobby-setup-section');
     this.waitingSection = this.rootEl.querySelector('#lobby-waiting-section');
@@ -323,6 +344,123 @@ export class LobbyUI {
   setFactionMastery(factions) {
     this.factionMastery = factions || createDefaultFactionMastery();
     this.renderFactionCards();
+  }
+
+  setWormholeState(worldWormhole, mvProfile = undefined) {
+    if (worldWormhole) this.worldWormhole = worldWormhole;
+    if (mvProfile !== undefined) this.mvProfile = mvProfile;
+    this.renderWormholeCard();
+  }
+
+  getPersonalOpenInfo() {
+    const p = this.mvProfile;
+    if (!p?.personalWormholeRealm || !p?.personalWormholeUntil) return null;
+    const remain = new Date(p.personalWormholeUntil).getTime() - Date.now();
+    if (remain <= 0) return null;
+    return {
+      realmId: p.personalWormholeRealm,
+      closesAt: p.personalWormholeUntil,
+      remainingMs: remain,
+    };
+  }
+
+  renderWormholeCard() {
+    if (!this.wormholeCardEl) return;
+    const wh = this.worldWormhole;
+    const personal = this.getPersonalOpenInfo();
+    const shards = this.mvProfile?.timeShards ?? 0;
+
+    let modeClass = 'state-idle';
+    let accentHex = '#38bdf8';
+    let titleHtml = '🌀 LỖ GIUN THỜI KHÔNG • ĐA VŨ TRỤ';
+    let subHtml = '4 mốc giờ GMT+7/ngày (08h · 12h · 17h · 20h) — Đang tải lịch...';
+    let clockIso = null;
+    let clockLabel = '';
+    let activeEnterRealmId = null;
+
+    if (wh?.status === 'open' && wh.realmId) {
+      const r = getRealmById(wh.realmId);
+      modeClass = 'state-open';
+      accentHex = r?.colorHex || '#2dd4bf';
+      titleHtml = `🌀 LỖ GIUN ĐANG MỞ: ${r?.icon || ''} ${r?.name || wh.realmId}`;
+      subHtml = `${r?.era || ''} • ${r?.genre || ''} — Xuyên không ngay để thu thập ${r?.currencyIcon || ''} ${r?.currencyName || ''}!`;
+      clockIso = wh.closesAt;
+      clockLabel = 'Đóng sau';
+      activeEnterRealmId = wh.realmId;
+    } else if (personal) {
+      const r = getRealmById(personal.realmId);
+      modeClass = 'state-open';
+      accentHex = r?.colorHex || '#a855f7';
+      titleHtml = `🌀 LỖ GIUN CÁ NHÂN: ${r?.icon || ''} ${r?.name || personal.realmId}`;
+      subHtml = `Cổng riêng của bạn đang mở! Xuyên không ngay để thám hiểm ${r?.name || ''}.`;
+      clockIso = personal.closesAt;
+      clockLabel = 'Còn lại';
+      activeEnterRealmId = personal.realmId;
+    } else if (wh?.status === 'warning' && wh.realmId) {
+      const r = getRealmById(wh.realmId);
+      modeClass = 'state-warning';
+      accentHex = r?.colorHex || '#fde047';
+      titleHtml = `⚡ DỊ TƯỢNG THỜI KHÔNG: ${r?.icon || ''} ${r?.name || wh.realmId} SẮP MỞ!`;
+      subHtml = `Chuẩn bị xuyên không trong ít phút nữa • Bạn đang có 🌀 ${shards} Mảnh Thời Không.`;
+      clockIso = wh.opensAt;
+      clockLabel = 'Mở sau';
+    } else if (wh?.nextSlot) {
+      titleHtml = `🌀 LỖ GIUN THỜI KHÔNG • Đợt kế: ${wh.nextSlot.realmName}`;
+      subHtml = `${wh.nextSlot.label} • Bạn đang có 🌀 ${shards} Mảnh Thời Không (10 Mảnh mở cổng riêng ngay).`;
+      clockIso = wh.nextSlot.opensAt;
+      clockLabel = 'Mở sau';
+    }
+
+    const clockMs = clockIso ? Math.max(0, new Date(clockIso).getTime() - Date.now()) : 0;
+
+    this.wormholeCardEl.className = `lobby-wormhole-card ${modeClass}`;
+    this.wormholeCardEl.style.setProperty('--wh-accent', accentHex);
+    this.wormholeCardEl.innerHTML = `
+      <div class="lwh-thumb" style="background-image:url('${WORMHOLE_IMAGE}');"></div>
+      <div class="lwh-info">
+        <div class="lwh-title">${titleHtml}</div>
+        <div class="lwh-sub">${subHtml}</div>
+      </div>
+      ${
+        clockIso
+          ? `<div class="lwh-clock-box">
+              <span>${clockLabel}</span>
+              <strong id="lwh-clock-val" data-iso="${clockIso}">${formatWormholeClock(clockMs)}</strong>
+            </div>`
+          : ''
+      }
+      <div class="lwh-actions">
+        ${
+          activeEnterRealmId
+            ? `<button id="lwh-btn-warp" type="button" class="btn btn-gold lwh-warp-btn">🌀 Xuyên Không Ngay</button>`
+            : ''
+        }
+        <button id="lwh-btn-hub" type="button" class="btn ${activeEnterRealmId ? 'btn-ghost' : 'btn-primary'}" style="white-space:nowrap;">
+          🌌 Đa Vũ Trụ
+        </button>
+      </div>
+    `;
+
+    this.wormholeCardEl.querySelector('#lwh-btn-hub')?.addEventListener('click', () => {
+      this.handlers.onOpenMultiverseHub?.();
+    });
+    this.wormholeCardEl.querySelector('#lwh-btn-warp')?.addEventListener('click', () => {
+      if (activeEnterRealmId) {
+        this.handlers.onQuickEnterRealm?.(activeEnterRealmId);
+      }
+    });
+  }
+
+  updateWormholeCountdownTick() {
+    const el = this.wormholeCardEl?.querySelector('#lwh-clock-val');
+    if (!el) return;
+    const iso = el.dataset.iso;
+    if (!iso) return;
+    const remain = Math.max(0, new Date(iso).getTime() - Date.now());
+    el.textContent = formatWormholeClock(remain);
+    if (remain <= 0) {
+      this.renderWormholeCard();
+    }
   }
 
   renderFactionCards() {

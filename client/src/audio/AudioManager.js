@@ -984,6 +984,67 @@ class AudioManager {
         break;
       }
 
+      case 'wormhole_warp': {
+        // Âm thanh hút không gian & tăng tốc ánh sáng êm tai (sub-bass + band-pass whoosh + hợp âm pha lê)
+        this.playSoftTone({
+          freqStart: 68,
+          freqEnd: 210,
+          duration: 2.35,
+          type: 'sine',
+          volume: 0.24,
+          attack: 0.35,
+          lpfFreq: 420,
+        });
+        this.playSoftTone({
+          freqStart: 140,
+          freqEnd: 520,
+          duration: 2.2,
+          type: 'triangle',
+          volume: 0.14,
+          delay: 0.15,
+          attack: 0.4,
+          lpfFreq: 950,
+        });
+        this.playFilteredNoise({
+          duration: 2.3,
+          freqStart: 220,
+          freqEnd: 1600,
+          filterType: 'bandpass',
+          q: 1.8,
+          volume: 0.16,
+          delay: 0.08,
+          attack: 0.35,
+        });
+        // Hợp âm mở cổng lúc hạ cánh (~2.35s)
+        [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+          this.playSoftTone({
+            freqStart: freq,
+            duration: 0.55,
+            type: 'sine',
+            volume: 0.15,
+            delay: 2.2 + idx * 0.06,
+            attack: 0.02,
+            lpfFreq: 2600,
+          });
+        });
+        break;
+      }
+
+      case 'realm_harvest': {
+        [587.33, 739.99, 880, 1174.66].forEach((freq, idx) => {
+          this.playSoftTone({
+            freqStart: freq,
+            duration: 0.32,
+            type: 'sine',
+            volume: 0.16,
+            delay: idx * 0.055,
+            attack: 0.01,
+            lpfFreq: 2800,
+          });
+        });
+        break;
+      }
+
       case 'emote': {
         this.playSoftTone({
           freqStart: 420,

@@ -110,6 +110,12 @@ export class HudUI {
           <button id="hud-btn-dev-gold-rank" type="button" class="btn btn-gold hidden" style="width:100%;">
             💰 +1000 Vàng & +250 Rank
           </button>
+          <button id="hud-btn-dev-shards" type="button" class="btn btn-bot hidden" style="width:100%;">
+            🌀 +50 Mảnh Thời Không
+          </button>
+          <button id="hud-btn-dev-wormhole" type="button" class="btn btn-primary hidden" style="width:100%;">
+            🌀 Ép Mở Lỗ Giun Thế Giới
+          </button>
           <div id="hud-dev-levels" class="hidden" style="display:grid; grid-template-columns:repeat(3,1fr); gap:4px;">
             <button type="button" class="btn btn-ghost hud-dev-lv" data-lv="10" style="padding:6px 4px; font-size:11px;">⚡ Lv 10</button>
             <button type="button" class="btn btn-ghost hud-dev-lv" data-lv="20" style="padding:6px 4px; font-size:11px;">⚡ Lv 20</button>
@@ -229,6 +235,8 @@ export class HudUI {
     this.btnTestRage = this.rootEl.querySelector('#hud-btn-test-rage');
     this.btnDevGrant = this.rootEl.querySelector('#hud-btn-dev-grant');
     this.btnDevGoldRank = this.rootEl.querySelector('#hud-btn-dev-gold-rank');
+    this.btnDevShards = this.rootEl.querySelector('#hud-btn-dev-shards');
+    this.btnDevWormhole = this.rootEl.querySelector('#hud-btn-dev-wormhole');
     this.devLevelsBox = this.rootEl.querySelector('#hud-dev-levels');
 
     const isDevMode =
@@ -237,6 +245,8 @@ export class HudUI {
     this.btnTestRage.classList.toggle('hidden', !isDevMode);
     this.btnDevGrant.classList.toggle('hidden', !isDevMode);
     this.btnDevGoldRank.classList.toggle('hidden', !isDevMode);
+    this.btnDevShards?.classList.toggle('hidden', !isDevMode);
+    this.btnDevWormhole?.classList.toggle('hidden', !isDevMode);
     this.devLevelsBox.classList.toggle('hidden', !isDevMode);
 
     this.statusStrip = this.rootEl.querySelector('#hud-status-strip');
@@ -361,6 +371,16 @@ export class HudUI {
 
     this.btnDevGoldRank.addEventListener('click', () => {
       this.handlers.onDevAddGoldRank?.();
+      this.settingsPopover.classList.add('hidden');
+    });
+
+    this.btnDevShards?.addEventListener('click', () => {
+      this.handlers.onDevAddTimeShards?.();
+      this.settingsPopover.classList.add('hidden');
+    });
+
+    this.btnDevWormhole?.addEventListener('click', () => {
+      this.handlers.onDevForceWormhole?.();
       this.settingsPopover.classList.add('hidden');
     });
 
@@ -570,6 +590,19 @@ export class HudUI {
         `
         : '';
 
+    const mv = data.multiverseReward;
+    const mvHtml = mv
+      ? `
+        <div class="exp-unlock-note" style="color:#7dd3fc; border-color:rgba(56,189,248,0.45);">
+          🌀 Đa Vũ Trụ: <strong>+${mv.gainedShards} Mảnh Thời Không</strong>${
+            mv.buffGranted && mv.buffFactionId
+              ? ` • ✨ Buff +${mv.buffBonusPct}% tài nguyên <strong>${FACTIONS[mv.buffFactionId]?.shortName || mv.buffFactionId}</strong> (${mv.buffHours} giờ)`
+              : ''
+          }
+        </div>
+      `
+      : '';
+
     this.victoryExpEl.innerHTML = `
       <div class="exp-summary-head">
         <span>✨ Nhận thưởng (Hạng #${data.placement || '-'})</span>
@@ -589,6 +622,7 @@ export class HudUI {
         }
       </div>
       ${factionProgHtml}
+      ${mvHtml}
       ${rankRowHtml}
       ${
         data.levelUp

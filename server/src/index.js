@@ -45,6 +45,12 @@ import tournamentRoutes, {
   syncActiveTournamentCycle,
 } from './tournamentEngine.js';
 import {
+  awardMatchMultiverseRewards,
+  getWorldWormholeState,
+  startWormholeScheduler,
+} from './multiverseEngine.js';
+import { createMultiverseRouter } from './multiverseRoutes.js';
+import {
   extractClientIp,
   hashIp,
   sanitizeFingerprint,
@@ -162,6 +168,7 @@ const io = new Server(httpServer, {
 });
 
 app.use('/api', createSocialRouter(io));
+app.use('/api', createMultiverseRouter(io));
 
 /** @type {Map<string, object>} */
 const rooms = new Map();
@@ -243,6 +250,7 @@ function leaveSpectatingRoom(socket) {
   if (!specCode) return false;
   socket.leave(specCode);
   socket.data.spectatingRoomCode = null;
+  socket.emit('wormhole:state', getWorldWormholeState());
   const room = rooms.get(specCode);
   if (room && room.spectators?.has(socket.id)) {
     room.spectators.delete(socket.id);
@@ -993,6 +1001,11 @@ function performMove(room, player, move) {
               kicksCount,
               skillsCastCount,
             });
+            const multiverseReward = await awardMatchMultiverseRewards(p.playerId, {
+              placement,
+              factionId: p.factionId,
+              isWinner,
+            });
             const stakeInfo = stakeMap.get(p.playerId) || { rewardDelta: 0, note: '', quota: null };
             if (prog) {
               io.to(p.id).emit('progression:updated', {
@@ -1002,6 +1015,7 @@ function performMove(room, player, move) {
                 rewardNote: stakeInfo.note || '',
                 dailyQuota: stakeInfo.quota || prog.profile?.dailyQuota || null,
                 unclaimedMissions: missionSummary?.unclaimedCount ?? 0,
+                multiverseReward,
               });
             }
             recordMatchHistoryEntry({
@@ -1265,6 +1279,7 @@ io.on('connection', (socket) => {
   const rawReconnect = String(socket.handshake.auth?.reconnectToken || '').trim();
   socket.data.reconnectToken = rawReconnect || crypto.randomUUID();
   socket.data.spectatingRoomCode = null;
+  socket.emit('wormhole:state', getWorldWormholeState());
   socket.data.lastWorldMsgAt = 0;
   socket.data.lastMatchEmoteAt = 0;
 
@@ -2200,4 +2215,5 @@ httpServer.listen(PORT, () => {
   console.log(`🚀 Server Cờ Cá Ngựa 3D: Tứ Giới Đại Chiến đang chạy tại http://localhost:${PORT}`);
   checkAndSettleRankedSeason().catch(() => {});
   syncActiveTournamentCycle().catch(() => {});
+  startWormholeScheduler(io);
 });

@@ -29,8 +29,12 @@ import { CheckinUI } from './ui/CheckinUI.js';
 import { RewardsUI } from './ui/RewardsUI.js';
 import { FeedbackUI } from './ui/FeedbackUI.js';
 import { TournamentUI } from './ui/TournamentUI.js';
+import { MultiverseHubUI } from './ui/MultiverseHubUI.js';
+import { RealmViewUI } from './ui/RealmViewUI.js';
+import { WormholeCutscene } from './scene/WormholeCutscene.js';
 import { PreloaderUI } from './ui/PreloaderUI.js';
 import { formatVnd } from '../../shared/rewards.js';
+import { createDefaultMultiverseProfile, getRealmById } from '../../shared/multiverse.js';
 
 const preloaderUI = new PreloaderUI();
 preloaderUI.setProgress(22, 'Đang dựng bàn cờ & 4 Thế Giới 3D...');
@@ -43,12 +47,15 @@ const arenaHudEl = document.getElementById('arena-hud');
 const sceneManager = new SceneManager(canvasContainer);
 preloaderUI.setProgress(58, 'Đang điêu khắc 16 Tượng Chiến Mã 3D...');
 const skillCutIn = new SkillCutIn();
+const wormholeCutscene = new WormholeCutscene();
 
 let currentRoom = null;
 let currentProfile = null;
 let currentSkillLevels = createDefaultSkillLevels();
 let currentFactions = createDefaultFactionMastery();
 let currentMissions = null;
+let currentWorldWormhole = null;
+let currentMvProfile = createDefaultMultiverseProfile();
 let currentOwnedItems = ['classic', 'none'];
 let currentItemExpiries = {};
 let targetingSlot = null; // null | 1 | 2
@@ -144,6 +151,10 @@ function applyProfileState(profile, skillLevels = null, factions = null) {
     isLoggedIn: Boolean(currentProfile),
     selectedFactionId: lobbyUI.selectedFactionId,
   });
+  if (!currentProfile) {
+    currentMvProfile = createDefaultMultiverseProfile();
+  }
+  syncMultiverseViews();
   worldChatUI.setProfile(currentProfile);
   socialUI.setContext({ profile: currentProfile });
   matchEmoteUI.setAccountLevel(currentProfile?.level || 1);
@@ -238,6 +249,91 @@ async function refreshRewardsOverview() {
     profileUI.setStreakRewardAvailable(Boolean(res.streak?.canClaim));
     rewardsUI.setState({ isLoggedIn: true, overview: res });
   }
+}
+
+function syncMultiverseViews() {
+  const isLoggedIn = Boolean(currentProfile);
+  lobbyUI.setWormholeState(currentWorldWormhole, currentMvProfile);
+  multiverseHubUI.setState({
+    isLoggedIn,
+    worldWormhole: currentWorldWormhole,
+    mvProfile: currentMvProfile,
+  });
+  realmViewUI.setState({
+    isLoggedIn,
+    worldWormhole: currentWorldWormhole,
+    mvProfile: currentMvProfile,
+  });
+}
+
+async function refreshMultiverseState() {
+  const res = await authClient.fetchMultiverseState();
+  if (res?.ok) {
+    if (res.worldWormhole) currentWorldWormhole = res.worldWormhole;
+    currentMvProfile = res.profile || createDefaultMultiverseProfile();
+    syncMultiverseViews();
+  }
+}
+
+function enterRealmWithCutscene(realmId) {
+  const realm = getRealmById(realmId);
+  if (!realm) return;
+  worldChatUI.setVisible(false);
+  wormholeCutscene.play({
+    title: realm.name.toUpperCase(),
+    era: `${realm.era} • ${realm.genre}`,
+    colorHex: realm.colorHex,
+    colorInt: realm.colorInt,
+    particleScale: sceneManager.preset?.particleScale ?? 0.7,
+    onMidFlash: () => {
+      realmViewUI.enter(realm.id);
+    },
+  });
+}
+
+function returnToArenaWithCutscene() {
+  wormholeCutscene.play({
+    title: 'CỜ CÁ NGỰA 3D: TỨ GIỚI',
+    era: 'Đấu Trường Trung Tâm Đa Vũ Trụ',
+    colorHex: '#facc15',
+    colorInt: 0xfacc15,
+    particleScale: sceneManager.preset?.particleScale ?? 0.7,
+    onMidFlash: () => {
+      realmViewUI.exit();
+      worldChatUI.setVisible(!currentRoom || currentRoom.status === 'waiting');
+    },
+  });
+}
+
+async function handleDevAddTimeShards() {
+  if (!authClient.getToken()) {
+    hudUI.showFloatingToast('⚠️ Hãy đăng nhập để test +50 Mảnh Thời Không!');
+    return { ok: false, error: 'Chưa đăng nhập.' };
+  }
+  const res = await authClient.devAddTimeShards(50);
+  if (res?.ok) {
+    if (res.profile) currentMvProfile = res.profile;
+    if (res.worldWormhole) currentWorldWormhole = res.worldWormhole;
+    syncMultiverseViews();
+    audioManager.play('event');
+    hudUI.showFloatingToast('🌀 [DEV] Đã cộng +50 Mảnh Thời Không!', { extraClass: 'skill-toast' });
+  }
+  return res;
+}
+
+async function handleDevForceWormhole(realmId = null) {
+  const target = realmId || lobbyUI.selectedFactionId || 'tutien';
+  const res = await authClient.devForceOpenWormhole(target, 10);
+  if (res?.ok && res.worldWormhole) {
+    currentWorldWormhole = res.worldWormhole;
+    syncMultiverseViews();
+    audioManager.play('event');
+    hudUI.showFloatingToast(
+      `🌀 [DEV] Đã ép mở Lỗ Giun Thế Giới tới ${getRealmById(target)?.name || target}!`,
+      { extraClass: 'skill-toast' }
+    );
+  }
+  return res;
 }
 
 async function spectateRoomByCode(roomCode) {
@@ -494,6 +590,8 @@ const lobbyUI = new LobbyUI(lobbyOverlayEl, {
       sceneManager.setPlayerPerspective(factionId, { instant: false });
     }
   },
+  onOpenMultiverseHub: () => multiverseHubUI.open(),
+  onQuickEnterRealm: (realmId) => enterRealmWithCutscene(realmId),
   onToggleVoiceChat: async () => {
     const res = await voiceManager.toggleRoomVoice();
     if (!res?.ok) {
@@ -614,6 +712,7 @@ const authUI = new AuthUI({
         refreshShopState(),
         refreshCheckinState(),
         refreshRewardsOverview(),
+        refreshMultiverseState(),
       ]);
       await socketClient.syncAuth(authClient.getToken());
       hudUI.showFloatingToast(`👋 Chào mừng trở lại, ${res.profile.displayName}!`);
@@ -630,6 +729,7 @@ const authUI = new AuthUI({
         refreshShopState(),
         refreshCheckinState(),
         refreshRewardsOverview(),
+        refreshMultiverseState(),
       ]);
       await socketClient.syncAuth(authClient.getToken());
       hudUI.showFloatingToast(`🎉 Đăng ký thành công! Chào ${res.profile.displayName}!`);
@@ -672,6 +772,8 @@ const skillUpgradeUI = new SkillUpgradeUI({
   onDevGrantProgress: handleDevGrantProgress,
   onDevSetLevel: handleDevSetLevel,
   onDevAddGoldRank: handleDevAddGoldRank,
+  onDevAddTimeShards: handleDevAddTimeShards,
+  onDevForceWormhole: () => handleDevForceWormhole(),
 });
 
 const missionUI = new MissionUI({
@@ -863,6 +965,47 @@ const tournamentUI = new TournamentUI({
   onDevStart: (faction) => authClient.devStartTournament(faction),
   onSpectateRoom: (roomCode) => spectateRoomByCode(roomCode),
   onRejoinMatch: (roomCode) => reconnectToMatch({ roomCode }),
+});
+
+const multiverseHubUI = new MultiverseHubUI({
+  onRefresh: () => refreshMultiverseState(),
+  onRequireLogin: () => authUI.open('login'),
+  onEnterRealm: (realmId) => enterRealmWithCutscene(realmId),
+  onOpenPersonal: async (realmId) => {
+    const res = await authClient.openPersonalWormhole(realmId);
+    if (res?.ok) {
+      if (res.profile) currentMvProfile = res.profile;
+      if (res.worldWormhole) currentWorldWormhole = res.worldWormhole;
+      syncMultiverseViews();
+      audioManager.play('event');
+    }
+    return res;
+  },
+  onDevAddShards: () => handleDevAddTimeShards(),
+  onDevForceOpen: (realmId) => handleDevForceWormhole(realmId),
+});
+
+const realmViewUI = new RealmViewUI({
+  onRequireLogin: () => authUI.open('login'),
+  onReturnToArena: () => returnToArenaWithCutscene(),
+  onHarvest: async (realmId) => {
+    const res = await authClient.harvestRealm(realmId);
+    if (res?.ok) {
+      if (res.profile) currentMvProfile = res.profile;
+      if (res.worldWormhole) currentWorldWormhole = res.worldWormhole;
+      syncMultiverseViews();
+    }
+    return res;
+  },
+  onOpenPersonal: async (realmId) => {
+    const res = await authClient.openPersonalWormhole(realmId);
+    if (res?.ok) {
+      if (res.profile) currentMvProfile = res.profile;
+      if (res.worldWormhole) currentWorldWormhole = res.worldWormhole;
+      syncMultiverseViews();
+    }
+    return res;
+  },
 });
 
 const profileModalUI = new ProfileModalUI({
@@ -1083,6 +1226,8 @@ const hudUI = new HudUI(arenaHudEl, toastStageEl, {
   onDevGrantProgress: handleDevGrantProgress,
   onDevSetLevel: handleDevSetLevel,
   onDevAddGoldRank: handleDevAddGoldRank,
+  onDevAddTimeShards: handleDevAddTimeShards,
+  onDevForceWormhole: () => handleDevForceWormhole(),
   onLeaveRoom: async () => {
     targetingSlot = null;
     isSpectatorMode = false;
@@ -1257,6 +1402,7 @@ async function restoreSavedSession() {
   sceneManager.setBackground(authClient.getGuestBackground());
   profileUI.setProfile(null, authClient.getGuestBackground());
   loadWorldChat();
+  refreshMultiverseState();
 
   if (!authClient.getToken()) return;
   const res = await authClient.fetchSkills();
@@ -1268,6 +1414,7 @@ async function restoreSavedSession() {
       refreshShopState(),
       refreshCheckinState(),
       refreshRewardsOverview(),
+      refreshMultiverseState(),
     ]);
     if (socketClient.connected) {
       socketClient.syncAuth(authClient.getToken());
@@ -1452,6 +1599,9 @@ socketClient.on('game:finished', (data) => {
 socketClient.on('progression:updated', (data) => {
   hudUI.setProgressionSummary(data);
   if (!data.isGuest && data.profile) {
+    if (data.multiverseReward?.profile) {
+      currentMvProfile = data.multiverseReward.profile;
+    }
     applyProfileState(data.profile, null, data.factions || null);
     if (typeof data.unclaimedMissions === 'number') {
       profileUI.setUnclaimedMissions(data.unclaimedMissions);
@@ -1459,6 +1609,26 @@ socketClient.on('progression:updated', (data) => {
     if (data.levelUp) {
       showLevelUpCelebration(data);
     }
+  }
+});
+
+// ===== PHASE 14 MULTIVERSE REALTIME WORMHOLE LISTENER =====
+socketClient.on('wormhole:state', (whState) => {
+  if (!whState) return;
+  const prevStatus = currentWorldWormhole?.status;
+  currentWorldWormhole = whState;
+  syncMultiverseViews();
+  if (whState.status === 'open' && prevStatus !== 'open') {
+    const r = getRealmById(whState.realmId);
+    audioManager.play('event');
+    hudUI.showFloatingToast(
+      `🌀 Lỗ Giun tới ${r?.name || whState.realmId} ĐÃ MỞ trong 30 phút! Hãy xuyên không ngay!`,
+      { extraClass: 'skill-toast' }
+    );
+  } else if (whState.status === 'warning' && prevStatus !== 'warning') {
+    const r = getRealmById(whState.realmId);
+    audioManager.play('notify');
+    hudUI.showFloatingToast(`⚡ Dị tượng thời không! Lỗ Giun tới ${r?.name || whState.realmId} sắp mở sau 5 phút!`);
   }
 });
 
