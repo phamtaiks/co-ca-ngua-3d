@@ -1,4 +1,4 @@
-import { ELEMENTS } from '../../../shared/tutienHeroes.js';
+import { ELEMENTS, getHeroDef, getHeroSpriteStyle } from '../../../shared/tutienHeroes.js';
 import { audioManager } from '../core/audioManager.js';
 
 function escapeHtml(str) {
@@ -152,6 +152,22 @@ export class TuTienBattleView {
       roundEl.textContent = `Hiệp ${evt.round} / 25 • ${opponentName || ''}`;
       const actorEntry = this.unitsByUid.get(evt.actorUid);
 
+      if (evt.type === 'poison_tick') {
+        logEl.textContent = evt.text || `☠️ ${evt.actorName} chịu sát thương Độc!`;
+        for (const eff of evt.effects || []) {
+          const tEntry = this.unitsByUid.get(eff.targetUid);
+          if (!tEntry) continue;
+          tEntry.unit.hp = eff.targetHp;
+          tEntry.unit.shield = eff.targetShield;
+          tEntry.unit.rage = eff.targetRage;
+          if (eff.died) tEntry.unit.alive = false;
+          this.updateUnitCardVisual(tEntry);
+          this.spawnPopup(tEntry.el, `☠️ -${eff.damage} ĐỘC`, 'debuff');
+        }
+        await this.sleep(360);
+        continue;
+      }
+
       if (evt.type === 'stunned') {
         logEl.textContent = `💫 ${evt.text}`;
         if (actorEntry) {
@@ -163,11 +179,24 @@ export class TuTienBattleView {
 
       if (evt.type === 'ultimate') {
         audioManager.play('van_kiem');
+        const actorDef = getHeroDef(evt.actorHeroId || actorEntry?.unit?.heroId);
         ultBannerEl.classList.remove('hidden');
         ultBannerEl.style.borderColor = evt.actorColor || '#fde047';
         ultBannerEl.innerHTML = `
-          <span class="tt-ult-who">${escapeHtml(evt.actorName)}</span>
-          <strong class="tt-ult-name">✨ ${escapeHtml(evt.skillName)} ✨</strong>
+          <div class="tt-ult-cutin-row">
+            ${
+              actorDef
+                ? `<div class="tt-card-art tt-ult-portrait"><div class="tt-card-art-img" style="${getHeroSpriteStyle(
+                    actorDef
+                  )}"></div></div>`
+                : ''
+            }
+            <div class="tt-ult-text-col">
+              <span class="tt-ult-who">${escapeHtml(evt.actorName)} • TUYỆT KỸ</span>
+              <strong class="tt-ult-name">✨ ${escapeHtml(evt.skillName)} ✨</strong>
+              ${evt.skillDesc ? `<small class="tt-ult-desc">${escapeHtml(evt.skillDesc)}</small>` : ''}
+            </div>
+          </div>
         `;
         logEl.textContent = `🔥 ${evt.actorName} kích hoạt Tuyệt Kỹ: ${evt.skillName}!`;
         if (actorEntry) {
@@ -175,7 +204,7 @@ export class TuTienBattleView {
           this.updateUnitCardVisual(actorEntry);
           actorEntry.el.classList.add('tt-ult-glow');
         }
-        await this.sleep(620);
+        await this.sleep(720);
         ultBannerEl.classList.add('hidden');
         actorEntry?.el.classList.remove('tt-ult-glow');
       } else {
@@ -223,6 +252,12 @@ export class TuTienBattleView {
           if (eff.stunApplied) {
             setTimeout(() => this.spawnPopup(tEntry.el, '💫 CHOÁNG!', 'stun'), 140);
           }
+          if (eff.poisonApplied) {
+            setTimeout(() => this.spawnPopup(tEntry.el, '☠️ TRÚNG ĐỘC!', 'debuff'), 150);
+          }
+          if (eff.atkDownApplied) {
+            setTimeout(() => this.spawnPopup(tEntry.el, '⬇️ GIẢM CÔNG', 'debuff'), 170);
+          }
           if (eff.rageDrained > 0) {
             setTimeout(() => this.spawnPopup(tEntry.el, `❄️ -${eff.rageDrained} NỘ`, 'debuff'), 160);
           }
@@ -235,7 +270,9 @@ export class TuTienBattleView {
         } else if (eff.heal > 0) {
           this.spawnPopup(tEntry.el, `+${eff.heal} 💚 ${eff.buffLabel || 'HỒI MÁU'}`, 'heal');
         } else if (eff.shieldGain > 0) {
-          this.spawnPopup(tEntry.el, `+${eff.shieldGain} 🛡️ KHIÊN`, 'shield');
+          this.spawnPopup(tEntry.el, `+${eff.shieldGain} 🛡️ ${eff.buffLabel || 'KHIÊN'}`, 'shield');
+        } else if (eff.buffLabel) {
+          this.spawnPopup(tEntry.el, `✨ ${eff.buffLabel}`, 'heal');
         }
       }
 
@@ -330,18 +367,14 @@ export class TuTienBattleView {
   }
 
   createUnitCardEl(u) {
-    const elMeta = ELEMENTS[u.element] || ELEMENTS.kim;
+    const def = getHeroDef(u.heroId) || u;
     const card = document.createElement('div');
-    card.className = `tt-unit-card rarity-${u.rarity.toLowerCase()}`;
-    card.style.background = u.cardGradient;
+    card.className = `tt-unit-card tt-unit-art-card rarity-${u.rarity.toLowerCase()}`;
     card.innerHTML = `
-      <div class="tt-unit-top">
-        <span class="tt-el-badge" style="color:${elMeta.colorHex}; border-color:${elMeta.colorHex}88;" title="Hệ ${elMeta.name}">${elMeta.icon} ${elMeta.name}</span>
-        <span class="tt-rar-tag ${u.rarity.toLowerCase()}">${u.rarity}</span>
+      <div class="tt-card-art tt-art-battle">
+        <div class="tt-card-art-img" style="${getHeroSpriteStyle(def)}"></div>
+        <span class="tt-battle-lv-pill">Lv.${u.level} • ${renderStarsText(u.stars)}</span>
       </div>
-      <div class="tt-unit-avatar">${u.icon}</div>
-      <div class="tt-unit-name">${escapeHtml(u.name)}</div>
-      <div class="tt-unit-meta">Lv.${u.level} • <span style="color:#fde047;">${renderStarsText(u.stars)}</span></div>
       <div class="tt-bars">
         <div class="tt-hp-track">
           <div class="tt-hp-fill" style="width:100%"></div>

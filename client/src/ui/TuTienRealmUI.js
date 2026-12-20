@@ -3,6 +3,7 @@ import {
   calculateTeamPower,
   ELEMENTS,
   getHeroDef,
+  getHeroSpriteStyle,
   getHeroUpgradeCost,
   MAX_HERO_LEVEL,
   MAX_HERO_SKILL_LEVEL,
@@ -25,6 +26,14 @@ function escapeHtml(str) {
 function renderStars(n = 1) {
   const s = Math.max(1, Math.min(5, Number(n) || 1));
   return '★'.repeat(s) + '☆'.repeat(5 - s);
+}
+
+function renderHeroCardSprite(heroDef, extraClass = '') {
+  return `
+    <div class="tt-card-art ${extraClass}">
+      <div class="tt-card-art-img" style="${getHeroSpriteStyle(heroDef)}"></div>
+    </div>
+  `;
 }
 
 /**
@@ -195,15 +204,12 @@ export class TuTienRealmUI {
         const calc = calculateHeroStats(def, st);
         const elMeta = ELEMENTS[def.element];
         return `
-          <div class="tt-mini-hero rarity-${def.rarity.toLowerCase()}" style="background:${def.cardGradient};" data-jump-hero="${def.id}">
-            <div class="tt-mini-top">
-              <span style="color:${elMeta.colorHex};">${elMeta.icon} ${elMeta.name}</span>
-              <span class="tt-rar-tag ${def.rarity.toLowerCase()}">${def.rarity}</span>
+          <div class="tt-mini-hero tt-has-art rarity-${def.rarity.toLowerCase()}" data-jump-hero="${def.id}">
+            ${renderHeroCardSprite(def, 'tt-art-arena')}
+            <div class="tt-art-meta-bar">
+              <div class="tt-mini-sub">Lv.${st.level} • <span style="color:#fde047;">${renderStars(st.stars)}</span></div>
+              <div class="tt-mini-pwr">⚡ ${calc.power.toLocaleString('vi-VN')}</div>
             </div>
-            <div class="tt-mini-icon">${def.icon}</div>
-            <div class="tt-mini-name">${def.name}</div>
-            <div class="tt-mini-sub">Lv.${st.level} • <span style="color:#fde047;">${renderStars(st.stars)}</span></div>
-            <div class="tt-mini-pwr">⚡ ${calc.power.toLocaleString('vi-VN')}</div>
           </div>
         `;
       })
@@ -311,22 +317,16 @@ export class TuTienRealmUI {
       const isSelected = this.selectedHeroId === def.id;
 
       return `
-        <button type="button" class="tt-roster-card rarity-${def.rarity.toLowerCase()} ${
+        <button type="button" class="tt-roster-card tt-has-art rarity-${def.rarity.toLowerCase()} ${
           owned ? '' : 'is-locked'
-        } ${isSelected ? 'selected' : ''}" data-pick-hero="${def.id}" style="background:${def.cardGradient};">
-          <div class="tt-mini-top">
-            <span style="color:${elMeta.colorHex};">${elMeta.icon} ${elMeta.name}</span>
-            <span class="tt-rar-tag ${def.rarity.toLowerCase()}">${def.rarity}</span>
-          </div>
+        } ${isSelected ? 'selected' : ''}" data-pick-hero="${def.id}">
           ${slotIdx >= 0 ? `<span class="tt-in-team-badge">Đội #${slotIdx + 1}</span>` : ''}
-          <div class="tt-mini-icon">${def.icon}</div>
-          <div class="tt-mini-name">${def.name}</div>
-          <div class="tt-mini-sub">${def.role}</div>
+          ${renderHeroCardSprite(def, 'tt-art-roster')}
           <div class="tt-roster-foot">
             ${
               owned
                 ? `<span>Lv.${owned.level}</span><span style="color:#fde047;">${renderStars(owned.stars)}</span>`
-                : `<span style="color:#94a3b8;">🔒 Triệu hồi</span>`
+                : `<span style="color:#cbd5e1;">🔒 Triệu hồi</span>`
             }
           </div>
         </button>
@@ -345,7 +345,9 @@ export class TuTienRealmUI {
     const detailHtml = `
       <div class="glass tt-hero-detail rarity-${selDef.rarity.toLowerCase()}">
         <div class="tt-detail-head">
-          <div class="tt-detail-avatar" style="background:${selDef.cardGradient};">${selDef.icon}</div>
+          <div class="tt-detail-card-frame rarity-${selDef.rarity.toLowerCase()}">
+            ${renderHeroCardSprite(selDef, 'tt-art-detail')}
+          </div>
           <div style="flex:1; min-width:0;">
             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
               <span class="tt-rar-tag ${selDef.rarity.toLowerCase()}">${selDef.rarity}</span>
@@ -501,15 +503,9 @@ export class TuTienRealmUI {
             ${this.lastSummonPulls
               .map((p, idx) => {
                 const def = getHeroDef(p.heroId);
-                const elMeta = ELEMENTS[p.element] || ELEMENTS.kim;
                 return `
-                  <div class="tt-pull-card rarity-${p.rarity.toLowerCase()}" style="background:${
-                    def?.cardGradient || '#0f172a'
-                  }; animation-delay:${idx * 90}ms;">
-                    <span class="tt-rar-tag ${p.rarity.toLowerCase()}">${p.rarity}</span>
-                    <div class="tt-mini-icon">${p.icon}</div>
-                    <div class="tt-mini-name">${escapeHtml(p.name)}</div>
-                    <div style="font-size:10.5px; color:${elMeta.colorHex};">${elMeta.icon} ${p.role}</div>
+                  <div class="tt-pull-card tt-has-art rarity-${p.rarity.toLowerCase()}" style="animation-delay:${idx * 90}ms;">
+                    ${renderHeroCardSprite(def, 'tt-art-pull')}
                     <div class="tt-pull-tag ${p.isNew ? 'is-new' : ''}">
                       ${p.isNew ? '🌟 TƯỚNG MỚI!' : `+${p.shardsGained} Mảnh`}
                     </div>
@@ -528,7 +524,7 @@ export class TuTienRealmUI {
           <div>
             <h3>✨ Tế Đàn Triệu Hồi Tiên Tướng</h3>
             <p style="font-size:12px; color:#cbd5e1; margin-top:3px;">
-              Tỷ lệ: <strong style="color:#fde047;">SSR 20%</strong> (Lôi Chấn Tử, Hỏa Phượng Nương, Băng Tâm, Ảnh Ma) • <strong style="color:#c084fc;">SR 80%</strong> • Trùng tướng tự chuyển thành +15/+25 Mảnh Đột Phá Sao!
+              Bể Triệu Hồi <strong>16 Tiên Tướng</strong> — <strong style="color:#fde047;">8 SSR (20%)</strong> &amp; <strong style="color:#c084fc;">8 SR (80%)</strong> • Trùng tướng tự chuyển thành +15/+25 Mảnh Đột Phá Sao!
             </p>
           </div>
           <span class="tt-power-pill">💎 Hiện có: ${stones.toLocaleString('vi-VN')} Linh Thạch</span>
