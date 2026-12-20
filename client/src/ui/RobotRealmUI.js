@@ -197,6 +197,35 @@ export class RobotRealmUI {
     const isMine = Boolean(selected?.ownerPlayerId && selected.ownerPlayerId === this.myPlayerId);
     const isShielded = Boolean(selected?.ownerPlayerId && selected.shieldRemainingMs > 0);
 
+    const byId = new Map(territories.map((t) => [t.id, t]));
+    const tacticalRoutes = [
+      ['usa_fortress', 'south_america'],
+      ['usa_fortress', 'eu_union'],
+      ['usa_fortress', 'nordic_emp'],
+      ['south_america', 'core_capital'],
+      ['nordic_emp', 'eu_union'],
+      ['eu_union', 'middle_east'],
+      ['eu_union', 'core_capital'],
+      ['middle_east', 'core_capital'],
+      ['middle_east', 'sea_base'],
+      ['middle_east', 'korea_cyber'],
+      ['core_capital', 'sea_base'],
+      ['sea_base', 'korea_cyber'],
+      ['sea_base', 'australia_missile'],
+      ['korea_cyber', 'japan_mecha'],
+      ['japan_mecha', 'australia_missile'],
+    ];
+
+    const linksSvgHtml = tacticalRoutes
+      .map(([aId, bId]) => {
+        const a = byId.get(aId);
+        const b = byId.get(bId);
+        if (!a || !b) return '';
+        const isActive = selected && (selected.id === aId || selected.id === bId);
+        return `<line class="rb-tactical-link ${isActive ? 'active' : ''}" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" />`;
+      })
+      .join('');
+
     const nodesHtml = territories
       .map((t) => {
         const mine = Boolean(t.ownerPlayerId && t.ownerPlayerId === this.myPlayerId);
@@ -204,12 +233,20 @@ export class RobotRealmUI {
         const cls = mine ? 'owner-mine' : otherPlayer ? 'owner-enemy' : 'owner-ai';
         const active = selected?.id === t.id ? 'selected' : '';
         const shielded = t.ownerPlayerId && t.shieldRemainingMs > 0;
+        const labelPos = [
+          t.id === 'korea_cyber' ? 'label-top' : '',
+          t.x >= 75 ? 'edge-right' : '',
+          t.y <= 22 ? 'edge-top' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
         return `
-          <button type="button" class="rb-map-node ${cls} ${active} ${t.isCapital ? 'is-capital' : ''}"
+          <button type="button" class="rb-map-node ${cls} ${active} ${t.isCapital ? 'is-capital' : ''} ${labelPos}"
             data-tid="${t.id}" style="left:${t.x}%; top:${t.y}%;"
             title="${escapeHtml(t.name)} • Chủ: ${escapeHtml(t.ownerName)} • LC: ${t.defensePower}">
-            <span class="rb-node-dot">${t.icon}</span>
+            <span class="rb-node-dot"><span class="rb-node-pulse"></span>${t.icon}</span>
             <span class="rb-node-label">${escapeHtml(t.shortName)}${shielded ? ' 🛡️' : ''}</span>
+            <span class="rb-node-tooltip">${escapeHtml(t.name)} • ⚡${Number(t.defensePower || 0).toLocaleString('vi-VN')}</span>
           </button>
         `;
       })
@@ -237,20 +274,16 @@ export class RobotRealmUI {
 
       <div class="rb-map-layout">
         <div class="glass rb-holo-map-wrap">
-          <svg class="rb-world-svg" viewBox="0 0 100 62" preserveAspectRatio="none" aria-hidden="true">
+          <img class="rb-world-map-img" src="/realms/robot_world_map.png" alt="Bản Đồ Chiến Tranh Toàn Cầu" draggable="false" />
+          <div class="rb-map-scanlines"></div>
+          <svg class="rb-world-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             <defs>
-              <pattern id="rbHexGrid" width="8" height="8" patternUnits="userSpaceOnUse">
-                <path d="M 8 0 L 0 0 0 8" fill="none" stroke="rgba(56,189,248,0.14)" stroke-width="0.22" />
+              <pattern id="rbRadarGrid" width="10" height="10" patternUnits="userSpaceOnUse">
+                <path d="M 10 0 L 0 0 0 10" fill="none" stroke="rgba(56,189,248,0.12)" stroke-width="0.16" />
               </pattern>
             </defs>
-            <rect width="100" height="62" fill="url(#rbHexGrid)" />
-            <!-- Đường nét lục địa hologram cách điệu -->
-            <path d="M8,16 L30,14 L34,32 L24,42 L14,34 Z" fill="rgba(56,189,248,0.12)" stroke="rgba(56,189,248,0.45)" stroke-width="0.35" />
-            <path d="M24,45 L37,48 L35,60 L26,57 Z" fill="rgba(56,189,248,0.12)" stroke="rgba(56,189,248,0.45)" stroke-width="0.35" />
-            <path d="M44,12 L62,14 L64,34 L46,35 Z" fill="rgba(56,189,248,0.12)" stroke="rgba(56,189,248,0.45)" stroke-width="0.35" />
-            <path d="M46,37 L62,37 L58,56 L47,54 Z" fill="rgba(168,85,247,0.14)" stroke="rgba(168,85,247,0.48)" stroke-width="0.35" />
-            <path d="M64,18 L92,20 L90,46 L68,46 Z" fill="rgba(56,189,248,0.12)" stroke="rgba(56,189,248,0.45)" stroke-width="0.35" />
-            <path d="M77,50 L92,50 L90,60 L78,59 Z" fill="rgba(56,189,248,0.12)" stroke="rgba(56,189,248,0.45)" stroke-width="0.35" />
+            <rect width="100" height="100" fill="url(#rbRadarGrid)" />
+            ${linksSvgHtml}
           </svg>
           <div class="rb-radar-sweep"></div>
           ${nodesHtml}

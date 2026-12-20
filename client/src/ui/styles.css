@@ -7696,13 +7696,37 @@ input,
 .rb-holo-map-wrap {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 10;
-  min-height: 290px;
+  aspect-ratio: 3 / 2;
   border-radius: 16px;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 48%, rgba(14, 165, 233, 0.18), rgba(4, 10, 26, 0.94) 82%);
-  border: 1.5px solid rgba(56, 189, 248, 0.5);
-  box-shadow: 0 0 28px rgba(14, 165, 233, 0.22) inset;
+  background: #040c1a;
+  border: 1.5px solid rgba(56, 189, 248, 0.55);
+  box-shadow: 0 0 32px rgba(14, 165, 233, 0.28) inset, 0 10px 28px rgba(0, 0, 0, 0.5);
+}
+
+.rb-world-map-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  user-select: none;
+  filter: contrast(1.06) brightness(0.92);
+}
+
+.rb-map-scanlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(56, 189, 248, 0.03) 0px,
+    rgba(56, 189, 248, 0.03) 1px,
+    transparent 1px,
+    transparent 4px
+  );
 }
 
 .rb-world-svg {
@@ -7711,6 +7735,27 @@ input,
   width: 100%;
   height: 100%;
   pointer-events: none;
+  z-index: 2;
+}
+
+.rb-tactical-link {
+  stroke: rgba(56, 189, 248, 0.22);
+  stroke-width: 0.24;
+  stroke-dasharray: 1.2 1.1;
+  transition: stroke 0.2s ease, stroke-width 0.2s ease;
+}
+
+.rb-tactical-link.active {
+  stroke: #38bdf8;
+  stroke-width: 0.52;
+  stroke-dasharray: 2.2 1.2;
+  filter: drop-shadow(0 0 2px #38bdf8);
+  animation: rbDashFlow 1.4s linear infinite;
+}
+
+@keyframes rbDashFlow {
+  0% { stroke-dashoffset: 6.8; }
+  100% { stroke-dashoffset: 0; }
 }
 
 .rb-radar-sweep {
@@ -7718,10 +7763,11 @@ input,
   left: 0;
   right: 0;
   height: 2px;
-  background: linear-gradient(90deg, transparent, #38bdf8, transparent);
+  z-index: 2;
+  background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.85), transparent);
   box-shadow: 0 0 14px #38bdf8;
-  opacity: 0.65;
-  animation: rbRadarScan 5.5s linear infinite;
+  opacity: 0.55;
+  animation: rbRadarScan 6s linear infinite;
   pointer-events: none;
 }
 
@@ -7736,21 +7782,65 @@ input,
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   background: transparent;
   border: none;
+  padding: 0;
   cursor: pointer;
-  z-index: 3;
+  z-index: 4;
   transition: transform 0.16s ease;
 }
 
 .rb-map-node:hover,
 .rb-map-node.selected {
-  transform: translate(-50%, -50%) scale(1.14);
-  z-index: 6;
+  transform: translate(-50%, -50%) scale(1.16);
+  z-index: 8;
+}
+
+.rb-node-pulse {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 100%;
+  height: 100%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px solid rgba(56, 189, 248, 0.85);
+  pointer-events: none;
+  animation: rbNodePulse 2.2s ease-out infinite;
+}
+
+.rb-map-node.owner-mine .rb-node-pulse {
+  border-color: rgba(52, 211, 153, 0.9);
+}
+
+.rb-map-node.owner-enemy .rb-node-pulse {
+  border-color: rgba(251, 113, 133, 0.9);
+}
+
+.rb-map-node.is-capital .rb-node-pulse {
+  border-color: rgba(250, 204, 21, 0.95);
+}
+
+.rb-map-node.selected .rb-node-pulse {
+  animation-duration: 1.25s;
+  border-width: 2.5px;
+}
+
+@keyframes rbNodePulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.92);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.05);
+    opacity: 0;
+  }
 }
 
 .rb-node-dot {
+  position: relative;
+  z-index: 2;
   width: 30px;
   height: 30px;
   border-radius: 50%;
@@ -7758,19 +7848,19 @@ input,
   align-items: center;
   justify-content: center;
   font-size: 14px;
-  background: rgba(8, 18, 38, 0.92);
+  background: rgba(5, 13, 30, 0.94);
   border: 2px solid #38bdf8;
-  box-shadow: 0 0 12px rgba(56, 189, 248, 0.55);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.65);
 }
 
 .rb-map-node.owner-mine .rb-node-dot {
   border-color: #34d399;
-  box-shadow: 0 0 14px rgba(52, 211, 153, 0.78);
+  box-shadow: 0 0 14px rgba(52, 211, 153, 0.82);
 }
 
 .rb-map-node.owner-enemy .rb-node-dot {
   border-color: #fb7185;
-  box-shadow: 0 0 14px rgba(251, 113, 133, 0.78);
+  box-shadow: 0 0 14px rgba(251, 113, 133, 0.82);
 }
 
 .rb-map-node.is-capital .rb-node-dot {
@@ -7778,7 +7868,7 @@ input,
   height: 36px;
   font-size: 17px;
   border-color: #facc15;
-  box-shadow: 0 0 18px rgba(250, 204, 21, 0.85);
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.9);
 }
 
 .rb-map-node.selected .rb-node-dot {
@@ -7787,14 +7877,69 @@ input,
 }
 
 .rb-node-label {
-  padding: 1px 6px;
+  position: relative;
+  z-index: 2;
+  padding: 2px 7px;
   border-radius: 6px;
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 800;
   color: #f8fafc;
-  background: rgba(2, 6, 23, 0.84);
-  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(2, 8, 23, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
   white-space: nowrap;
+}
+
+.rb-map-node.selected .rb-node-label {
+  border-color: #fde047;
+  color: #fef08a;
+}
+
+.rb-map-node.label-top .rb-node-label {
+  order: -1;
+}
+
+.rb-node-tooltip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.96);
+  border: 1px solid rgba(56, 189, 248, 0.72);
+  color: #e0f2fe;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.8);
+  z-index: 12;
+}
+
+.rb-map-node:hover .rb-node-tooltip,
+.rb-map-node.selected .rb-node-tooltip {
+  opacity: 1;
+  transform: translateX(-50%) translateY(-2px);
+}
+
+.rb-map-node.edge-right .rb-node-tooltip {
+  left: auto;
+  right: 0;
+  transform: translateY(0);
+}
+
+.rb-map-node.edge-right:hover .rb-node-tooltip,
+.rb-map-node.edge-right.selected .rb-node-tooltip {
+  transform: translateY(-2px);
+}
+
+.rb-map-node.edge-top .rb-node-tooltip {
+  bottom: auto;
+  top: calc(100% + 6px);
 }
 
 .rb-map-legend {
