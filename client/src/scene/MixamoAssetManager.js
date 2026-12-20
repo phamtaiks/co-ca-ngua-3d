@@ -18,7 +18,7 @@ const RIG_SPECS = {
     style: 'magma_boss',
   },
   knight: {
-    targetHeight: 2.45,
+    targetHeight: 2.8,
     files: {
       idle: 'knight_idle.fbx',
       run: 'knight_run.fbx',
@@ -30,7 +30,7 @@ const RIG_SPECS = {
     style: 'knight',
   },
   archer: {
-    targetHeight: 2.4,
+    targetHeight: 2.75,
     files: {
       idle: 'archer_idle.fbx',
       run: 'archer_run.fbx',
@@ -124,34 +124,46 @@ function applyMixamoMaterials(root, style = 'knight', tintHex = null) {
       if (!orig) return orig;
 
       if (style === 'magma_boss') {
+        // Đá núi lửa xám than sáng vừa phải để nổi rõ khối cơ bắp + ánh dung nham đỏ cam rõ nét
+        const bossBaseColor = orig.map
+          ? new THREE.Color(0x9a6d5e)
+          : new THREE.Color(0x6e4b42);
         const std = new THREE.MeshStandardMaterial({
           map: orig.map || null,
           normalMap: orig.normalMap || null,
-          color: new THREE.Color(0x4b2c25),
-          emissive: new THREE.Color(0xff3b00),
-          emissiveIntensity: 0.48,
-          roughness: 0.68,
-          metalness: 0.25,
+          color: bossBaseColor,
+          emissive: new THREE.Color(0xff4500),
+          emissiveIntensity: 0.32,
+          roughness: 0.62,
+          metalness: 0.22,
+          envMapIntensity: 0.95,
         });
         orig.dispose?.();
         return std;
       }
 
+      // Hiệp sĩ / Cung thủ: sáng rõ giáp sắt ánh kim đẹp dưới RoomEnvironment, không bị tối đục
       const baseColor = orig.color ? orig.color.clone() : new THREE.Color(0xffffff);
+      const lum = baseColor.r * 0.299 + baseColor.g * 0.587 + baseColor.b * 0.114;
+      if (!orig.map && lum < 0.45) {
+        baseColor.lerp(new THREE.Color(0xcbd5e1), 0.62);
+      } else if (orig.map && lum < 0.72) {
+        // Khi có diffuse texture gốc từ Mixamo, nâng color lên sáng để texture hiển thị trung thực
+        baseColor.lerp(new THREE.Color(0xffffff), 0.7);
+      }
       if (tintHex) {
-        baseColor.lerp(new THREE.Color(tintHex), 0.32);
-      } else if (baseColor.r + baseColor.g + baseColor.b < 0.35 && !orig.map) {
-        baseColor.setHex(0x94a3b8);
+        baseColor.lerp(new THREE.Color(tintHex), 0.28);
       }
 
       const std = new THREE.MeshStandardMaterial({
         map: orig.map || null,
         normalMap: orig.normalMap || null,
         color: baseColor,
-        emissive: tintHex ? new THREE.Color(tintHex) : new THREE.Color(0x22140c),
-        emissiveIntensity: tintHex ? 0.18 : 0.08,
-        roughness: 0.52,
-        metalness: 0.42,
+        emissive: tintHex ? new THREE.Color(tintHex) : new THREE.Color(0x2d1c10),
+        emissiveIntensity: tintHex ? 0.16 : 0.08,
+        roughness: 0.55,
+        metalness: 0.35,
+        envMapIntensity: 1.25,
       });
       orig.dispose?.();
       return std;
@@ -397,10 +409,14 @@ export function instantiateMixamoCharacter(rigData, { accentHex = null } = {}) {
   if (!rigData?.baseModel) return null;
   const clone = SkeletonUtils.clone(rigData.baseModel);
   const materials = [];
+  let headBone = null;
 
   // Đánh dấu toàn bộ cây clone để dispose() không bao giờ hủy geometry/texture dùng chung trong rigCache
   clone.traverse((child) => {
     child.userData.isMixamoClone = true;
+    if (!headBone && (child.isBone || /head$/i.test(child.name)) && /head$/i.test(child.name)) {
+      headBone = child;
+    }
     if (!child.isMesh) return;
     child.castShadow = true;
     child.receiveShadow = true;
@@ -410,9 +426,9 @@ export function instantiateMixamoCharacter(rigData, { accentHex = null } = {}) {
       child.material = child.material.map((m) => {
         const cm = m.clone();
         if (accentHex) {
-          cm.color?.lerp(new THREE.Color(accentHex), 0.34);
+          cm.color?.lerp(new THREE.Color(accentHex), 0.28);
           cm.emissive?.setHex(accentHex);
-          cm.emissiveIntensity = 0.22;
+          cm.emissiveIntensity = 0.18;
         }
         cm.userData = {
           baseColorHex: cm.color ? cm.color.getHex() : 0xffffff,
@@ -425,9 +441,9 @@ export function instantiateMixamoCharacter(rigData, { accentHex = null } = {}) {
     } else if (child.material) {
       const cm = child.material.clone();
       if (accentHex) {
-        cm.color?.lerp(new THREE.Color(accentHex), 0.34);
+        cm.color?.lerp(new THREE.Color(accentHex), 0.28);
         cm.emissive?.setHex(accentHex);
-        cm.emissiveIntensity = 0.22;
+        cm.emissiveIntensity = 0.18;
       }
       cm.userData = {
         baseColorHex: cm.color ? cm.color.getHex() : 0xffffff,
@@ -444,6 +460,7 @@ export function instantiateMixamoCharacter(rigData, { accentHex = null } = {}) {
     modelRoot: clone,
     anim,
     materials,
+    headBone,
     targetHeight: rigData.targetHeight,
     rigKey: rigData.rigKey,
   };

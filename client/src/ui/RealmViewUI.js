@@ -322,10 +322,15 @@ export class RealmViewUI {
     this.suthiMountEl?.classList.toggle('hidden', !isSuThi);
     this.vutruMountEl?.classList.toggle('hidden', !isVuTru);
     this.genericGridEl?.classList.toggle('hidden', isTuTien || isRobot || isSuThi || isVuTru);
+    this.rootEl.classList.toggle('rv-fullscreen-3d', isSuThi);
 
     this.rootEl.classList.remove('hidden');
     this.renderDynamic();
-    this.startParticles(realm.particleTheme);
+    if (isSuThi) {
+      this.stopParticles();
+    } else {
+      this.startParticles(realm.particleTheme);
+    }
 
     if (isTuTien) {
       this.tutienUI?.setContext({ isLoggedIn: this.isLoggedIn, mvProfile: this.mvProfile });
@@ -373,6 +378,7 @@ export class RealmViewUI {
     if (wasSuThi) {
       this.handlers.onLeaveSuthiRaid?.();
     }
+    this.rootEl.classList.remove('rv-fullscreen-3d');
     this.rootEl.classList.add('hidden');
     clearInterval(this.tickTimer);
     this.stopParticles();

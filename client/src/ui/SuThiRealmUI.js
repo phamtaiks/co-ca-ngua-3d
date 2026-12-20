@@ -750,8 +750,9 @@ export class SuThiRealmUI {
     const armorTxt = this.mountEl.querySelector('#st-armor-text');
     if (armorFill) armorFill.style.width = `${armorPct.toFixed(1)}%`;
     if (armorTxt) {
+      // Tránh lặp 2 dòng "VỠ GIÁP x1.8": thanh giáp chỉ hiển thị trị số giáp, huy hiệu VỠ GIÁP hiển thị gọn bên dưới
       armorTxt.textContent = isBroken
-        ? `💥 VỠ GIÁP x1.8 (${(brokenLeftMs / 1000).toFixed(1)}s)`
+        ? `🛡️ Giáp Hắc Diện: 0/${boss.maxArmor ?? 100}`
         : `🛡️ Giáp Hắc Diện: ${boss.currentArmor ?? 100}/${boss.maxArmor ?? 100}`;
     }
 

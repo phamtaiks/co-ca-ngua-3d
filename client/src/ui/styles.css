@@ -10820,16 +10820,71 @@ input,
   box-shadow: 0 0 28px rgba(249, 115, 22, 0.55);
 }
 
+/* Full-Viewport ARPG 3D Mode cho Sử Thi Giới (tràn 100% màn hình bên dưới Top Bar 56px, không hộp viền cam) */
+.realm-view-screen.rv-fullscreen-3d .rv-bg-layer,
+.realm-view-screen.rv-fullscreen-3d .rv-particle-canvas,
+.realm-view-screen.rv-fullscreen-3d .rv-vignette {
+  display: none;
+}
+
+.realm-view-screen.rv-fullscreen-3d .rv-shell {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  background: #140504;
+}
+
+.realm-view-screen.rv-fullscreen-3d .rv-top-hud {
+  min-height: 56px;
+  padding: 6px 14px;
+  border-radius: 0;
+  border: 0;
+  border-bottom: 1px solid rgba(249, 115, 22, 0.38);
+  background: rgba(14, 6, 5, 0.94);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.55);
+  flex-shrink: 0;
+}
+
+.realm-view-screen.rv-fullscreen-3d .rv-center-stage {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  flex: 1;
+  min-height: 0;
+}
+
+.realm-view-screen.rv-fullscreen-3d .rv-buff-banner,
+.realm-view-screen.rv-fullscreen-3d .rv-expired-banner {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  width: auto;
+  max-width: min(360px, 45vw);
+  z-index: 15;
+  padding: 5px 10px;
+  font-size: 11px;
+}
+
+.realm-view-screen.rv-fullscreen-3d #rv-suthi-mount {
+  width: 100%;
+  height: 100%;
+  flex: 1;
+  min-height: 0;
+}
+
 .st-3d-wrapper {
   position: relative;
   width: 100%;
-  height: calc(100dvh - 122px);
-  min-height: 500px;
-  border-radius: 18px;
+  height: 100%;
+  min-height: 0;
+  border-radius: 0;
   overflow: hidden;
-  border: 2px solid rgba(249, 115, 22, 0.58);
+  border: none;
   background: #140504;
-  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.72);
+  box-shadow: none;
   user-select: none;
   touch-action: none;
 }
@@ -11252,9 +11307,17 @@ input,
 }
 
 @media (max-width: 768px) {
+  .realm-view-screen.rv-fullscreen-3d .rv-top-hud {
+    min-height: 52px;
+    padding: 4px 8px;
+    gap: 6px;
+  }
+  .realm-view-screen.rv-fullscreen-3d #rv-suthi-mount {
+    height: calc(100dvh - 52px);
+  }
   .st-3d-wrapper {
-    height: calc(100dvh - 108px);
-    min-height: 440px;
+    height: 100%;
+    min-height: 0;
   }
   .st-hud-boss-top {
     width: calc(100% - 16px);
