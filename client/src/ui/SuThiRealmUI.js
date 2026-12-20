@@ -8,7 +8,7 @@ import {
 } from '../../../shared/suthiRaid.js';
 import { HARVEST_COOLDOWN_SECONDS } from '../../../shared/multiverse.js';
 import { audioManager } from '../core/audioManager.js';
-import { SuThiArena3D } from '../scene/SuThiArena3D.js';
+import { SuThiArena25D } from '../scene/SuThiArena25D.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -23,17 +23,16 @@ function fmtNum(n) {
 }
 
 const CLASS_PORTRAIT_IMG = {
-  cavalry: '/realms/suthi_cavalry.png',
-  catapult: '/realms/suthi_catapult.png',
-  pyro_archer: '/realms/suthi_archer.png',
+  cavalry: '/images/suthi_hero_knight.png',
+  catapult: '/images/suthi_hero_brawler.png',
+  pyro_archer: '/images/suthi_hero_archer.png',
 };
 
 /**
- * Giao diện Đấu Trường Hành Động 3D (3D Action Boss Raid) của Sử Thi Giới:
- * - Khởi tạo SuThiArena3D (Three.js) full-view, giữ sống liên tục khi mở các ngăn kéo Quân Trang / BXH / Rương.
- * - HUD mỏng trong suốt: Thanh HP/Giáp Ma Vương (trên giữa), Top 5 DPS (trên phải),
- *   Virtual Joystick 360° (dưới trái), 3 nút MOBA Đánh / Lộn Né / Tuyệt Kỹ (dưới phải).
- * - Gọi arena3d.dispose() sạch WebGLRenderer & bộ nhớ khi rời Sử Thi Giới.
+ * Giao diện Đấu Trường Đánh World Boss 2.5D Phong Cách Game H5 Thẻ Tướng (60 FPS Canvas 2D + DOM VFX):
+ * - Khởi tạo SuThiArena25D tràn toàn màn hình bên dưới Top Bar, giữ nguyên 100% Socket.io Co-op Raid.
+ * - Cut-in Tuyệt Kỹ chữ thư pháp toàn màn hình, mưa số sát thương bạo kích/vỡ giáp, bộ đếm COMBO rực lửa.
+ * - Thanh máu Boss đa tầng (đỏ -> cam -> vàng) + duy nhất 1 huy hiệu VỠ GIÁP x1.8 nổi bật.
  */
 export class SuThiRealmUI {
   constructor(mountEl, handlers = {}) {
@@ -63,10 +62,11 @@ export class SuThiRealmUI {
     this.activeAoeBannerText = '';
     this.tickTimer = null;
 
-    // Engine Three.js 3D độc lập
-    this.arena3d = null;
+    // Engine Sân Khấu 2.5D H5 (Canvas 2D)
+    this.arena25d = null;
+    this.autoAttackEnabled = false;
     this.mountedStageDom = false;
-    this.joyActivePointerId = null;
+    this.cutInTimer = null;
 
     this.isDevMode =
       typeof window !== 'undefined' &&
@@ -114,13 +114,13 @@ export class SuThiRealmUI {
         this.localStunUntilMs = 0;
       }
     }
-    this.syncArena3DBossFlags();
+    this.syncArenaBossFlags();
   }
 
-  syncArena3DBossFlags() {
-    if (!this.arena3d || !this.state?.boss) return;
+  syncArenaBossFlags() {
+    if (!this.arena25d || !this.state?.boss) return;
     const now = Date.now();
-    this.arena3d.setBossFlags({
+    this.arena25d.setBossFlags({
       status: this.state.boss.status,
       isBroken: this.localBrokenUntilMs > now,
       isServerBuffed: this.localBuffUntilMs > now,
@@ -133,7 +133,7 @@ export class SuThiRealmUI {
     this.openDrawer = null;
     this.victoryModalReport = null;
     this.mountedStageDom = false;
-    this.disposeArena3D();
+    this.disposeArena();
     this.startTickLoop();
     this.renderShell();
 
@@ -146,7 +146,7 @@ export class SuThiRealmUI {
         this.syncBossTimersFromState(res.boss, res.combat);
         this.renderShell();
       } else {
-        this.loadError = res?.error || 'Không thể kết nối tới Đấu Trường 3D Hỏa Ngục.';
+        this.loadError = res?.error || 'Không thể kết nối tới Chiến Trường 2.5D Hỏa Ngục.';
         this.renderShell();
       }
     }
@@ -157,15 +157,20 @@ export class SuThiRealmUI {
       clearInterval(this.tickTimer);
       this.tickTimer = null;
     }
+    if (this.cutInTimer) {
+      clearTimeout(this.cutInTimer);
+      this.cutInTimer = null;
+    }
     this.openDrawer = null;
     this.mountedStageDom = false;
-    this.disposeArena3D();
+    this.autoAttackEnabled = false;
+    this.disposeArena();
   }
 
-  disposeArena3D() {
-    if (this.arena3d) {
-      this.arena3d.dispose();
-      this.arena3d = null;
+  disposeArena() {
+    if (this.arena25d) {
+      this.arena25d.dispose();
+      this.arena25d = null;
     }
   }
 
@@ -189,25 +194,25 @@ export class SuThiRealmUI {
   applyRealtimePlayers(players) {
     if (!Array.isArray(players)) return;
     this.players = players;
-    this.arena3d?.syncPlayersList(players);
+    this.arena25d?.syncPlayersList(players);
   }
 
   applyRealtimePlayerSync3D(pkt) {
     if (!pkt) return;
-    this.arena3d?.applyRemotePlayerSync(pkt);
+    this.arena25d?.applyRemotePlayerSync(pkt);
   }
 
   applyRealtimeBossAoe(aoe) {
     if (!aoe) return;
     audioManager.play('event');
-    this.activeAoeBannerText = `${aoe.name} — NÉ KHỎI VÙNG ĐỎ!`;
+    this.activeAoeBannerText = `☄️ ${aoe.name} — BẤM LỘN NÉ (SPACE)!`;
     this.activeAoeBannerUntilMs = Date.now() + (aoe.telegraphMs || 2500);
-    this.arena3d?.startBossAoe(aoe);
+    this.arena25d?.startBossAoe(aoe);
     this.updateLiveHudDom();
   }
 
   applyRealtimeDodge(_payload) {
-    // Đã hiển thị hiệu ứng trực tiếp trong 3D khi né hoàn hảo
+    // Hiệu ứng Né Hoàn Hảo đã render mượt trực tiếp trên Canvas 2.5D
   }
 
   applyRealtimeBossState(boss) {
@@ -235,12 +240,12 @@ export class SuThiRealmUI {
       }
     }
 
-    this.arena3d?.playHitEvent(ev);
+    this.arena25d?.playHitEvent(ev);
 
     if (ev.justBrokeArmor) {
       audioManager.play('dia_liet');
       this.showCenterCallout('💥 BOSS VỠ GIÁP! SÁT THƯƠNG x1.8!', 'break');
-    } else if (ev.actionType === 'skill') {
+    } else if (ev.actionType === 'skill' && ev.playerId !== this.myPlayerId) {
       if (ev.classId === 'cavalry') this.showCenterCallout('💥 XUNG PHONG PHÁ TRẬN!', 'ult');
       else if (ev.classId === 'catapult') this.showCenterCallout('☄️ OANH TẠC THIÊN THẠCH!', 'ult');
       else this.showCenterCallout('🏹 MƯA TÊN HIỆU LỆNH (+20% ST TOÀN ĐỘI)!', 'buff');
@@ -249,14 +254,14 @@ export class SuThiRealmUI {
   }
 
   applyRealtimeEnrageResolved(_payload) {
-    // 3D AoE xử lý va chạm trực tiếp theo vị trí người chơi
+    // AoE 2.5D xử lý né/choáng trực tiếp theo nhịp bấm Space
   }
 
   applyRealtimeBossDefeated(report) {
     if (!report) return;
     audioManager.play('victory');
     this.victoryModalReport = report;
-    this.arena3d?.playBossDefeated3D();
+    this.arena25d?.playBossDefeated();
     this.showCenterCallout(`🏆 HẠ GỤC ${report.bossName.toUpperCase()}!`, 'victory');
     this.renderVictoryOverlay();
 
@@ -274,9 +279,16 @@ export class SuThiRealmUI {
   // ===== ACTIONS =====
   async handleAttack(type) {
     if (this.busyAction || !this.state) return;
+    const now = Date.now();
+    if (type === 'auto_tick') {
+      if (this.state.boss?.status !== 'active') return;
+      if (now < this.localCooldownUntilMs || now < this.localStunUntilMs) return;
+      type = 'attack';
+    }
     if (type === 'attack') {
       const stats = this.state.stats || calculateSuthiStats(this.state.profile);
-      this.localCooldownUntilMs = Date.now() + stats.cooldownMs;
+      if (now < this.localCooldownUntilMs) return;
+      this.localCooldownUntilMs = now + stats.cooldownMs;
     }
     this.busyAction = true;
     this.updateLiveHudDom();
@@ -313,7 +325,7 @@ export class SuThiRealmUI {
       audioManager.play('click');
       this.state.profile = res.profile;
       this.state.stats = res.stats;
-      this.arena3d?.setLocalClass(classId);
+      this.arena25d?.setLocalClass(classId);
       this.setMessage(res.message, false);
       this.updateLiveHudDom();
       if (this.openDrawer) this.renderDrawerModal();
@@ -387,45 +399,45 @@ export class SuThiRealmUI {
     }
   }
 
-  // ===== 3D PROJECTED FLOATING NUMBERS & CALLOUTS =====
-  spawnProjectedDamageNumber(ev, pt, isMine) {
-    const layer = this.mountEl?.querySelector('#st-3d-float-layer');
-    if (!layer || !pt) return;
+  // ===== CUT-IN TUYỆT KỸ THƯ PHÁP TOÀN MÀN HÌNH & COMBO COUNTER =====
+  playUltimateCutIn(style, _ev) {
+    const cutin = this.mountEl?.querySelector('#st-h5-cutin');
+    if (!cutin || !style) return;
 
-    const el = document.createElement('div');
-    const classes = ['st-3d-dmg'];
-    if (ev.actionType === 'skill') classes.push('ult');
-    else if (ev.isCrit) classes.push('crit');
-    else if (!isMine) classes.push('ally');
-    el.className = classes.join(' ');
-    el.style.left = `${pt.x.toFixed(1)}px`;
-    el.style.top = `${pt.y.toFixed(1)}px`;
+    cutin.style.setProperty('--cutin-accent', style.accent || '#fde047');
+    cutin.style.setProperty('--cutin-glow', style.glow || '#ef4444');
+    cutin.innerHTML = `
+      <div class="st-cutin-backdrop"></div>
+      <div class="st-cutin-slash-ribbon"></div>
+      <img src="${style.sprite}" alt="" class="st-cutin-hero-art" />
+      <div class="st-cutin-text-wrap">
+        <div class="st-cutin-title">${escapeHtml(style.title)}</div>
+        <div class="st-cutin-sub">${escapeHtml(style.subtitle)}</div>
+      </div>
+    `;
+    cutin.classList.remove('hidden', 'active');
+    void cutin.offsetWidth;
+    cutin.classList.add('active');
 
-    let txt = `-${fmtNum(ev.damage)}`;
-    if (ev.justBrokeArmor) txt = `💥 VỠ GIÁP -${fmtNum(ev.damage)}`;
-    else if (ev.actionType === 'skill') txt = `🔥 -${fmtNum(ev.damage)}`;
-    else if (ev.isCrit) txt = `⚡ ${fmtNum(ev.damage)}!`;
-    if (!isMine) {
-      el.innerHTML = `<span class="st-dmg-who">${escapeHtml(ev.playerName)}</span> ${txt}`;
-    } else {
-      el.textContent = txt;
-    }
-
-    layer.appendChild(el);
-    setTimeout(() => el.remove(), 920);
-    while (layer.children.length > 22) layer.firstChild?.remove();
+    clearTimeout(this.cutInTimer);
+    this.cutInTimer = setTimeout(() => {
+      cutin.classList.remove('active');
+      cutin.classList.add('hidden');
+    }, 840);
   }
 
-  spawnProjectedBadge(text, pt, kind = 'dodge') {
-    const layer = this.mountEl?.querySelector('#st-3d-float-layer');
-    if (!layer) return;
-    const el = document.createElement('div');
-    el.className = `st-3d-dmg badge-${kind}`;
-    el.style.left = `${(pt?.x ?? layer.clientWidth * 0.5).toFixed(1)}px`;
-    el.style.top = `${(pt?.y ?? layer.clientHeight * 0.58).toFixed(1)}px`;
-    el.textContent = text;
-    layer.appendChild(el);
-    setTimeout(() => el.remove(), 1150);
+  updateComboBadge(comboCount) {
+    const box = this.mountEl?.querySelector('#st-combo-box');
+    const numEl = this.mountEl?.querySelector('#st-combo-num');
+    if (!box || !numEl) return;
+    if (!comboCount || comboCount < 2) {
+      box.classList.add('hidden');
+      return;
+    }
+    numEl.textContent = `x${comboCount}`;
+    box.classList.remove('hidden', 'pop');
+    void box.offsetWidth;
+    box.classList.add('pop');
   }
 
   showCenterCallout(text, kind = 'ult') {
@@ -439,18 +451,18 @@ export class SuThiRealmUI {
     }, 1700);
   }
 
-  // ===== RENDER FULL-VIEW 3D SHELL (CHỈ DỰNG 1 LẦN ĐỂ GIỮ SÓNG WEBGL 60FPS) =====
+  // ===== RENDER FULL-VIEW 2.5D H5 STAGE (CHỈ DỰNG 1 LẦN ĐỂ GIỮ 60 FPS) =====
   renderShell() {
     if (!this.mountEl) return;
 
     if (!this.isLoggedIn) {
-      this.disposeArena3D();
+      this.disposeArena();
       this.mountedStageDom = false;
       this.mountEl.innerHTML = `
         <div class="glass st-login-box">
-          <img src="/realms/suthi_boss.png" alt="Ma Vương Dung Nham" class="st-login-boss-art" />
-          <h3>🔥 ĐẤU TRƯỜNG HÀNH ĐỘNG 3D — SĂN MA VƯƠNG DUNG NHAM</h3>
-          <p>Đăng nhập để điều khiển trực tiếp <strong>Kỵ Binh Thiết Giáp</strong>, <strong>Pháo Đá Công Thành</strong> hoặc <strong>Cung Thủ Hỏa Long</strong> 3D, chạy né mưa thiên thạch và hợp lực hạ Boss Thế Giới cùng toàn server!</p>
+          <img src="/images/suthi_boss_dragon.png" alt="Ma Vương Dung Nham" class="st-login-boss-art" style="object-fit:contain; background:radial-gradient(circle, rgba(239,68,68,0.28), rgba(15,6,5,0.9));" />
+          <h3>🔥 CHIẾN TRƯỜNG 2.5D H5 — SĂN MA VƯƠNG DUNG NHAM</h3>
+          <p>Đăng nhập để dàn trận đội hình <strong>Hiệp Sĩ Hỏa Long</strong>, <strong>Cuồng Chiến Quyền Lửa</strong> & <strong>Cung Thủ Lôi Long</strong>, tung Tuyệt Kỹ thư pháp toàn màn hình và hợp lực hạ Boss Thế Giới cùng toàn server!</p>
           <button id="st-btn-login" type="button" class="btn btn-gold">🔑 Đăng nhập ngay</button>
         </div>
       `;
@@ -467,7 +479,7 @@ export class SuThiRealmUI {
           <p>${
             this.loadError
               ? `⚠️ ${escapeHtml(this.loadError)}`
-              : '🌋 Đang khởi tạo Đấu Trường 3D Hỏa Ngục...'
+              : '🌋 Đang khởi tạo Sân Khấu 2.5D Hỏa Ngục...'
           }</p>
           ${
             this.loadError
@@ -480,48 +492,58 @@ export class SuThiRealmUI {
       return;
     }
 
-    if (this.mountedStageDom && this.arena3d) {
+    if (this.mountedStageDom && this.arena25d) {
       this.updateLiveHudDom();
       return;
     }
 
     const boss = this.state.boss || {};
     const stats = this.state.stats || calculateSuthiStats(this.state.profile);
+    const activePortrait = CLASS_PORTRAIT_IMG[stats.classId] || CLASS_PORTRAIT_IMG.cavalry;
 
     this.mountEl.innerHTML = `
-      <div class="st-3d-wrapper">
-        <!-- FULL-VIEW THREE.JS 3D CANVAS CONTAINER -->
-        <div id="st-3d-canvas-host" class="st-3d-canvas-host"></div>
+      <div class="st-3d-wrapper st-25d-wrapper">
+        <!-- FULL-VIEW HTML5 CANVAS 2.5D H5 BATTLE STAGE -->
+        <div id="st-25d-canvas-host" class="st-3d-canvas-host"></div>
 
-        <!-- LỚP SỐ SÁT THƯƠNG CHIẾU TỪ 3D -->
-        <div id="st-3d-float-layer" class="st-3d-float-layer"></div>
+        <!-- CUT-IN TUYỆT KỸ THƯ PHÁP TOÀN MÀN HÌNH -->
+        <div id="st-h5-cutin" class="st-h5-cutin hidden"></div>
+
+        <!-- BỘ ĐẾM COMBO RỰC LỬA GÓC TRÁI -->
+        <div id="st-combo-box" class="st-combo-box hidden">
+          <div class="st-combo-lbl">COMBO</div>
+          <div id="st-combo-num" class="st-combo-num">x2</div>
+          <div class="st-combo-sub">LIÊN KÍCH HỎA NGỤC</div>
+        </div>
+
         <div id="st-3d-callout" class="st-arena-callout"></div>
         <div id="st-3d-toast" class="st-3d-toast"></div>
 
-        <!-- HUD TRÊN GIỮA: THANH HP & GIÁP MA VƯƠNG -->
-        <div class="st-hud-boss-top">
+        <!-- HUD TRÊN GIỮA: THANH HP ĐA TẦNG & GIÁP MA VƯƠNG (CHỈ 1 HUY HIỆU VỠ GIÁP) -->
+        <div class="st-hud-boss-top st-h5-boss-hud">
           <div class="st-hud-boss-title">
-            <strong id="st-hud-bname">🌋 ${escapeHtml(boss.bossName || 'Ma Vương Dung Nham')} — LV.${boss.bossLevel || 1}</strong>
+            <strong id="st-hud-bname">🐉 ${escapeHtml(boss.bossName || 'Ma Vương Dung Nham')} — LV.${boss.bossLevel || 1}</strong>
             <span id="st-hud-raiders" class="st-raiders-chip">👥 ${Math.max(1, boss.activeRaiders || 1)}</span>
           </div>
-          <div class="st-bar-track hp st-arena-hp">
-            <div id="st-hp-fill" class="st-bar-fill hp" style="width:100%"></div>
+          <div class="st-bar-track hp st-arena-hp st-h5-hp-track">
+            <div class="st-h5-hp-layer-gold"></div>
+            <div id="st-hp-fill" class="st-bar-fill hp st-h5-hp-fill" style="width:100%"></div>
+            <div class="st-h5-hp-ticks"></div>
             <span id="st-hp-text" class="st-bar-inner-txt">-- / -- HP</span>
           </div>
-          <div class="st-bar-track armor st-arena-armor">
+          <div class="st-bar-track armor st-arena-armor st-h5-armor-track">
             <div id="st-armor-fill" class="st-bar-fill armor" style="width:100%"></div>
             <span id="st-armor-text" class="st-bar-inner-txt sm">🛡️ Giáp: 100/100</span>
           </div>
           <div class="st-hud-status-row">
             <span id="st-broken-banner" class="st-mini-tag break hidden">💥 VỠ GIÁP x1.8!</span>
             <span id="st-server-buff" class="st-mini-tag buff hidden">🏹 +20% ST TOÀN ĐỘI</span>
-            <span id="st-aoe-banner" class="st-mini-tag aoe hidden">⚠️ NÉ VÙNG ĐỎ!</span>
+            <span id="st-aoe-banner" class="st-mini-tag aoe hidden">⚠️ BẤM LỘN NÉ (SPACE)!</span>
             <span id="st-respawn-banner" class="st-mini-tag respawn hidden">💀 Boss hồi sinh sau 25s</span>
-            <span id="st-mixamo-pill" class="st-mini-tag buff hidden">⏳ Đang nạp 3D Mixamo...</span>
           </div>
         </div>
 
-        <!-- HUD TRÊN PHẢI: TOP 5 DPS + CÁC NÚT MỞ NGĂN KÉO -->
+        <!-- HUD TRÊN PHẢI: MENU + TOP 5 DPS -->
         <div class="st-hud-topright">
           <div class="st-hud-menu-btns">
             <button id="st-open-gear" type="button" class="st-hud-chip-btn">🛡️ Binh Chủng & Quân Trang</button>
@@ -544,22 +566,30 @@ export class SuThiRealmUI {
         <!-- CẢNH BÁO CHOÁNG -->
         <div id="st-stun-banner" class="st-3d-stun-pill hidden">⚡ ĐANG BỊ CHOÁNG!</div>
 
-        <!-- GÓC DƯỚI TRÁI: VIRTUAL JOYSTICK 360° + HƯỚNG DẪN PHÍM PC -->
-        <div class="st-hud-bottomleft">
-          <div id="st-joystick-base" class="st-joystick-base" aria-label="Joystick di chuyển 360 độ">
-            <div id="st-joystick-knob" class="st-joystick-knob"></div>
+        <!-- GÓC DƯỚI TRÁI: THẺ CHIẾN BINH CHỦ LỰC + TỰ ĐỘNG ĐÁNH (H5) -->
+        <div class="st-hud-bottomleft st-h5-bottomleft">
+          <button id="st-hero-quick-card" type="button" class="st-h5-hero-card" title="Bấm để đổi Binh Chủng & nâng Quân Trang">
+            <img id="st-hero-quick-img" src="${activePortrait}" alt="" class="st-h5-hero-thumb" />
+            <div class="st-h5-hero-meta">
+              <strong id="st-hero-quick-name">${escapeHtml(stats.classDef.name)}</strong>
+              <span id="st-hero-quick-power">⚔️ LC ${fmtNum(stats.siegePower)}</span>
+            </div>
+          </button>
+          <div class="st-h5-auto-row">
+            <button id="st-btn-auto" type="button" class="st-h5-auto-btn">🤖 TỰ ĐÁNH: TẮT</button>
+            <div class="st-pc-hints">Click Boss / J: Đánh • Space: Lộn Né • K: Tuyệt Kỹ</div>
           </div>
-          <div class="st-pc-hints">WASD: Chạy • Space: Lộn Né • J/Click: Đánh • K: Tuyệt Kỹ</div>
         </div>
 
-        <!-- GÓC DƯỚI PHẢI: 3 NÚT HÀNH ĐỘNG MOBA (ĐÁNH / LỘN NÉ / TUYỆT KỸ) -->
-        <div class="st-hud-bottomright">
+        <!-- GÓC DƯỚI PHẢI: 3 NÚT HÀNH ĐỘNG SỬ THI (LỘN NÉ / TUYỆT KỸ / ĐÁNH) -->
+        <div class="st-hud-bottomright st-h5-bottomright">
           <button id="st-moba-dash" type="button" class="st-moba-btn dash">
-            <span class="st-mb-ico">💨</span>
+            <span class="st-mb-ico">🛡️</span>
             <span class="st-mb-lbl">LỘN NÉ</span>
-            <small id="st-dash-cd" class="st-mb-cd"></small>
+            <small id="st-dash-cd" class="st-mb-cd">Space</small>
           </button>
           <button id="st-moba-skill" type="button" class="st-moba-btn skill">
+            <div id="st-skill-fill" class="st-skill-rage-fill" style="height:0%"></div>
             <span class="st-mb-ico">🔥</span>
             <span id="st-skill-lbl" class="st-mb-lbl">TUYỆT KỸ</span>
             <small id="st-skill-rage" class="st-mb-cd">0%</small>
@@ -571,7 +601,7 @@ export class SuThiRealmUI {
           </button>
         </div>
 
-        <!-- NGĂN KÉO OVERLAY (QUÂN TRANG / BXH / RƯƠNG) PHỦ LÊN TRÊN CANVAS 3D -->
+        <!-- NGĂN KÉO OVERLAY (QUÂN TRANG / BXH / RƯƠNG) -->
         <div id="st-drawer-overlay" class="st-drawer-overlay hidden"></div>
         <!-- BẢNG VINH DANH BOSS CHẾT -->
         <div id="st-victory-overlay" class="st-victory-modal hidden"></div>
@@ -579,55 +609,38 @@ export class SuThiRealmUI {
     `;
 
     this.mountedStageDom = true;
-    this.initArena3DEngine();
+    this.initArena25DEngine();
     this.bindStageEvents();
     this.updateLiveHudDom();
   }
 
-  initArena3DEngine() {
-    const host = this.mountEl?.querySelector('#st-3d-canvas-host');
+  initArena25DEngine() {
+    const host = this.mountEl?.querySelector('#st-25d-canvas-host');
     if (!host) return;
-    this.disposeArena3D();
+    this.disposeArena();
 
     const prof = this.state?.profile || {};
-    this.arena3d = new SuThiArena3D(host, {
+    this.arena25d = new SuThiArena25D(host, {
       myPlayerId: this.myPlayerId,
       myDisplayName: this.myDisplayName || 'Chiến Binh',
       initialClassId: prof.selectedClass || 'cavalry',
-      onPlayerMove: (pkt) => this.handlers.onPlayerMove3D?.(pkt),
       onRequestAction: (type) => this.handleAttack(type),
       onDash: () => audioManager.play('cong_khong_gian'),
       onRangeHint: (msg) => this.setMessage(msg, false),
-      onMixamoStatus: (phase, text) => {
-        const pill = this.mountEl?.querySelector('#st-mixamo-pill');
-        if (!pill) return;
-        clearTimeout(this.mixamoPillTimer);
-        if (!text) {
-          pill.classList.add('hidden');
-          return;
-        }
-        pill.textContent = text;
-        pill.classList.remove('hidden');
-        if (phase === 'ready') {
-          this.mixamoPillTimer = setTimeout(() => {
-            pill.classList.add('hidden');
-          }, 2600);
-        }
-      },
-      onSpawnDamageNumber: (ev, pt, isMine) => this.spawnProjectedDamageNumber(ev, pt, isMine),
-      onPerfectDodge: async (aoeId, pt) => {
+      onUltimateCutIn: (style, ev) => this.playUltimateCutIn(style, ev),
+      onComboChange: (count) => this.updateComboBadge(count),
+      onPerfectDodge: async (aoeId) => {
         audioManager.play('bat_quai');
-        this.spawnProjectedBadge('⚡ NÉ HOÀN HẢO! +30 NỘ', pt, 'dodge');
+        this.showCenterCallout('⚡ NÉ HOÀN HẢO! +NỘ CỰC ĐẠI!', 'buff');
         const res = await this.handlers.onPerfectDodge3D?.(aoeId);
         if (res?.ok && res.combat && this.state) {
           this.state.combat = res.combat;
           this.updateLiveHudDom();
         }
       },
-      onAoeHit: async (aoeId, pt) => {
+      onAoeHit: async (aoeId) => {
         audioManager.play('thien_thach');
         this.localStunUntilMs = Date.now() + 3000;
-        this.spawnProjectedBadge('💥 DÍNH CHIÊU! CHOÁNG 3s', pt, 'stun');
         const res = await this.handlers.onAoeStun3D?.(aoeId);
         if (res?.ok && res.combat && this.state) {
           this.state.combat = res.combat;
@@ -636,66 +649,36 @@ export class SuThiRealmUI {
       },
     });
 
-    this.arena3d.syncPlayersList(this.players);
-    this.syncArena3DBossFlags();
+    this.arena25d.setAutoAttack(this.autoAttackEnabled);
+    this.arena25d.syncPlayersList(this.players);
+    this.syncArenaBossFlags();
   }
 
   bindStageEvents() {
-    // 3 nút hành động MOBA
+    // 3 nút hành động H5
     this.mountEl.querySelector('#st-moba-attack')?.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      this.arena3d?.triggerAttack();
+      this.arena25d?.triggerAttack();
     });
     this.mountEl.querySelector('#st-moba-dash')?.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      this.arena3d?.triggerDash();
+      this.arena25d?.triggerDash();
     });
     this.mountEl.querySelector('#st-moba-skill')?.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      this.arena3d?.triggerSkill();
+      this.arena25d?.triggerSkill();
     });
 
-    // Virtual Joystick cảm ứng đa điểm + kéo chuột
-    const base = this.mountEl.querySelector('#st-joystick-base');
-    const knob = this.mountEl.querySelector('#st-joystick-knob');
-    if (base && knob) {
-      const maxR = 38;
-      const updateStick = (clientX, clientY) => {
-        const rect = base.getBoundingClientRect();
-        const cx = rect.left + rect.width / 2;
-        const cy = rect.top + rect.height / 2;
-        let dx = clientX - cx;
-        let dy = clientY - cy;
-        const dist = Math.hypot(dx, dy);
-        if (dist > maxR) {
-          dx = (dx / dist) * maxR;
-          dy = (dy / dist) * maxR;
-        }
-        knob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
-        this.arena3d?.setJoystickVector(dx / maxR, dy / maxR);
-      };
-      const resetStick = () => {
-        this.joyActivePointerId = null;
-        knob.style.transform = 'translate(0px, 0px)';
-        this.arena3d?.setJoystickVector(0, 0);
-      };
-
-      base.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        base.setPointerCapture?.(e.pointerId);
-        this.joyActivePointerId = e.pointerId;
-        updateStick(e.clientX, e.clientY);
-      });
-      base.addEventListener('pointermove', (e) => {
-        if (this.joyActivePointerId !== e.pointerId) return;
-        e.preventDefault();
-        updateStick(e.clientX, e.clientY);
-      });
-      base.addEventListener('pointerup', (e) => {
-        if (this.joyActivePointerId === e.pointerId) resetStick();
-      });
-      base.addEventListener('pointercancel', resetStick);
-    }
+    // Thẻ nhanh Binh Chủng & nút Tự Động Đánh
+    this.mountEl.querySelector('#st-hero-quick-card')?.addEventListener('click', () => {
+      this.openOverlayDrawer('gear');
+    });
+    this.mountEl.querySelector('#st-btn-auto')?.addEventListener('click', () => {
+      audioManager.play('click');
+      this.autoAttackEnabled = !this.autoAttackEnabled;
+      this.arena25d?.setAutoAttack(this.autoAttackEnabled);
+      this.updateLiveHudDom();
+    });
 
     // Các nút ngăn kéo HUD trên phải
     this.mountEl.querySelector('#st-open-gear')?.addEventListener('click', () => this.openOverlayDrawer('gear'));
@@ -784,7 +767,7 @@ export class SuThiRealmUI {
       if (showResp) respEl.textContent = `💀 Boss Lv.${(boss.bossLevel || 1) + 1} hồi sinh sau ${Math.ceil(respLeftMs / 1000)}s`;
     }
 
-    this.syncArena3DBossFlags();
+    this.syncArenaBossFlags();
 
     // Unclaimed milestone dot
     const unclaimed = (this.state.milestones || []).filter((m) => m.unlocked && !m.claimed).length;
@@ -802,8 +785,23 @@ export class SuThiRealmUI {
       hBtn.textContent = hLeft > 0 ? `🌋 ${hLeft}s` : '🌋 Hồn';
     }
 
-    // Stun pill + MOBA Action Buttons
-    const dashInfo = this.arena3d?.getDashState() || { cooldownLeft: 0, stunTimeLeft: 0 };
+    // Thẻ chiến binh nhanh + nút Tự Đánh góc dưới trái
+    const heroImg = this.mountEl.querySelector('#st-hero-quick-img');
+    const heroName = this.mountEl.querySelector('#st-hero-quick-name');
+    const heroPower = this.mountEl.querySelector('#st-hero-quick-power');
+    const expectedSrc = CLASS_PORTRAIT_IMG[stats.classId] || CLASS_PORTRAIT_IMG.cavalry;
+    if (heroImg && heroImg.getAttribute('src') !== expectedSrc) heroImg.src = expectedSrc;
+    if (heroName) heroName.textContent = stats.classDef.name;
+    if (heroPower) heroPower.textContent = `⚔️ LC ${fmtNum(stats.siegePower)}`;
+
+    const autoBtn = this.mountEl.querySelector('#st-btn-auto');
+    if (autoBtn) {
+      autoBtn.classList.toggle('active', this.autoAttackEnabled);
+      autoBtn.textContent = this.autoAttackEnabled ? '🤖 TỰ ĐÁNH: BẬT' : '🤖 TỰ ĐÁNH: TẮT';
+    }
+
+    // Stun pill + 3 Nút hành động H5
+    const dashInfo = this.arena25d?.getDashState() || { cooldownLeft: 0, stunTimeLeft: 0, aoeActive: false };
     const stunLeftSec = Math.max(dashInfo.stunTimeLeft || 0, Math.max(0, this.localStunUntilMs - now) / 1000);
     const isStunned = stunLeftSec > 0.05;
     const stunEl = this.mountEl.querySelector('#st-stun-banner');
@@ -820,17 +818,22 @@ export class SuThiRealmUI {
 
     const dashBtn = this.mountEl.querySelector('#st-moba-dash');
     const dashCdEl = this.mountEl.querySelector('#st-dash-cd');
-    if (dashBtn) dashBtn.disabled = isStunned || dashInfo.cooldownLeft > 0;
+    if (dashBtn) {
+      dashBtn.disabled = isStunned || dashInfo.cooldownLeft > 0;
+      dashBtn.classList.toggle('urgent', Boolean(dashInfo.aoeActive) && !dashBtn.disabled);
+    }
     if (dashCdEl) dashCdEl.textContent = dashInfo.cooldownLeft > 0 ? `${dashInfo.cooldownLeft.toFixed(1)}s` : 'Space';
 
     const rage = Math.max(0, Math.min(100, Math.floor(combat.rage || 0)));
     const skillBtn = this.mountEl.querySelector('#st-moba-skill');
+    const skillFill = this.mountEl.querySelector('#st-skill-fill');
     const skillRageEl = this.mountEl.querySelector('#st-skill-rage');
     const skillReady = rage >= 100 && boss.status === 'active' && !isStunned;
     if (skillBtn) {
       skillBtn.disabled = !skillReady || this.busyAction;
       skillBtn.classList.toggle('ready', skillReady);
     }
+    if (skillFill) skillFill.style.height = `${rage}%`;
     if (skillRageEl) skillRageEl.textContent = skillReady ? 'SẴN SÀNG!' : `${rage}%`;
 
     // Top 5 DPS Corner
@@ -888,7 +891,7 @@ export class SuThiRealmUI {
       <div class="glass st-drawer-card">
         <div class="st-drawer-head">
           <strong>${title}</strong>
-          <button id="st-drawer-close" type="button" class="btn btn-ghost" style="padding:5px 11px; font-size:12px;">✕ Đóng (Quay lại 3D)</button>
+          <button id="st-drawer-close" type="button" class="btn btn-ghost" style="padding:5px 11px; font-size:12px;">✕ Đóng (Quay lại Chiến Trường)</button>
         </div>
         <div class="st-drawer-body">${contentHtml}</div>
       </div>
@@ -940,15 +943,15 @@ export class SuThiRealmUI {
           <div class="st-stat-cell"><span>Hồn Hiện Có</span><strong>${fmtNum(lavaSouls)} 🔥</strong></div>
         </div>
 
-        <h4 class="st-section-title">⚔️ Chọn Binh Chủng (Đổi Ngay Mô Hình 3D Trên Sân)</h4>
+        <h4 class="st-section-title">⚔️ Chọn Binh Chủng (Đổi Ngay Tướng Chủ Lực Trên Sân 2.5D)</h4>
         <div class="st-class-grid">
           ${SUTHI_CLASS_LIST.map((c) => {
             const active = stats.classId === c.id;
-            const imgSrc = CLASS_PORTRAIT_IMG[c.id] || '/realms/suthi_cavalry.png';
+            const imgSrc = CLASS_PORTRAIT_IMG[c.id] || CLASS_PORTRAIT_IMG.cavalry;
             return `
             <div class="st-class-card ${active ? 'active' : ''}">
               <div class="st-class-art-wrap">
-                <img src="${imgSrc}" alt="${escapeHtml(c.name)}" class="st-class-art-img" />
+                <img src="${imgSrc}" alt="${escapeHtml(c.name)}" class="st-class-art-img" style="object-fit:contain; padding:4px;" />
               </div>
               <strong>${c.icon} ${escapeHtml(c.name)}</strong>
               <div class="st-class-badge">${escapeHtml(c.badge)}</div>
@@ -960,7 +963,7 @@ export class SuThiRealmUI {
               <button type="button" class="btn ${active ? 'btn-ghost' : 'btn-gold'} st-pick-class-btn" data-class="${c.id}" ${
               active ? 'disabled' : ''
             }>
-                ${active ? '✅ Đang Xuất Trận 3D' : '⚔️ Đổi Binh Chủng Này'}
+                ${active ? '✅ Đang Xuất Trận' : '⚔️ Đổi Binh Chủng Này'}
               </button>
             </div>
           `;
@@ -1090,7 +1093,7 @@ export class SuThiRealmUI {
     el.classList.remove('hidden');
     el.innerHTML = `
       <div class="st-vm-card">
-        <img src="/realms/suthi_boss.png" alt="Boss" style="width:82px; height:82px; border-radius:12px; border:2px solid #fde047; object-fit:cover;" />
+        <img src="/images/suthi_boss_dragon.png" alt="Boss" style="width:96px; height:82px; border-radius:12px; border:2px solid #fde047; object-fit:contain; background:radial-gradient(circle, rgba(239,68,68,0.3), #140504);" />
         <div class="st-vm-head">🏆 ĐẠI THẮNG! ${escapeHtml(rep.bossName)} LV.${rep.bossLevel} ĐÃ BỊ HẠ!</div>
         <div class="st-vm-killer">⚔️ Last Hit: <strong>${escapeHtml(rep.killerName)}</strong> (+30 🔥 +40 💰 +1 🌀)</div>
         <div class="st-vm-top3">
@@ -1111,7 +1114,7 @@ export class SuThiRealmUI {
               </div>`
             : ''
         }
-        <button id="st-close-vm" type="button" class="btn btn-gold" style="padding:7px 18px; font-size:13px;">✓ Tiếp Tục Đấu Trường 3D</button>
+        <button id="st-close-vm" type="button" class="btn btn-gold" style="padding:7px 18px; font-size:13px;">✓ Tiếp Tục Chiến Trường 2.5D</button>
       </div>
     `;
     el.querySelector('#st-close-vm')?.addEventListener('click', () => {
