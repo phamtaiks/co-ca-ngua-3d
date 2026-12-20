@@ -114,56 +114,64 @@ export class ProfileUI {
     if (!this.profile) {
       const tier = getCosmeticTierByLevel(1);
       this.barContainerEl.innerHTML = `
-        <div class="profile-bar guest rpg-ornate-panel">
-          <span class="rpg-corner tl"></span><span class="rpg-corner tr"></span>
-          <span class="rpg-corner bl"></span><span class="rpg-corner br"></span>
-          <div class="profile-bar-left">
-            <div class="avatar-frame ${tier.cssClass}" title="${tier.frameName} — ${tier.title}">
-              <span class="avatar-frame-icon">${tier.icon}</span>
-            </div>
-            <div class="profile-meta">
-              <div class="profile-name-row">
-                <span class="level-badge">Lv.1</span>
-                <strong>Chế độ Khách</strong>
-                <span class="title-pill" style="color:${tier.accentHex}">${tier.title}</span>
-                <span class="profile-guest-tag">Không lưu EXP</span>
+        <div class="profile-bar guest xx-profile-contents">
+          <div class="xx-hud-left">
+            <div class="xx-avatar-card">
+              <div class="xx-oct-avatar-wrap">
+                <div class="avatar-frame xx-oct-avatar ${tier.cssClass}" title="${tier.frameName} — ${tier.title}">
+                  <span class="avatar-frame-icon">${tier.icon}</span>
+                </div>
+                <span class="xx-lv-pill">Lv.1</span>
               </div>
-              <div class="profile-sub-note">Đăng nhập để làm Nhiệm Vụ, mở Khung Avatar & 5 không gian 3D</div>
+              <div class="xx-user-info">
+                <div class="xx-name-line">
+                  <strong class="xx-display-name">Chế Độ Khách</strong>
+                  <span class="xx-guest-chip">Chưa lưu EXP</span>
+                </div>
+                <div class="xx-exp-bar-wrap">
+                  <div class="xx-exp-track"><div class="xx-exp-fill" style="width:12%"></div></div>
+                  <span class="xx-exp-lbl">Đăng nhập để lưu tiến độ</span>
+                </div>
+              </div>
             </div>
           </div>
-          <div class="profile-bar-actions rpg-tab-bar">
-            <button id="prof-btn-checkin" type="button" class="rpg-btn rpg-btn-bronze">
-              ${RPG_ICONS.checkin}<span>Điểm Danh</span>
+
+          <div class="xx-hud-right-icons">
+            <button id="prof-btn-checkin" type="button" class="xx-icon-btn">
+              <span class="xx-ic-box">${RPG_ICONS.checkin}</span><span class="xx-ic-lbl">Điểm Danh</span>
             </button>
-            <button id="prof-btn-shop" type="button" class="rpg-btn rpg-btn-amber">
-              ${RPG_ICONS.shop}<span>Cửa Hàng</span>
+            <button id="prof-btn-shop" type="button" class="xx-icon-btn">
+              <span class="xx-ic-box">${RPG_ICONS.shop}</span><span class="xx-ic-lbl">Cửa Hàng</span>
             </button>
-            <button id="prof-btn-lb" type="button" class="rpg-btn rpg-btn-royal">
-              ${RPG_ICONS.rank}<span>Xếp Hạng</span>
+            <button id="prof-btn-lb" type="button" class="xx-icon-btn">
+              <span class="xx-ic-box">${RPG_ICONS.rank}</span><span class="xx-ic-lbl">Xếp Hạng</span>
             </button>
-            <button id="prof-btn-tournament" type="button" class="rpg-btn rpg-btn-gold-cta">
+            <button id="prof-btn-missions" type="button" class="xx-icon-btn">
+              <span class="xx-ic-box">${RPG_ICONS.missions}</span><span class="xx-ic-lbl">Nhiệm Vụ</span>
+            </button>
+            <button id="prof-btn-skills" type="button" class="xx-icon-btn">
+              <span class="xx-ic-box">${RPG_ICONS.skills}</span><span class="xx-ic-lbl">Kỹ Năng</span>
+            </button>
+            <button id="prof-btn-social" type="button" class="xx-icon-btn">
+              <span class="xx-ic-box">${RPG_ICONS.friends}</span><span class="xx-ic-lbl">Bạn Bè</span>
+            </button>
+            <button id="prof-btn-login" type="button" class="xx-icon-btn xx-icon-accent">
+              <span class="xx-ic-box">${RPG_ICONS.login}</span><span class="xx-ic-lbl">Đăng Nhập</span>
+            </button>
+          </div>
+
+          <div class="xx-side-ribbon" aria-label="Tiện ích mở rộng">
+            <button id="prof-btn-tournament" type="button" class="xx-ribbon-btn xx-ribbon-gold" title="Giải Đấu 5K">
               ${RPG_ICONS.tournament}<span>Giải Đấu 5K</span>
             </button>
-            <button id="prof-btn-social" type="button" class="rpg-btn rpg-btn-azure">
-              ${RPG_ICONS.friends}<span>Bạn Bè</span>
-            </button>
-            <button id="prof-btn-missions" type="button" class="rpg-btn rpg-btn-bronze">
-              ${RPG_ICONS.missions}<span>Nhiệm Vụ</span>
-            </button>
-            <button id="prof-btn-skills" type="button" class="rpg-btn rpg-btn-electric">
-              ${RPG_ICONS.skills}<span>Kỹ Năng</span>
-            </button>
-            <button id="prof-btn-bg" type="button" class="rpg-btn rpg-btn-steel">
-              ${RPG_ICONS.bg}<span>Background</span>
-            </button>
-            <button id="prof-btn-rewards" type="button" class="rpg-btn rpg-btn-gold-cta">
+            <button id="prof-btn-rewards" type="button" class="xx-ribbon-btn xx-ribbon-gold" title="Đổi Thưởng & Giữ Chuỗi">
               ${RPG_ICONS.rewards}<span>Đổi Thưởng</span>
             </button>
-            <button id="prof-btn-feedback" type="button" class="rpg-btn rpg-btn-steel">
-              ${RPG_ICONS.feedback}<span>Phản Hồi</span>
+            <button id="prof-btn-bg" type="button" class="xx-ribbon-btn" title="Đổi Background 3D">
+              ${RPG_ICONS.bg}<span>Background</span>
             </button>
-            <button id="prof-btn-login" type="button" class="rpg-btn rpg-btn-electric">
-              ${RPG_ICONS.login}<span>Đăng nhập / Đăng ký</span>
+            <button id="prof-btn-feedback" type="button" class="xx-ribbon-btn" title="Gửi Phản Hồi">
+              ${RPG_ICONS.feedback}<span>Phản Hồi</span>
             </button>
           </div>
         </div>
@@ -236,87 +244,94 @@ export class ProfileUI {
       : '';
 
     this.barContainerEl.innerHTML = `
-      <div class="profile-bar rpg-ornate-panel">
-        <span class="rpg-corner tl"></span><span class="rpg-corner tr"></span>
-        <span class="rpg-corner bl"></span><span class="rpg-corner br"></span>
-        <div class="profile-bar-left profile-inspect-trigger" id="prof-self-inspect" title="Bấm để xem Hồ Sơ & Lịch Sử Đấu của bạn">
-          <div class="avatar-frame ${tier.cssClass}" title="${tier.frameName} — ${tier.title}">
-            <span class="avatar-frame-icon">${tier.icon}</span>
-            <span class="avatar-frame-badge">${tier.badgeIcon}</span>
-          </div>
-          <div class="profile-meta">
-            <div class="profile-name-row">
-              <span class="level-badge" style="border:1px solid ${tier.accentHex};">Lv.${p.level}</span>
-              <strong class="profile-display-name">${p.displayName}</strong>
-              <span class="rank-badge-pill" style="color:${rankTier.colorHex}; border-color:${rankTier.colorHex}77;" title="Bậc Đấu Hạng (${p.rankPoints || 0} điểm)">
-                ${rankTier.icon} ${rankTier.name} (${p.rankPoints || 0})
-              </span>
-              <span class="gold-pill-sm" title="Số Vàng hiện có">💰 ${goldVal}</span>
-              <span class="vnd-pill-sm" title="Điểm thưởng VNĐ — Đổi Thẻ/CK từ 200.000đ">💵 ${formatVnd(vndVal)}</span>
-              <span class="skill-pts-badge" title="Điểm Kỹ Năng">✦ ${p.skillPoints} ĐKN</span>
-              <span class="profile-record">🏆 ${p.wins}/${p.matches}</span>
-            </div>
-            <div class="profile-exp-row">
-              <div class="profile-exp-track">
-                <div class="profile-exp-fill" style="width:${pct}%"></div>
+      <div class="profile-bar xx-profile-contents">
+        <div class="xx-hud-left">
+          <div class="xx-avatar-card profile-inspect-trigger" id="prof-self-inspect" title="Bấm để xem Hồ Sơ & Lịch Sử Đấu của bạn">
+            <div class="xx-oct-avatar-wrap">
+              <div class="avatar-frame xx-oct-avatar ${tier.cssClass}" title="${tier.frameName} — ${tier.title}">
+                <span class="avatar-frame-icon">${tier.icon}</span>
+                <span class="avatar-frame-badge">${tier.badgeIcon}</span>
               </div>
-              <span class="profile-exp-text">EXP ${p.exp}/${nextExp}</span>
+              <span class="xx-lv-pill" style="border-color:${tier.accentHex};">Lv.${p.level}</span>
+            </div>
+
+            <div class="xx-user-info">
+              <div class="xx-name-line">
+                <strong class="xx-display-name profile-display-name">${p.displayName}</strong>
+                <span class="xx-rank-chip" style="color:${rankTier.colorHex}; border-color:${rankTier.colorHex}66;" title="Bậc Đấu Hạng (${p.rankPoints || 0} điểm)">
+                  ${rankTier.icon} ${rankTier.name}
+                </span>
+                <span class="xx-record-chip" title="Thắng / Tổng trận">🏆 ${p.wins}/${p.matches}</span>
+              </div>
+              <div class="xx-exp-bar-wrap">
+                <div class="xx-exp-track">
+                  <div class="xx-exp-fill" style="width:${pct}%"></div>
+                </div>
+                <span class="xx-exp-lbl">EXP ${p.exp}/${nextExp}</span>
+              </div>
+              <div class="xx-resource-row">
+                <span class="xx-res-pill gold" title="Số Vàng hiện có">💰 <strong>${goldVal}</strong></span>
+                <span class="xx-res-pill vnd" title="Điểm thưởng VNĐ — Đổi Thẻ/CK từ 200.000đ">💵 <strong>${formatVnd(vndVal)}</strong></span>
+                <span class="xx-res-pill sp" title="Điểm Kỹ Năng">✦ <strong>+${p.skillPoints} ĐKN</strong></span>
+              </div>
             </div>
           </div>
+
+          <div class="xx-quota-pill">
+            <span class="xx-quota-txt" title="Lượt thưởng 500đ/ván: Free ${q.freeRemaining}/${q.freeMax} • QC ${q.adRemaining} (${q.adUnlocked}/${q.adMax})">
+              🎟️ 500đ/ván: <strong>${q.totalUsed}/${q.totalMax}</strong>
+              <span class="xx-quota-sub">(Free ${q.freeRemaining} · QC ${q.adRemaining})</span>
+            </span>
+            <button id="prof-btn-watch-ad" type="button" class="xx-ad-btn" ${q.canWatchAd ? '' : 'disabled'}>
+              ${q.canWatchAd ? '📺 Xem QC (+1)' : '✓ 5/5 QC'}
+            </button>
+          </div>
+          ${devQuickBar}
         </div>
-        <div class="profile-bar-actions rpg-tab-bar">
-          <button id="prof-btn-checkin" type="button" class="rpg-btn rpg-btn-bronze">
-            ${RPG_ICONS.checkin}<span>Điểm Danh</span>
-            ${this.canClaimCheckin ? `<span class="rpg-notif-badge">!</span>` : ''}
+
+        <div class="xx-hud-right-icons">
+          <button id="prof-btn-checkin" type="button" class="xx-icon-btn">
+            <span class="xx-ic-box">${RPG_ICONS.checkin}</span><span class="xx-ic-lbl">Điểm Danh</span>
+            ${this.canClaimCheckin ? `<span class="xx-notif-dot">!</span>` : ''}
           </button>
-          <button id="prof-btn-shop" type="button" class="rpg-btn rpg-btn-amber">
-            ${RPG_ICONS.shop}<span>Cửa Hàng</span>
+          <button id="prof-btn-shop" type="button" class="xx-icon-btn">
+            <span class="xx-ic-box">${RPG_ICONS.shop}</span><span class="xx-ic-lbl">Cửa Hàng</span>
           </button>
-          <button id="prof-btn-lb" type="button" class="rpg-btn rpg-btn-royal">
-            ${RPG_ICONS.rank}<span>Xếp Hạng</span>
+          <button id="prof-btn-lb" type="button" class="xx-icon-btn">
+            <span class="xx-ic-box">${RPG_ICONS.rank}</span><span class="xx-ic-lbl">Xếp Hạng</span>
           </button>
-          <button id="prof-btn-tournament" type="button" class="rpg-btn rpg-btn-gold-cta">
+          <button id="prof-btn-missions" type="button" class="xx-icon-btn">
+            <span class="xx-ic-box">${RPG_ICONS.missions}</span><span class="xx-ic-lbl">Nhiệm Vụ</span>
+            ${this.unclaimedMissions > 0 ? `<span class="xx-notif-dot">${this.unclaimedMissions}</span>` : ''}
+          </button>
+          <button id="prof-btn-skills" type="button" class="xx-icon-btn">
+            <span class="xx-ic-box">${RPG_ICONS.skills}</span><span class="xx-ic-lbl">Kỹ Năng</span>
+            ${p.skillPoints > 0 ? `<span class="xx-notif-dot">${p.skillPoints}</span>` : ''}
+          </button>
+          <button id="prof-btn-social" type="button" class="xx-icon-btn">
+            <span class="xx-ic-box">${RPG_ICONS.friends}</span><span class="xx-ic-lbl">Bạn Bè</span>
+            ${this.socialBadgeCount > 0 ? `<span class="xx-notif-dot">${this.socialBadgeCount}</span>` : ''}
+          </button>
+          <button id="prof-btn-logout" type="button" class="xx-icon-btn xx-icon-danger">
+            <span class="xx-ic-box">${RPG_ICONS.logout}</span><span class="xx-ic-lbl">Đăng Xuất</span>
+          </button>
+        </div>
+
+        <div class="xx-side-ribbon" aria-label="Tiện ích mở rộng">
+          <button id="prof-btn-tournament" type="button" class="xx-ribbon-btn xx-ribbon-gold" title="Giải Đấu 5K">
             ${RPG_ICONS.tournament}<span>Giải Đấu 5K</span>
           </button>
-          <button id="prof-btn-social" type="button" class="rpg-btn rpg-btn-azure">
-            ${RPG_ICONS.friends}<span>Bạn Bè</span>
-            ${this.socialBadgeCount > 0 ? `<span class="rpg-notif-badge">${this.socialBadgeCount}</span>` : ''}
+          <button id="prof-btn-rewards" type="button" class="xx-ribbon-btn xx-ribbon-gold" title="Đổi Thưởng & Giữ Chuỗi">
+            ${RPG_ICONS.rewards}<span>Đổi Thưởng</span>
+            ${this.canClaimStreakReward ? `<span class="xx-notif-dot">!</span>` : ''}
           </button>
-          <button id="prof-btn-missions" type="button" class="rpg-btn rpg-btn-bronze">
-            ${RPG_ICONS.missions}<span>Nhiệm Vụ</span>
-            ${this.unclaimedMissions > 0 ? `<span class="rpg-notif-badge">${this.unclaimedMissions}</span>` : ''}
-          </button>
-          <button id="prof-btn-skills" type="button" class="rpg-btn rpg-btn-electric">
-            ${RPG_ICONS.skills}<span>Kỹ Năng</span>
-            ${p.skillPoints > 0 ? `<span class="rpg-notif-badge">${p.skillPoints}</span>` : ''}
-          </button>
-          <button id="prof-btn-bg" type="button" class="rpg-btn rpg-btn-steel">
+          <button id="prof-btn-bg" type="button" class="xx-ribbon-btn" title="Đổi Background 3D">
             ${RPG_ICONS.bg}<span>Background</span>
           </button>
-          <button id="prof-btn-rewards" type="button" class="rpg-btn rpg-btn-gold-cta">
-            ${RPG_ICONS.rewards}<span>Đổi Thưởng</span>
-            ${this.canClaimStreakReward ? `<span class="rpg-notif-badge">!</span>` : ''}
-          </button>
-          <button id="prof-btn-feedback" type="button" class="rpg-btn rpg-btn-steel">
+          <button id="prof-btn-feedback" type="button" class="xx-ribbon-btn" title="Gửi Phản Hồi">
             ${RPG_ICONS.feedback}<span>Phản Hồi</span>
           </button>
-          <button id="prof-btn-logout" type="button" class="rpg-btn rpg-btn-crimson">
-            ${RPG_ICONS.logout}<span>Đăng xuất</span>
-          </button>
         </div>
-        <div class="rw-quota-strip">
-          <div class="rw-quota-strip-left">
-            <span>🎟️ Lượt thưởng 500đ/ván hôm nay: <strong style="color:#fde047;">${q.totalUsed}/${q.totalMax}</strong></span>
-            <span>• 🆓 Free còn: <strong>${q.freeRemaining}/${q.freeMax}</strong></span>
-            <span>• 📺 QC: <strong>${q.adRemaining}</strong> (đã mở ${q.adUnlocked}/${q.adMax})</span>
-          </div>
-          <button id="prof-btn-watch-ad" type="button" class="btn btn-primary" style="padding:4px 10px; font-size:11px;" ${
-            q.canWatchAd ? '' : 'disabled'
-          }>
-            ${q.canWatchAd ? '📺 Xem QC (+1 Lượt)' : '✓ Đủ 5/5 QC'}
-          </button>
-        </div>
-        ${devQuickBar}
       </div>
     `;
 

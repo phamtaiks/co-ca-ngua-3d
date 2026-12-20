@@ -281,6 +281,7 @@ function enterRealmWithCutscene(realmId) {
   const realm = getRealmById(realmId);
   if (!realm) return;
   worldChatUI.setVisible(false);
+  lobbyUI.setVfxPaused?.(true);
   wormholeCutscene.play({
     title: realm.name.toUpperCase(),
     era: `${realm.era} • ${realm.genre}`,
@@ -302,7 +303,9 @@ function returnToArenaWithCutscene() {
     particleScale: sceneManager.preset?.particleScale ?? 0.7,
     onMidFlash: () => {
       realmViewUI.exit();
-      worldChatUI.setVisible(!currentRoom || currentRoom.status === 'waiting');
+      const showLobby = !currentRoom || currentRoom.status === 'waiting';
+      worldChatUI.setVisible(showLobby);
+      lobbyUI.setVfxPaused?.(!showLobby);
     },
   });
 }
