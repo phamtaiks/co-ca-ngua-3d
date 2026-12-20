@@ -13587,3 +13587,1177 @@ input,
     display: none;
   }
 }
+
+
+/* ============================================================================
+   WORLD BOSS RPG 2.5D — 6 CLASS HUB, BẢNG TRANG BỊ N/R/SR/SSR & SHOP BOSS RIÊNG
+   (Phong cách Dark-Fantasy Sử Thi: Đá Đen Chạm Vàng Kim + Hào Quang Phẩm Chất)
+   ============================================================================ */
+
+.brpg-center-shell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: radial-gradient(circle at 50% 35%, rgba(127, 29, 29, 0.32), rgba(10, 5, 5, 0.96));
+}
+
+.brpg-screen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #f5efe6;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(234, 88, 12, 0.16), transparent 55%),
+    linear-gradient(180deg, rgba(16, 10, 10, 0.92), rgba(10, 6, 7, 0.96)),
+    url('/images/boss_mode/arena_bg.jpg') center/cover no-repeat;
+  background-blend-mode: screen, normal, normal;
+}
+
+.brpg-panel {
+  background: linear-gradient(180deg, rgba(22, 18, 20, 0.92), rgba(12, 10, 13, 0.94));
+  border: 1.5px solid rgba(212, 162, 76, 0.65);
+  border-radius: 14px;
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(254, 240, 138, 0.25),
+    inset 0 0 24px rgba(0, 0, 0, 0.45);
+}
+
+/* Topbar 4 Tab + Tiền tệ Boss Mode */
+.brpg-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 18px;
+  background: linear-gradient(180deg, rgba(18, 13, 14, 0.95), rgba(12, 9, 10, 0.85));
+  border-bottom: 1.5px solid rgba(212, 162, 76, 0.48);
+  flex-wrap: wrap;
+  z-index: 6;
+}
+
+.brpg-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.brpg-tab {
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid rgba(212, 162, 76, 0.45);
+  background: linear-gradient(180deg, rgba(24, 34, 36, 0.86), rgba(14, 20, 22, 0.92));
+  color: #e6d5b2;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.brpg-tab:hover {
+  border-color: #fde047;
+  color: #fffbeb;
+}
+
+.brpg-tab.active {
+  background: linear-gradient(180deg, #b45309 0%, #7c2d12 100%);
+  border-color: #fef08a;
+  color: #fffbeb;
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.brpg-currencies {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.brpg-cur-pill {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  background: rgba(18, 10, 12, 0.9);
+  border: 1px solid rgba(212, 162, 76, 0.52);
+  color: #fde68a;
+}
+
+.brpg-cur-pill.souls {
+  border-color: rgba(249, 115, 22, 0.72);
+  color: #fed7aa;
+  box-shadow: 0 0 12px rgba(234, 88, 12, 0.32);
+}
+
+.brpg-cur-pill.stones {
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #bae6fd;
+}
+
+.brpg-cur-pill.books {
+  border-color: rgba(168, 85, 247, 0.65);
+  color: #e9d5ff;
+}
+
+.brpg-cur-pill.sm {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.brpg-hub-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 18px 18px;
+}
+
+/* TAB 1: NHÂN VẬT & TRANG BỊ (Bố cục 3 cột giống ảnh mẫu) */
+.brpg-char-grid {
+  display: grid;
+  grid-template-columns: 270px minmax(340px, 1fr) 310px;
+  gap: 16px;
+  height: 100%;
+  min-height: 520px;
+  align-items: stretch;
+}
+
+.brpg-left-panel {
+  padding: 14px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.brpg-role-banner {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 1.5px;
+  color: #fde68a;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(180, 83, 9, 0.2), rgba(217, 119, 6, 0.45), rgba(180, 83, 9, 0.2));
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+
+.brpg-char-name {
+  text-align: center;
+  font-family: 'Playfair Display', 'Cinzel', Georgia, serif;
+  font-size: 24px;
+  font-weight: 900;
+  color: #fffbeb;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+}
+
+.brpg-char-lv {
+  text-align: center;
+  font-size: 14px;
+  font-weight: 900;
+  color: #fde047;
+}
+
+.brpg-exp-label {
+  text-align: center;
+  font-size: 11px;
+  color: #d6c5a3;
+}
+
+.brpg-exp-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.72);
+  border: 1px solid rgba(212, 162, 76, 0.45);
+  overflow: hidden;
+  margin-bottom: 4px;
+}
+
+.brpg-exp-bar > div {
+  height: 100%;
+  background: linear-gradient(90deg, #d97706, #fde047);
+  transition: width 0.25s ease;
+}
+
+.brpg-cp-crest {
+  margin: 4px 0 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  text-align: center;
+  background:
+    radial-gradient(circle at 50% 60%, rgba(249, 115, 22, 0.42), rgba(45, 14, 8, 0.92));
+  border: 1.5px solid #f59e0b;
+  box-shadow: 0 0 22px rgba(234, 88, 12, 0.45), inset 0 1px 0 rgba(254, 240, 138, 0.4);
+}
+
+.brpg-cp-lbl {
+  font-size: 11px;
+  font-weight: 800;
+  color: #fed7aa;
+  letter-spacing: 1px;
+}
+
+.brpg-cp-val {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 28px;
+  font-weight: 900;
+  background: linear-gradient(180deg, #ffffff 0%, #fde047 55%, #f97316 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 6px rgba(185, 28, 28, 0.9));
+}
+
+.brpg-divider-title {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: #e6be63;
+  padding: 4px 0;
+  border-top: 1px solid rgba(212, 162, 76, 0.28);
+  border-bottom: 1px solid rgba(212, 162, 76, 0.28);
+}
+
+.brpg-stat-table {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.brpg-stat-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  padding: 2px 4px;
+  color: #e5d8bf;
+}
+
+.brpg-stat-row strong {
+  color: #fffbeb;
+  font-weight: 900;
+}
+
+.brpg-set-box {
+  margin-top: auto;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(88, 28, 135, 0.35);
+  border: 1px solid rgba(192, 132, 252, 0.55);
+  font-size: 11px;
+  color: #f3e8ff;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.brpg-set-hint {
+  margin-top: auto;
+  font-size: 11px;
+  color: #a89f91;
+  text-align: center;
+  padding: 6px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.32);
+}
+
+/* Cột Giữa: 6 Ô Trang Bị + Đài Trận Pháp Xoay 2.5D */
+.brpg-center-showcase {
+  position: relative;
+  display: grid;
+  grid-template-columns: 92px 1fr 92px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 6px;
+}
+
+.brpg-eq-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  z-index: 3;
+}
+
+.brpg-eq-slot {
+  position: relative;
+  width: 86px;
+  height: 86px;
+  border-radius: 12px;
+  border: 2px solid rgba(212, 162, 76, 0.45);
+  background: rgba(15, 13, 18, 0.85);
+  color: #f5efe6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.brpg-eq-slot:hover {
+  transform: scale(1.06);
+}
+
+.brpg-eq-slot.empty {
+  border-style: dashed;
+  opacity: 0.72;
+}
+
+.brpg-eq-rar {
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  font-size: 10px;
+  font-weight: 900;
+  text-shadow: 0 1px 4px #000;
+}
+
+.brpg-eq-enh {
+  position: absolute;
+  bottom: 4px;
+  right: 6px;
+  font-size: 11px;
+  font-weight: 900;
+  color: #fef08a;
+  background: rgba(0, 0, 0, 0.75);
+  padding: 1px 5px;
+  border-radius: 6px;
+}
+
+.brpg-eq-ico {
+  font-size: 30px;
+  line-height: 1;
+}
+
+.brpg-eq-empty-lbl,
+.brpg-eq-subname {
+  font-size: 10px;
+  font-weight: 700;
+  color: #d6c5a3;
+  margin-top: 4px;
+}
+
+.brpg-hero-pedestal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  min-height: 360px;
+}
+
+.brpg-magic-circle {
+  position: absolute;
+  bottom: 24px;
+  width: 280px;
+  height: 280px;
+  border-radius: 50%;
+  border: 3px dashed var(--cls-acc, #fde047);
+  background: radial-gradient(circle, var(--cls-glow, rgba(249, 115, 22, 0.45)) 0%, transparent 68%);
+  box-shadow: 0 0 42px var(--cls-glow, rgba(249, 115, 22, 0.55));
+  transform: perspective(500px) rotateX(68deg);
+  animation: brpgRuneSpin 14s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes brpgRuneSpin {
+  from { transform: perspective(500px) rotateX(68deg) rotateZ(0deg); }
+  to { transform: perspective(500px) rotateX(68deg) rotateZ(360deg); }
+}
+
+.brpg-ssr-aura-halo {
+  position: absolute;
+  bottom: 40px;
+  width: 290px;
+  height: 360px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(254, 240, 138, 0.34), rgba(245, 158, 11, 0.14) 55%, transparent 72%);
+  filter: blur(12px);
+  animation: stPulseGlow 1.6s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+.brpg-hero-art {
+  position: relative;
+  z-index: 2;
+  max-height: 410px;
+  max-width: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 14px 24px rgba(0, 0, 0, 0.82));
+  margin-bottom: 34px;
+}
+
+.brpg-hero-art.breathing {
+  transform-origin: bottom center;
+  animation: brpgHeroBreathe 3s ease-in-out infinite;
+}
+
+@keyframes brpgHeroBreathe {
+  0%, 100% { transform: scale(1, 1) translateY(0px); }
+  50% { transform: scale(0.985, 1.028) translateY(-4px); }
+}
+
+.brpg-aura-caption {
+  position: relative;
+  z-index: 3;
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: #fef08a;
+  background: rgba(15, 8, 8, 0.82);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+}
+
+/* Cột Phải: Kỹ Năng Chiến Đấu + Nút Shop + Vào Đánh Boss */
+.brpg-right-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.brpg-skills-panel {
+  flex: 1;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.brpg-panel-title {
+  text-align: center;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 1.5px;
+  color: #fde68a;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(212, 162, 76, 0.36);
+}
+
+.brpg-skill-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.brpg-skill-card-mini {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: linear-gradient(90deg, rgba(20, 27, 32, 0.9), rgba(14, 18, 22, 0.85));
+  border: 1px solid rgba(212, 162, 76, 0.42);
+}
+
+.brpg-sk-ico {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 2px solid #f59e0b;
+  background: radial-gradient(circle, rgba(234, 88, 12, 0.45), rgba(16, 8, 8, 0.95));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.45);
+}
+
+.brpg-sk-ico.lg {
+  width: 54px;
+  height: 54px;
+  font-size: 25px;
+}
+
+.brpg-sk-mid {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.brpg-sk-cat {
+  font-size: 10px;
+  color: #d6c5a3;
+}
+
+.brpg-sk-mid strong {
+  display: block;
+  font-size: 13px;
+  color: #fffbeb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.brpg-sk-lv {
+  font-size: 11px;
+  color: #fde68a;
+}
+
+.brpg-sk-max {
+  font-size: 11px;
+  font-weight: 900;
+  color: #fde047;
+}
+
+.brpg-sk-upbtn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  background: rgba(30, 20, 16, 0.9);
+  color: #d6c5a3;
+  font-size: 10px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.brpg-sk-upbtn.ready {
+  background: linear-gradient(135deg, #b45309, #ea580c);
+  border-color: #fef08a;
+  color: #fffbeb;
+  box-shadow: 0 0 12px rgba(249, 115, 22, 0.55);
+}
+
+.brpg-bottom-cta-row {
+  display: grid;
+  grid-template-columns: 0.9fr 1.15fr;
+  gap: 10px;
+}
+
+.brpg-btn-shop-cta {
+  padding: 12px 12px;
+  border-radius: 12px;
+  border: 1.5px solid #c084fc;
+  background: linear-gradient(135deg, #581c87, #7e22ce);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 0 18px rgba(168, 85, 247, 0.55);
+  transition: transform 0.15s ease;
+}
+
+.brpg-btn-shop-cta:hover {
+  transform: translateY(-2px);
+}
+
+.brpg-btn-shop-cta.sm {
+  padding: 7px 12px;
+  font-size: 12px;
+}
+
+.brpg-btn-enter-boss {
+  padding: 13px 16px;
+  border-radius: 12px;
+  border: 2px solid #fef08a;
+  background: linear-gradient(180deg, #f59e0b 0%, #c2410c 100%);
+  color: #fffbeb;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  cursor: pointer;
+  box-shadow: 0 0 26px rgba(245, 158, 11, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  transition: transform 0.15s ease;
+}
+
+.brpg-btn-enter-boss:hover {
+  transform: translateY(-2px);
+}
+
+.brpg-btn-enter-boss.sm {
+  padding: 7px 12px;
+  font-size: 12px;
+}
+
+.brpg-btn-enter-boss.muted {
+  opacity: 0.65;
+}
+
+.brpg-btn-ghost {
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(212, 162, 76, 0.45);
+  background: rgba(20, 14, 14, 0.85);
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.brpg-btn-ghost:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* MÀN HÌNH CHỌN 6 CLASS */
+.brpg-class-select {
+  padding: 14px 18px;
+  gap: 12px;
+}
+
+.brpg-cs-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.brpg-cs-header h2 {
+  margin: 0;
+  font-size: 20px;
+  color: #fef08a;
+}
+
+.brpg-cs-header p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: #d6c5a3;
+}
+
+.brpg-cs-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 245px 1fr 315px;
+  gap: 14px;
+  overflow-y: auto;
+}
+
+.brpg-cs-roster {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.brpg-cs-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(212, 162, 76, 0.35);
+  background: rgba(18, 12, 14, 0.88);
+  color: #f5efe6;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.brpg-cs-pick img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.brpg-cs-pick.active {
+  border-color: var(--cls-acc, #fde047);
+  background: linear-gradient(90deg, rgba(120, 53, 15, 0.55), rgba(24, 14, 16, 0.92));
+  box-shadow: 0 0 18px var(--cls-col, rgba(249, 115, 22, 0.55));
+}
+
+.brpg-cs-pick-info strong {
+  display: block;
+  font-size: 13px;
+}
+
+.brpg-cs-pick-info span {
+  font-size: 11px;
+  color: #cbb994;
+}
+
+.brpg-cs-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 10px;
+}
+
+.brpg-cs-badge {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: var(--cls-acc, #fde047);
+}
+
+.brpg-cs-name {
+  margin: 4px 0;
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: 30px;
+  color: #fffbeb;
+}
+
+.brpg-cs-lore {
+  margin: 0 0 8px;
+  max-width: 460px;
+  font-size: 12px;
+  color: #e5d8bf;
+}
+
+.brpg-cs-stats-strip {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(15, 10, 12, 0.85);
+  border: 1px solid rgba(212, 162, 76, 0.45);
+  font-size: 12px;
+}
+
+.brpg-cs-skills-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(16, 12, 14, 0.92);
+  border: 1.5px solid rgba(212, 162, 76, 0.5);
+}
+
+.brpg-skill-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.brpg-skill-row {
+  display: flex;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(212, 162, 76, 0.24);
+}
+
+.brpg-sk-info strong {
+  font-size: 13px;
+  color: #fef08a;
+}
+
+.brpg-sk-info p {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: #d6c5a3;
+  line-height: 1.38;
+}
+
+.brpg-sk-tag {
+  font-size: 10px;
+  font-weight: 800;
+  color: #fb923c;
+}
+
+/* TAB KỸ NĂNG / TÚI ĐỒ / SHOP BOSS RIÊNG */
+.brpg-tab-container {
+  max-width: 1240px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.brpg-tab-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.brpg-tab-header h3 {
+  margin: 0;
+  color: #fef08a;
+}
+
+.brpg-tab-header p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: #d6c5a3;
+}
+
+.brpg-filter-row {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.brpg-filter-chip {
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(212, 162, 76, 0.45);
+  background: rgba(18, 12, 14, 0.86);
+  color: #e5d8bf;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.brpg-filter-chip.active {
+  background: linear-gradient(135deg, #b45309, #ea580c);
+  border-color: #fef08a;
+  color: #fff;
+}
+
+.brpg-skills-full-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+.brpg-skill-full-card {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.brpg-sk-full-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brpg-sk-full-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: #e5d8bf;
+  line-height: 1.48;
+}
+
+.brpg-bag-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 11px;
+}
+
+.brpg-bag-item {
+  position: relative;
+  padding: 10px;
+  border-radius: 12px;
+  border: 2px solid #6b7280;
+  color: #fffbeb;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: transform 0.14s ease;
+}
+
+.brpg-bag-item:hover {
+  transform: translateY(-3px);
+}
+
+.brpg-bag-top {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  min-height: 18px;
+}
+
+.brpg-bag-ico {
+  font-size: 32px;
+}
+
+.brpg-bag-name {
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.brpg-bag-stat {
+  font-size: 11px;
+  color: #fde68a;
+  font-weight: 800;
+}
+
+.brpg-shop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 14px;
+}
+
+.brpg-shop-card {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.brpg-shop-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brpg-shop-ico {
+  font-size: 32px;
+}
+
+.brpg-shop-rar-tag {
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.brpg-shop-stats {
+  font-size: 12px;
+  color: #e5d8bf;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.brpg-shop-stats .main {
+  font-size: 13px;
+  color: #fef08a;
+}
+
+.brpg-shop-passive {
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(180, 83, 9, 0.34);
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fef08a;
+}
+
+.brpg-shop-set {
+  font-size: 11px;
+  color: #d8b4fe;
+}
+
+.brpg-shop-desc {
+  margin: 0;
+  font-size: 12px;
+  color: #e5d8bf;
+}
+
+.brpg-shop-foot {
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.brpg-shop-note {
+  font-size: 12px;
+  color: #fed7aa;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.brpg-empty-state {
+  padding: 40px 20px;
+  text-align: center;
+  border-radius: 14px;
+  border: 1px dashed rgba(212, 162, 76, 0.45);
+  background: rgba(15, 10, 12, 0.65);
+  color: #d6c5a3;
+}
+
+/* Modal Inspect / Enhance / Compare */
+.brpg-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(4, 2, 4, 0.76);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.brpg-modal-card {
+  width: min(460px, 100%);
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.brpg-modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.brpg-modal-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.brpg-modal-enh-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.brpg-modal-foot {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.brpg-cand-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.brpg-cand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(212, 162, 76, 0.35);
+  background: rgba(0, 0, 0, 0.42);
+  font-size: 12px;
+}
+
+/* Battle View Updates: Top-Left DPS + 4-Button Cluster + Victory Loot Drops */
+.brpg-battle-topleft {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.st-combo-box.inline {
+  position: static;
+  margin-top: 2px;
+}
+
+.brpg-4btn-cluster {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.st-moba-btn.skill1 {
+  width: 72px;
+  height: 72px;
+  background: linear-gradient(135deg, #7c3aed, #c026d3);
+  border: 2px solid #e9d5ff;
+  box-shadow: 0 0 18px rgba(168, 85, 247, 0.55);
+}
+
+.brpg-loot-card {
+  width: min(520px, 94vw);
+}
+
+.brpg-loot-summary {
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(15, 8, 8, 0.85);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.brpg-loot-cur {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 900;
+  color: #fde68a;
+}
+
+.brpg-levelup-banner {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #b45309, #f59e0b);
+  color: #fffbeb;
+  font-size: 13px;
+  font-weight: 900;
+  text-align: center;
+}
+
+.brpg-loot-drops-title {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: #fed7aa;
+  text-align: center;
+}
+
+.brpg-loot-drops-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.brpg-drop-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1.5px solid #6b7280;
+  font-size: 12px;
+  color: #fffbeb;
+}
+
+@media (max-width: 960px) {
+  .brpg-char-grid,
+  .brpg-cs-body {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+  .brpg-center-showcase {
+    grid-template-columns: 74px 1fr 74px;
+  }
+  .brpg-eq-slot {
+    width: 72px;
+    height: 72px;
+  }
+  .brpg-hero-art {
+    max-height: 280px;
+  }
+  .brpg-battle-topleft .st-hud-dps-box {
+    width: 162px;
+    padding: 5px 7px;
+  }
+  .st-moba-btn.skill1 {
+    width: 60px;
+    height: 60px;
+  }
+}

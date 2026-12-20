@@ -16,6 +16,15 @@ import {
 } from '../../shared/suthiRaid.js';
 import { isSupabaseConfigured, supabase } from './db/supabase.js';
 import { adjustMultiverseCurrencies } from './multiverseEngine.js';
+import { BOSS_CLASSES } from '../../shared/bossClasses.js';
+import { computeBossCharacterStats } from '../../shared/bossItems.js';
+import {
+  buildRpgClientBundle,
+  getMemBossRpgProfiles,
+  getOrCreateBossRpgProfile,
+  grantBossKillLoot,
+  saveBossRpgProfile,
+} from './bossRpgEngine.js';
 
 // Fallback lưu RAM khi chưa cấu hình Supabase hoặc chưa chạy phase17_schema.sql
 const memSuthiProfiles = new Map();
@@ -38,6 +47,7 @@ let bossState = {
   respawnAtMs: null,
   damageLog: {}, // { [playerId]: { name, damage, classId, hits } }
   brokenUntilMs: 0,
+  bossDefDebuffUntilMs: 0, // Giảm 20% thủ Boss 6s từ Hỏa Long Toàn Phong (Lancer)
   serverBuffUntilMs: 0,
   serverBuffBy: null,
   enrageId: 0,
@@ -222,12 +232,22 @@ function getOrCreateRaiderCombat(playerId, displayName = 'Chiến Binh') {
       hp: 100,
       maxHp: 100,
       lastAttackAtMs: 0,
+      skill1CooldownUntilMs: 0,
+      berserkerAspdUntilMs: 0,
+      knightShieldUntilMs: 0,
+      hitCounter: 0,
+      assassinStacks: 0,
+      comboCount: 0,
+      lastHitAtMs: 0,
       stunUntilMs: 0,
       dodgedEnrageId: 0,
       lastPerfectDodgeAoeId: 0,
       lastPerfectDodgeAtMs: 0,
       displayName,
-      classId: memSuthiProfiles.get(playerId)?.selectedClass || 'cavalry',
+      classId:
+        getMemBossRpgProfiles().get(playerId)?.classId ||
+        memSuthiProfiles.get(playerId)?.selectedClass ||
+        'knight',
       x: 50,
       y: 78,
       x3d: pos.x3d,
@@ -239,14 +259,16 @@ function getOrCreateRaiderCombat(playerId, displayName = 'Chiến Binh') {
   }
   const st = raiderCombatMap.get(playerId);
   if (displayName) st.displayName = displayName;
-  const cachedProf = memSuthiProfiles.get(playerId);
-  if (cachedProf?.selectedClass) st.classId = cachedProf.selectedClass;
+  const rpgProf = getMemBossRpgProfiles().get(playerId);
+  if (rpgProf?.classId && BOSS_CLASSES[rpgProf.classId]) {
+    st.classId = rpgProf.classId;
+  }
   return st;
 }
 
 export function setRaiderClassAndBroadcast(io, playerId, classId) {
   const st = raiderCombatMap.get(playerId);
-  if (st && SUTHI_CLASSES[classId]) {
+  if (st && (BOSS_CLASSES[classId] || SUTHI_CLASSES[classId])) {
     st.classId = classId;
   }
   if (io) {
@@ -364,10 +386,13 @@ export function getActiveRaidPlayersList(nowMs = Date.now()) {
     seen.add(pid);
 
     const st = getOrCreateRaiderCombat(pid, info.displayName);
-    const prof = info.playerId ? memSuthiProfiles.get(info.playerId) : null;
-    const classId = SUTHI_CLASSES[prof?.selectedClass || st.classId]
-      ? prof?.selectedClass || st.classId
-      : 'cavalry';
+    const rpgProf = info.playerId ? getMemBossRpgProfiles().get(info.playerId) : null;
+    const classId = BOSS_CLASSES[rpgProf?.classId]
+      ? rpgProf.classId
+      : BOSS_CLASSES[st.classId]
+      ? st.classId
+      : 'knight';
+    const rpgStats = rpgProf ? computeBossCharacterStats(rpgProf) : null;
     const isStunned = (st.stunUntilMs || 0) > nowMs;
     if (!isStunned && st.hp < 100) {
       st.hp = Math.min(100, st.hp + 12);
@@ -378,6 +403,8 @@ export function getActiveRaidPlayersList(nowMs = Date.now()) {
       playerId: info.playerId || info.socketId,
       displayName: st.displayName || info.displayName || 'Chiến Binh',
       classId,
+      level: rpgProf?.level || 1,
+      auraTier: rpgStats?.auraTier || 'NONE',
       x: st.x3d ?? 0,
       z: st.z3d ?? 10,
       rotY: st.rotY ?? Math.PI,
@@ -400,6 +427,11 @@ export function getRaiderCombatSnapshot(playerId, nowMs = Date.now()) {
     return {
       rage: 0,
       stunRemainingMs: 0,
+      skill1CooldownRemainingMs: 0,
+      berserkerAspdRemainingMs: 0,
+      knightShieldRemainingMs: 0,
+      assassinStacks: 0,
+      comboCount: 0,
       dodgedCurrentEnrage: false,
       lastAttackAtMs: 0,
     };
@@ -407,6 +439,11 @@ export function getRaiderCombatSnapshot(playerId, nowMs = Date.now()) {
   return {
     rage: Math.max(0, Math.min(100, Math.floor(st.rage))),
     stunRemainingMs: Math.max(0, (st.stunUntilMs || 0) - nowMs),
+    skill1CooldownRemainingMs: Math.max(0, (st.skill1CooldownUntilMs || 0) - nowMs),
+    berserkerAspdRemainingMs: Math.max(0, (st.berserkerAspdUntilMs || 0) - nowMs),
+    knightShieldRemainingMs: Math.max(0, (st.knightShieldUntilMs || 0) - nowMs),
+    assassinStacks: st.assassinStacks || 0,
+    comboCount: nowMs - (st.lastHitAtMs || 0) < 5000 ? st.comboCount || 0 : 0,
     dodgedCurrentEnrage: bossState.enrageId > 0 && st.dodgedEnrageId === bossState.enrageId,
     lastAttackAtMs: st.lastAttackAtMs || 0,
   };
@@ -446,7 +483,7 @@ export function getTopBossDamageList(limit = 10) {
     playerId,
     name: info?.name || 'Chiến Binh',
     damage: Math.max(0, Math.floor(Number(info?.damage) || 0)),
-    classId: SUTHI_CLASSES[info?.classId] ? info.classId : 'cavalry',
+    classId: BOSS_CLASSES[info?.classId] ? info.classId : 'knight',
     hits: Math.max(0, Number(info?.hits) || 0),
   }));
   entries.sort((a, b) => b.damage - a.damage);
@@ -456,6 +493,7 @@ export function getTopBossDamageList(limit = 10) {
 export function getBossPublicState(nowMs = Date.now()) {
   const isBroken = bossState.status === 'active' && bossState.brokenUntilMs > nowMs;
   const isServerBuffed = bossState.status === 'active' && bossState.serverBuffUntilMs > nowMs;
+  const isDefDebuffed = bossState.status === 'active' && bossState.bossDefDebuffUntilMs > nowMs;
   const isEnraging = bossState.status === 'active' && bossState.enrageTelegraphUntilMs > nowMs;
 
   return {
@@ -474,6 +512,8 @@ export function getBossPublicState(nowMs = Date.now()) {
         : 0,
     isBroken,
     brokenRemainingMs: isBroken ? Math.max(0, bossState.brokenUntilMs - nowMs) : 0,
+    isDefDebuffed,
+    defDebuffRemainingMs: isDefDebuffed ? Math.max(0, bossState.bossDefDebuffUntilMs - nowMs) : 0,
     isServerBuffed,
     serverBuffRemainingMs: isServerBuffed ? Math.max(0, bossState.serverBuffUntilMs - nowMs) : 0,
     serverBuffBy: isServerBuffed ? bossState.serverBuffBy : null,
@@ -622,51 +662,37 @@ async function handleBossDefeated(io, killerPlayerId, killerName, nowMs) {
   bossState.currentHp = 0;
   bossState.respawnAtMs = nowMs + BOSS_RESPAWN_DURATION_MS;
   bossState.brokenUntilMs = 0;
+  bossState.bossDefDebuffUntilMs = 0;
   bossState.enrageTelegraphUntilMs = 0;
   bossState.nextEnrageAtMs = 0;
   bossState.dirty = true;
 
   const ranked = getTopBossDamageList(200);
+  // Nếu test kill Boss chưa có damageLog, vẫn đưa người kết liễu vào danh sách nhận loot
+  if (killerPlayerId && !ranked.some((r) => r.playerId === killerPlayerId)) {
+    ranked.unshift({
+      rank: 1,
+      playerId: killerPlayerId,
+      name: killerName || 'Chiến Binh',
+      damage: 1000,
+      classId: getMemBossRpgProfiles().get(killerPlayerId)?.classId || 'knight',
+    });
+  }
+
   const rewardSummaryByPlayer = {};
 
   for (const entry of ranked) {
     const pid = entry.playerId;
-    let lavaSouls = 45 + (defeatedLevel - 1) * 12;
-    let gold = 55 + (defeatedLevel - 1) * 15;
-    let timeShards = 2;
-
-    if (entry.rank === 1) {
-      lavaSouls += 75;
-      gold += 100;
-      timeShards += 3; // Tổng +5 Mảnh Thời Không
-    } else if (entry.rank === 2) {
-      lavaSouls += 45;
-      gold += 60;
-      timeShards += 2; // Tổng +4 Mảnh
-    } else if (entry.rank === 3) {
-      lavaSouls += 25;
-      gold += 35;
-      timeShards += 1; // Tổng +3 Mảnh
-    }
-
     const isLastHit = pid === killerPlayerId;
-    if (isLastHit) {
-      lavaSouls += 30;
-      gold += 40;
-      timeShards += 1;
-    }
-
-    rewardSummaryByPlayer[pid] = {
-      rank: entry.rank,
-      lavaSouls,
-      gold,
-      timeShards,
-      isLastHit,
-    };
-
     try {
-      await adjustMultiverseCurrencies(pid, { lavaSouls, timeShards });
-      await addGoldToPlayer(pid, gold);
+      const loot = await grantBossKillLoot(pid, {
+        rank: entry.rank,
+        bossLevel: defeatedLevel,
+        isLastHit,
+        damageDealt: 0, // totalBossDamage đã cộng từng đòn
+      });
+      rewardSummaryByPlayer[pid] = loot;
+
       const prof = await getOrCreateSuthiProfile(pid);
       prof.bossKills = (Number(prof.bossKills) || 0) + 1;
       await saveSuthiProfile(pid, prof);
@@ -687,11 +713,11 @@ async function handleBossDefeated(io, killerPlayerId, killerName, nowMs) {
   await persistWorldBossNow();
 
   const top1Text = top3[0]
-    ? ` Top 1 Sát Thương: ${top3[0].name} (${top3[0].damage.toLocaleString('vi-VN')} ST)!`
+    ? ` Top 1 DPS: ${top3[0].name} (${top3[0].damage.toLocaleString('vi-VN')} ST)!`
     : '';
   broadcastWorldBossChat(
     io,
-    `🔥 ĐẠI THẮNG HỎA NGỤC! ${killerName || 'Chiến Binh'} đã tung đòn kết liễu ${defeatedName} (Lv.${defeatedLevel})!${top1Text} Boss cấp ${defeatedLevel + 1} sẽ hồi sinh sau 25 giây!`
+    `🔥 ĐẠI THẮNG BOSS THẾ GIỚI! ${killerName || 'Chiến Binh'} đã hạ gục ${defeatedName} (Lv.${defeatedLevel})!${top1Text} Boss cấp ${defeatedLevel + 1} sẽ hồi sinh sau 25 giây!`
   );
 
   if (io) {
@@ -701,9 +727,10 @@ async function handleBossDefeated(io, killerPlayerId, killerName, nowMs) {
 }
 
 /**
- * Xử lý hành động của người chơi: 'attack' | 'skill' | 'dodge'
+ * Xử lý hành động chiến đấu 6-Class RPG 2.5D:
+ * 'basic' (hoặc 'attack') | 'skill1' | 'ulti' (hoặc 'skill') | 'dodge'
  */
-export async function performRaidAction(io, playerId, displayName, actionType) {
+export async function performRaidAction(io, playerId, displayName, rawActionType) {
   await loadWorldBossFromDb();
   const nowMs = Date.now();
 
@@ -716,142 +743,231 @@ export async function performRaidAction(io, playerId, displayName, actionType) {
     };
   }
 
-  const profile = await getOrCreateSuthiProfile(playerId);
-  const stats = calculateSuthiStats(profile);
-  const combat = getOrCreateRaiderCombat(playerId, displayName);
+  const rpgProf = await getOrCreateBossRpgProfile(playerId);
+  if (!rpgProf.classId || !BOSS_CLASSES[rpgProf.classId]) {
+    return {
+      ok: false,
+      needClassSelection: true,
+      error: 'Hãy chọn 1 trong 6 Class trước khi vào đánh Boss!',
+      boss: getBossPublicState(nowMs),
+    };
+  }
 
-  // Kiểm tra đang bị Choáng từ Nộ Hỏa Diệt Thế
+  const cls = BOSS_CLASSES[rpgProf.classId];
+  const rpgStats = computeBossCharacterStats(rpgProf);
+  const profile = await getOrCreateSuthiProfile(playerId);
+  const combat = getOrCreateRaiderCombat(playerId, displayName);
+  combat.classId = cls.id;
+
+  // Chuẩn hóa actionType tương thích cũ/mới
+  const actionType =
+    rawActionType === 'attack'
+      ? 'basic'
+      : rawActionType === 'skill'
+      ? 'ulti'
+      : rawActionType;
+
   if (combat.stunUntilMs > nowMs) {
     const leftSec = ((combat.stunUntilMs - nowMs) / 1000).toFixed(1);
     return {
       ok: false,
       stunned: true,
       stunRemainingMs: combat.stunUntilMs - nowMs,
-      error: `🔥 Bạn đang bị Choáng bởi Nộ Hỏa Diệt Thế (${leftSec}s)!`,
+      error: `⚡ Bạn đang bị Choáng (${leftSec}s)!`,
       combat: getRaiderCombatSnapshot(playerId, nowMs),
       boss: getBossPublicState(nowMs),
     };
   }
 
-  // 1. NÉ CHIÊU DIỆN RỘNG (DODGE)
-  if (actionType === 'dodge') {
-    if (bossState.enrageTelegraphUntilMs <= nowMs) {
-      return {
-        ok: false,
-        error: 'Boss chưa tung Nộ Hỏa Diệt Thế! Hãy chờ cảnh báo đỏ để Né.',
-        combat: getRaiderCombatSnapshot(playerId, nowMs),
-        boss: getBossPublicState(nowMs),
-      };
-    }
-    if (combat.dodgedEnrageId === bossState.enrageId) {
-      return {
-        ok: false,
-        error: 'Bạn đã né chiêu Nộ Hỏa lần này rồi!',
-        combat: getRaiderCombatSnapshot(playerId, nowMs),
-        boss: getBossPublicState(nowMs),
-      };
-    }
-    combat.dodgedEnrageId = bossState.enrageId;
-    const prevRage = combat.rage;
-    combat.rage = Math.min(100, combat.rage + stats.dodgeRageReward);
-    const rageGained = combat.rage - prevRage;
-
-    if (io) {
-      io.to('suthi:raid').emit('suthi:dodge_event', {
-        playerId,
-        playerName: displayName || 'Chiến Binh',
-        classId: stats.classId,
-        rageGained: stats.dodgeRageReward,
-        timestamp: nowMs,
-      });
-      io.to('suthi:raid').emit('suthi:players_update', getActiveRaidPlayersList(nowMs));
-    }
-
-    return {
-      ok: true,
-      action: 'dodge',
-      rageGained,
-      message: `🛡️ Né chiêu hoàn hảo! Miễn nhiễm Choáng & +${stats.dodgeRageReward} Nộ!`,
-      combat: getRaiderCombatSnapshot(playerId, nowMs),
-      boss: getBossPublicState(nowMs),
-      players: getActiveRaidPlayersList(nowMs),
-      profile,
-      stats,
-    };
-  }
-
-  // 2. TẤN CÔNG THƯỜNG / TUYỆT KỸ
-  if (actionType !== 'attack' && actionType !== 'skill') {
+  if (actionType !== 'basic' && actionType !== 'skill1' && actionType !== 'ulti') {
     return { ok: false, error: 'Hành động không hợp lệ.' };
   }
 
-  const isSkill = actionType === 'skill';
-  if (isSkill) {
+  // Kiểm tra SSR passives
+  const ssrPassives = rpgStats.ssrPassives || [];
+  let extraRagePerHit = 0;
+  let ssrArmorBreakPct = 0;
+  let ssrSkill1CdrPct = 0;
+  let ssrBrokenBonusPct = 0;
+  let ssrUltiBonusPct = 0;
+  let ssrFireBurstChance = 0;
+  let ssrFireBurstPct = 0;
+  for (const sp of ssrPassives) {
+    if (sp.extraRagePerHit) extraRagePerHit += sp.extraRagePerHit;
+    if (sp.armorBreakBonusPct) ssrArmorBreakPct += sp.armorBreakBonusPct;
+    if (sp.skill1CdrPct) ssrSkill1CdrPct += sp.skill1CdrPct;
+    if (sp.brokenBonusPct) ssrBrokenBonusPct += sp.brokenBonusPct;
+    if (sp.ultiBonusPct) ssrUltiBonusPct += sp.ultiBonusPct;
+    if (sp.fireBurstChance) {
+      ssrFireBurstChance = Math.max(ssrFireBurstChance, sp.fireBurstChance);
+      ssrFireBurstPct += sp.fireBurstPct || 0;
+    }
+  }
+
+  const skLv = rpgProf.skillLevels || { basic: 1, skill1: 1, passive: 1, ulti: 1 };
+  const isSkill1 = actionType === 'skill1';
+  const isUlti = actionType === 'ulti';
+
+  // Kiểm tra hồi chiêu / Nộ
+  if (isUlti) {
     if (combat.rage < 100) {
       return {
         ok: false,
-        error: `Cần 100 Nộ để tung ${stats.classDef.skillName} (hiện có ${Math.floor(combat.rage)}/100).`,
+        error: `Cần 100 Nộ để tung ${cls.skills.ulti.name} (hiện có ${Math.floor(combat.rage)}/100).`,
         combat: getRaiderCombatSnapshot(playerId, nowMs),
       };
     }
     combat.rage = 0;
-  } else {
-    const elapsed = nowMs - (combat.lastAttackAtMs || 0);
-    if (elapsed < stats.cooldownMs - 80) {
+  } else if (isSkill1) {
+    if ((combat.skill1CooldownUntilMs || 0) > nowMs) {
+      const left = ((combat.skill1CooldownUntilMs - nowMs) / 1000).toFixed(1);
       return {
         ok: false,
-        cooldownLeftMs: Math.max(0, stats.cooldownMs - elapsed),
-        error: 'Đang hồi chiêu tấn công!',
+        cooldownLeftMs: combat.skill1CooldownUntilMs - nowMs,
+        error: `${cls.skills.skill1.name} đang hồi chiêu (${left}s)!`,
+        combat: getRaiderCombatSnapshot(playerId, nowMs),
+      };
+    }
+    const baseCd = cls.skills.skill1.cooldownMs || 6500;
+    const effectiveCd = Math.max(2500, Math.round(baseCd * (1 - ssrSkill1CdrPct)));
+    combat.skill1CooldownUntilMs = nowMs + effectiveCd;
+  } else {
+    // Tốc đánh thực tế (tính cả Berserker +40% ASPD & Assassin stacks)
+    let effAspd = rpgStats.aspd;
+    if (cls.id === 'berserker' && (combat.berserkerAspdUntilMs || 0) > nowMs) {
+      effAspd *= 1.4;
+    }
+    if (cls.id === 'assassin' && combat.assassinStacks > 0) {
+      effAspd *= 1 + combat.assassinStacks * 0.05;
+    }
+    const basicCdMs = Math.max(360, Math.round(1000 / Math.max(0.7, effAspd)));
+    const elapsed = nowMs - (combat.lastAttackAtMs || 0);
+    if (elapsed < basicCdMs - 70) {
+      return {
+        ok: false,
+        cooldownLeftMs: Math.max(0, basicCdMs - elapsed),
+        error: 'Đang hồi đòn đánh!',
         combat: getRaiderCombatSnapshot(playerId, nowMs),
       };
     }
     combat.lastAttackAtMs = nowMs;
   }
 
-  const isBroken = bossState.brokenUntilMs > nowMs;
-  const isServerBuffed = bossState.serverBuffUntilMs > nowMs;
+  // Cập nhật Combo & đòn tích lũy nội tại
+  if (nowMs - (combat.lastHitAtMs || 0) > 5000) {
+    combat.comboCount = 0;
+    combat.assassinStacks = 0;
+  }
+  combat.lastHitAtMs = nowMs;
+  combat.hitCounter = (combat.hitCounter || 0) + 1;
+  combat.comboCount = (combat.comboCount || 0) + (isUlti ? 5 : isSkill1 ? 2 : 1);
 
-  const variance = 0.94 + Math.random() * 0.12;
-  const effectiveCritChance = Math.min(0.9, stats.critChance + (isSkill ? 0.15 : 0));
-  const isCrit = Math.random() < effectiveCritChance;
+  if (cls.id === 'assassin') {
+    combat.assassinStacks = Math.min(5, (combat.assassinStacks || 0) + 1);
+  }
 
-  let rawDamage = stats.baseDamage * variance;
-  if (isSkill) {
-    rawDamage *= stats.skillMultiplier;
-    if (isBroken && stats.classDef.skillBrokenBonus > 0) {
-      rawDamage *= 1 + stats.classDef.skillBrokenBonus;
+  // Hiệu ứng đặc biệt của Chiêu 1 theo từng Class
+  let triggeredServerBuff = false;
+  let triggeredDefDebuff = false;
+  if (isSkill1) {
+    if (cls.id === 'knight') {
+      combat.knightShieldUntilMs = nowMs + (cls.skills.skill1.grantsShieldMs || 4500);
+    } else if (cls.id === 'lancer') {
+      bossState.bossDefDebuffUntilMs = nowMs + (cls.skills.skill1.debuffDurationMs || 6000);
+      triggeredDefDebuff = true;
+    } else if (cls.id === 'berserker') {
+      combat.berserkerAspdUntilMs = nowMs + (cls.skills.skill1.buffDurationMs || 6000);
     }
   }
+
+  // Tính hệ số kỹ năng + nội tại Class
+  const passiveLv = skLv.passive || 1;
+  let skillDef = isUlti ? cls.skills.ulti : isSkill1 ? cls.skills.skill1 : cls.skills.basic;
+  let skillLv = isUlti ? skLv.ulti : isSkill1 ? skLv.skill1 : skLv.basic;
+  let skillMult = skillDef.baseMult + (skillLv - 1) * (skillDef.perLevelMult || 0.08);
+  if (isUlti && ssrUltiBonusPct > 0) {
+    skillMult *= 1 + ssrUltiBonusPct;
+  }
+
+  // Nội tại 6 Class
+  let guaranteedCrit = Boolean(skillDef.guaranteedCrit);
+  let passiveBonusMult = 1.0;
+  let extraCritDmgPct = 0;
+  let passiveTriggerNote = null;
+
+  if (cls.id === 'archer' && combat.hitCounter % 5 === 0) {
+    guaranteedCrit = true;
+    passiveBonusMult += 0.55 + (passiveLv - 1) * 0.12;
+    passiveTriggerNote = '⚡ Tích Điện Bão Tố!';
+  } else if (cls.id === 'assassin' && combat.assassinStacks > 0) {
+    extraCritDmgPct += combat.assassinStacks * (8 + (passiveLv - 1) * 2);
+  } else if (cls.id === 'swordmage') {
+    const swords = Math.min(4, Math.max(1, combat.hitCounter));
+    passiveBonusMult += swords * (0.09 + (passiveLv - 1) * 0.02);
+  } else if (cls.id === 'berserker') {
+    const maxPct = 0.5 + (passiveLv - 1) * 0.06;
+    const ramp = Math.min(maxPct, combat.comboCount * 0.025);
+    passiveBonusMult += ramp;
+  }
+
+  const isBroken = bossState.brokenUntilMs > nowMs;
+  const isServerBuffed = bossState.serverBuffUntilMs > nowMs;
+  const isDefDebuffed = bossState.bossDefDebuffUntilMs > nowMs;
+
+  if (cls.id === 'lancer' && isBroken) {
+    passiveBonusMult += 0.35 + (passiveLv - 1) * 0.06;
+  }
+
+  const variance = 0.94 + Math.random() * 0.12;
+  const effCritChance = guaranteedCrit
+    ? 1.0
+    : Math.min(0.95, rpgStats.critRate / 100 + (isUlti ? 0.15 : 0));
+  const isCrit = Math.random() < effCritChance;
+
+  let rawDamage = rpgStats.atk * skillMult * passiveBonusMult * variance;
   if (isCrit) {
-    rawDamage *= stats.critMultiplier;
+    rawDamage *= (rpgStats.critDmg + extraCritDmgPct) / 100;
   }
 
-  // Áp dụng cơ chế Giáp / Vỡ Giáp
+  // Áp dụng Giáp / Xuyên Giáp / Vỡ Giáp / Debuff Thủ Boss (-20% từ Lancer)
   if (isBroken) {
-    rawDamage *= BOSS_BROKEN_MULT;
+    rawDamage *= BOSS_BROKEN_MULT * (1 + ssrBrokenBonusPct);
   } else if (bossState.currentArmor > 0) {
-    rawDamage *= 1 - BOSS_ARMOR_DR_PCT;
+    const penFactor = Math.min(0.85, rpgStats.armorPen / 100);
+    const effectiveDr = BOSS_ARMOR_DR_PCT * (1 - penFactor * 0.75);
+    rawDamage *= 1 - effectiveDr;
   }
 
-  // Áp dụng Buff +20% toàn server của Cung Thủ Hỏa Long
-  let triggeredServerBuff = false;
-  if (isSkill && stats.classDef.serverBuffPct > 0) {
+  if (isDefDebuffed) {
+    rawDamage *= 1.2; // Giảm 20% thủ Boss -> toàn đội gây +20% sát thương!
+  }
+
+  // Buff +20% toàn server từ Ulti Lôi Đình Xạ Thủ
+  if (isUlti && cls.skills.ulti.serverBuffPct > 0) {
     bossState.serverBuffUntilMs = nowMs + ARCHER_SERVER_BUFF_MS;
-    bossState.serverBuffBy = displayName || 'Cung Thủ';
+    bossState.serverBuffBy = displayName || cls.name;
     triggeredServerBuff = true;
-    rawDamage *= 1 + stats.classDef.serverBuffPct;
+    rawDamage *= 1 + cls.skills.ulti.serverBuffPct;
   } else if (isServerBuffed) {
     rawDamage *= 1.2;
   }
 
-  const hpDamage = Math.max(10, Math.round(rawDamage));
+  // SSR Vũ Khí nổ thêm Lửa
+  let ssrFireBurstTriggered = false;
+  if (ssrFireBurstChance > 0 && Math.random() < ssrFireBurstChance) {
+    rawDamage *= 1 + ssrFireBurstPct;
+    ssrFireBurstTriggered = true;
+  }
 
-  // Sát thương phá giáp
+  const hpDamage = Math.max(25, Math.round(rawDamage));
+
+  // Sát thương phá giáp Boss
   let armorDamage = 0;
   let justBrokeArmor = false;
   if (!isBroken && bossState.currentArmor > 0) {
-    armorDamage = isSkill ? stats.classDef.skillArmorDmg : stats.armorDamage;
-    if (isCrit) armorDamage = Math.round(armorDamage * 1.2);
+    const baseArm = skillDef.armorBreakBase || 7;
+    const bonusArm = 1 + (skillDef.armorBreakBonus || 0) + ssrArmorBreakPct;
+    armorDamage = Math.max(3, Math.round(baseArm * bonusArm * (isCrit ? 1.2 : 1)));
     bossState.currentArmor = Math.max(0, bossState.currentArmor - armorDamage);
     if (bossState.currentArmor === 0) {
       justBrokeArmor = true;
@@ -859,9 +975,10 @@ export async function performRaidAction(io, playerId, displayName, actionType) {
     }
   }
 
-  // Tích Nộ cho đòn đánh thường
-  if (!isSkill) {
-    combat.rage = Math.min(100, combat.rage + stats.ragePerHit);
+  // Tích Nộ (basic & skill1)
+  if (!isUlti) {
+    const gain = (skillDef.rageGain || 18) + extraRagePerHit;
+    combat.rage = Math.min(100, combat.rage + gain);
   }
 
   // Trừ HP Boss & ghi nhận sát thương
@@ -872,11 +989,11 @@ export async function performRaidAction(io, playerId, displayName, actionType) {
   const existingLog = bossState.damageLog[playerId] || {
     name: displayName || 'Chiến Binh',
     damage: 0,
-    classId: stats.classId,
+    classId: cls.id,
     hits: 0,
   };
   existingLog.name = displayName || existingLog.name;
-  existingLog.classId = stats.classId;
+  existingLog.classId = cls.id;
   existingLog.damage += hpDamage;
   existingLog.hits += 1;
   bossState.damageLog[playerId] = existingLog;
@@ -885,14 +1002,16 @@ export async function performRaidAction(io, playerId, displayName, actionType) {
   memSuthiProfiles.set(playerId, profile);
   dirtyProfileIds.add(playerId);
 
+  rpgProf.totalBossDamage = (Number(rpgProf.totalBossDamage) || 0) + hpDamage;
+
   const hitEvent = {
     playerId,
     playerName: displayName || 'Chiến Binh',
-    classId: stats.classId,
-    fromX: combat.x3d ?? 0,
-    fromZ: combat.z3d ?? 10,
+    classId: cls.id,
+    auraTier: rpgStats.auraTier,
     actionType,
-    skillName: isSkill ? stats.classDef.skillName : null,
+    skillName: skillDef.name,
+    hitCount: isUlti ? cls.skills.ulti.hitCount || 6 : isSkill1 ? 3 : 1,
     damage: hpDamage,
     actualHpDamage: actualDamage,
     armorDamage,
@@ -900,6 +1019,9 @@ export async function performRaidAction(io, playerId, displayName, actionType) {
     isBrokenHit: isBroken,
     justBrokeArmor,
     triggeredServerBuff,
+    triggeredDefDebuff,
+    ssrFireBurstTriggered,
+    passiveTriggerNote,
     bossHp: bossState.currentHp,
     bossMaxHp: bossState.maxHp,
     bossArmor: bossState.brokenUntilMs > nowMs ? 0 : bossState.currentArmor,
@@ -910,7 +1032,7 @@ export async function performRaidAction(io, playerId, displayName, actionType) {
 
   if (io) {
     io.to('suthi:raid').emit('suthi:hit_event', hitEvent);
-    if (justBrokeArmor || triggeredServerBuff) {
+    if (justBrokeArmor || triggeredServerBuff || triggeredDefDebuff) {
       io.to('suthi:raid').emit('suthi:boss_state', getBossPublicState(nowMs));
     }
     io.to('suthi:raid').emit('suthi:players_update', getActiveRaidPlayersList(nowMs));
@@ -922,6 +1044,7 @@ export async function performRaidAction(io, playerId, displayName, actionType) {
     await handleBossDefeated(io, playerId, displayName, nowMs);
   }
 
+  const latestRpg = await getOrCreateBossRpgProfile(playerId);
   return {
     ok: true,
     action: actionType,
@@ -930,7 +1053,24 @@ export async function performRaidAction(io, playerId, displayName, actionType) {
     combat: getRaiderCombatSnapshot(playerId, nowMs),
     boss: getBossPublicState(nowMs),
     profile,
-    stats,
+    ...buildRpgClientBundle(latestRpg),
+  };
+}
+
+export async function devKillBossNow(io, playerId, displayName) {
+  await loadWorldBossFromDb();
+  const nowMs = Date.now();
+  if (bossState.status !== 'active') {
+    return { ok: false, error: 'Boss đang hồi sinh.' };
+  }
+  await handleBossDefeated(io, playerId, displayName, nowMs);
+  const latestRpg = await getOrCreateBossRpgProfile(playerId);
+  return {
+    ok: true,
+    boss: getBossPublicState(nowMs),
+    killReport: bossState.lastKillReport,
+    ...buildRpgClientBundle(latestRpg),
+    message: '💀 [DEV] Đã kết liễu Boss để kiểm tra rơi đồ N/R & EXP!',
   };
 }
 

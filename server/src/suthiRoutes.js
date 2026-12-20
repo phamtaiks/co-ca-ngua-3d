@@ -15,6 +15,7 @@ import {
 } from './multiverseEngine.js';
 import {
   addGoldToPlayer,
+  devKillBossNow,
   devTriggerBossEnrage,
   getActiveRaidPlayersList,
   getBossPublicState,
@@ -26,6 +27,20 @@ import {
   saveSuthiProfile,
   setRaiderClassAndBroadcast,
 } from './suthiBossEngine.js';
+import {
+  buildRpgClientBundle,
+  buyFromBossShop,
+  changeBossClassWithCard,
+  chooseInitialBossClass,
+  devGrantBossResources,
+  enhanceBossItem,
+  equipBossItem,
+  getBossShopCatalog,
+  getOrCreateBossRpgProfile,
+  salvageBossItems,
+  unequipBossSlot,
+  upgradeBossSkill,
+} from './bossRpgEngine.js';
 
 function requireAuth(req, res, next) {
   const authHeader = req.headers.authorization || '';
@@ -57,18 +72,20 @@ async function resolvePlayerDisplayName(playerId, fallbackName) {
 export function createSuthiRouter(io) {
   const router = express.Router();
 
-  // 1. Lấy toàn bộ trạng thái Sử Thi Giới: Boss realtime + hồ sơ quân trang + mốc rương + tài nguyên
+  // 1. Lấy toàn bộ trạng thái Sử Thi Giới: Boss realtime + hồ sơ 6-Class RPG + Shop Boss Riêng
   router.get('/state', requireAuth, async (req, res) => {
     try {
       await loadWorldBossFromDb();
-      const [profile, mvProfile, access] = await Promise.all([
+      const [profile, rpgProf, mvProfile, access] = await Promise.all([
         getOrCreateSuthiProfile(req.playerId),
+        getOrCreateBossRpgProfile(req.playerId),
         getOrCreateMultiverseProfile(req.playerId),
         hasRealmAccess(req.playerId, 'suthi'),
       ]);
       const stats = calculateSuthiStats(profile);
       const boss = getBossPublicState(Date.now());
       const combat = getRaiderCombatSnapshot(req.playerId, Date.now());
+      const rpgBundle = buildRpgClientBundle(rpgProf);
 
       const upgradeCosts = {
         weapon: getSuthiUpgradeCost('weapon', profile.weaponLevel),
@@ -94,10 +111,111 @@ export function createSuthiRouter(io) {
         boss,
         players: getActiveRaidPlayersList(Date.now()),
         multiverse: mvProfile,
+        ...rpgBundle,
+        shopCatalog: getBossShopCatalog(),
       });
     } catch (err) {
       console.error('[Suthi] GET /state error:', err);
       return res.status(500).json({ ok: false, error: 'Lỗi tải dữ liệu Sử Thi Giới.' });
+    }
+  });
+
+  // ===== 6-CLASS RPG AUTHORITATIVE ROUTES =====
+  router.post('/rpg/choose-class', requireAuth, async (req, res) => {
+    try {
+      const classId = String(req.body?.classId || '').trim();
+      const result = await chooseInitialBossClass(req.playerId, classId);
+      if (!result.ok) return res.status(400).json(result);
+      setRaiderClassAndBroadcast(io, req.playerId, classId);
+      return res.json(result);
+    } catch (err) {
+      console.error('[Suthi RPG] choose-class error:', err);
+      return res.status(500).json({ ok: false, error: 'Lỗi chọn Class.' });
+    }
+  });
+
+  router.post('/rpg/use-class-card', requireAuth, async (req, res) => {
+    try {
+      const classId = String(req.body?.classId || '').trim();
+      const result = await changeBossClassWithCard(req.playerId, classId);
+      if (!result.ok) return res.status(400).json(result);
+      setRaiderClassAndBroadcast(io, req.playerId, classId);
+      return res.json(result);
+    } catch (err) {
+      console.error('[Suthi RPG] use-class-card error:', err);
+      return res.status(500).json({ ok: false, error: 'Lỗi dùng Thẻ Chuyển Chức.' });
+    }
+  });
+
+  router.post('/rpg/equip', requireAuth, async (req, res) => {
+    try {
+      const uid = String(req.body?.uid || '').trim();
+      const result = await equipBossItem(req.playerId, uid);
+      if (!result.ok) return res.status(400).json(result);
+      return res.json(result);
+    } catch (err) {
+      console.error('[Suthi RPG] equip error:', err);
+      return res.status(500).json({ ok: false, error: 'Lỗi trang bị đồ.' });
+    }
+  });
+
+  router.post('/rpg/unequip', requireAuth, async (req, res) => {
+    try {
+      const slot = String(req.body?.slot || '').trim();
+      const result = await unequipBossSlot(req.playerId, slot);
+      if (!result.ok) return res.status(400).json(result);
+      return res.json(result);
+    } catch (err) {
+      console.error('[Suthi RPG] unequip error:', err);
+      return res.status(500).json({ ok: false, error: 'Lỗi tháo trang bị.' });
+    }
+  });
+
+  router.post('/rpg/enhance', requireAuth, async (req, res) => {
+    try {
+      const { targetType, slot, uid } = req.body || {};
+      const result = await enhanceBossItem(req.playerId, { targetType, slot, uid });
+      if (!result.ok) return res.status(400).json(result);
+      return res.json(result);
+    } catch (err) {
+      console.error('[Suthi RPG] enhance error:', err);
+      return res.status(500).json({ ok: false, error: 'Lỗi cường hóa trang bị.' });
+    }
+  });
+
+  router.post('/rpg/salvage', requireAuth, async (req, res) => {
+    try {
+      const { uid, mode } = req.body || {};
+      const result = await salvageBossItems(req.playerId, { uid, mode });
+      if (!result.ok) return res.status(400).json(result);
+      return res.json(result);
+    } catch (err) {
+      console.error('[Suthi RPG] salvage error:', err);
+      return res.status(500).json({ ok: false, error: 'Lỗi tách trang bị.' });
+    }
+  });
+
+  router.post('/rpg/upgrade-skill', requireAuth, async (req, res) => {
+    try {
+      const slot = String(req.body?.slot || '').trim();
+      const result = await upgradeBossSkill(req.playerId, slot);
+      if (!result.ok) return res.status(400).json(result);
+      return res.json(result);
+    } catch (err) {
+      console.error('[Suthi RPG] upgrade-skill error:', err);
+      return res.status(500).json({ ok: false, error: 'Lỗi nâng cấp kỹ năng.' });
+    }
+  });
+
+  router.post('/rpg/shop/buy', requireAuth, async (req, res) => {
+    try {
+      const shopId = String(req.body?.shopId || '').trim();
+      const result = await buyFromBossShop(req.playerId, shopId);
+      if (!result.ok) return res.status(400).json(result);
+      return res.json(result);
+    } catch (err) {
+      console.error('[Suthi RPG] shop/buy error:', err);
+      return res.status(500).json({ ok: false, error: 'Lỗi mua vật phẩm Shop Boss.' });
     }
   });
 
@@ -351,23 +469,22 @@ export function createSuthiRouter(io) {
     }
   });
 
-  // 7. Dev test (?dev=1): Cộng nhanh +500 Hồn Dung Nham
+  // 7. Dev test (?dev=1): Cộng nhanh Hồn Boss + Đá Cường Hóa + Sách KN (riêng Boss Mode!)
   router.post('/dev/add-souls', requireAuth, async (req, res) => {
     try {
-      const amount = Math.max(10, Math.min(5000, Number(req.body?.amount) || 500));
-      const nextMv = await adjustMultiverseCurrencies(req.playerId, { lavaSouls: amount });
-      return res.json({
-        ok: true,
-        added: amount,
-        multiverse: nextMv,
-        message: `⚡ [DEV] Đã cộng +${amount} 🔥 Hồn Dung Nham!`,
+      const amount = Math.max(50, Math.min(10000, Number(req.body?.amount) || 2000));
+      const result = await devGrantBossResources(req.playerId, {
+        bossSouls: amount,
+        enhanceStones: 50,
+        skillBooks: 6,
       });
+      return res.json(result);
     } catch {
       return res.status(500).json({ ok: false, error: 'Lỗi dev add-souls.' });
     }
   });
 
-  // 8. Dev test (?dev=1): Kích hoạt ngay Boss gồng chiêu Nộ Hỏa Diệt Thế
+  // 8. Dev test (?dev=1): Kích hoạt ngay Boss gồng chiêu Thiên Thạch
   router.post('/dev/trigger-enrage', requireAuth, async (_req, res) => {
     try {
       const result = await devTriggerBossEnrage(io);
@@ -375,6 +492,18 @@ export function createSuthiRouter(io) {
       return res.json(result);
     } catch {
       return res.status(500).json({ ok: false, error: 'Lỗi dev trigger-enrage.' });
+    }
+  });
+
+  // 9. Dev test (?dev=1): Test kết liễu Boss để kiểm tra rơi đồ N/R & lên cấp!
+  router.post('/dev/kill-boss', requireAuth, async (req, res) => {
+    try {
+      const displayName = await resolvePlayerDisplayName(req.playerId, req.displayName);
+      const result = await devKillBossNow(io, req.playerId, displayName);
+      if (!result.ok) return res.status(400).json(result);
+      return res.json(result);
+    } catch {
+      return res.status(500).json({ ok: false, error: 'Lỗi dev kill-boss.' });
     }
   });
 

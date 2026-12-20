@@ -1,12 +1,24 @@
 import {
-  calculateSuthiStats,
-  getSuthiUpgradeCost,
-  MAX_SUTHI_UPGRADE_LEVEL,
-  SUTHI_CLASS_LIST,
-  SUTHI_CLASSES,
-  SUTHI_UPGRADE_LIST,
-} from '../../../shared/suthiRaid.js';
-import { HARVEST_COOLDOWN_SECONDS } from '../../../shared/multiverse.js';
+  BOSS_CLASS_LIST,
+  BOSS_CLASSES,
+  getExpForBossLevel,
+  getSkillUpgradeCost,
+} from '../../../shared/bossClasses.js';
+import {
+  BOSS_SHOP_CONSUMABLES,
+  BOSS_SHOP_SR_ITEMS,
+  BOSS_SHOP_SSR_ITEMS,
+  computeBossCharacterStats,
+  EQUIP_SLOT_LIST,
+  EQUIP_SLOTS,
+  formatStatValue,
+  getEnhanceCost,
+  getItemEffectiveMainValue,
+  getSalvageReward,
+  ITEM_RARITIES,
+  STAT_LABELS,
+} from '../../../shared/bossItems.js';
+import { authClient } from '../network/authClient.js';
 import { audioManager } from '../core/audioManager.js';
 import { SuThiArena25D } from '../scene/SuThiArena25D.js';
 
@@ -22,17 +34,12 @@ function fmtNum(n) {
   return Math.floor(Number(n) || 0).toLocaleString('vi-VN');
 }
 
-const CLASS_PORTRAIT_IMG = {
-  cavalry: '/images/suthi_hero_knight.png',
-  catapult: '/images/suthi_hero_brawler.png',
-  pyro_archer: '/images/suthi_hero_archer.png',
-};
-
 /**
- * Giao diện Đấu Trường Đánh World Boss 2.5D Phong Cách Game H5 Thẻ Tướng (60 FPS Canvas 2D + DOM VFX):
- * - Khởi tạo SuThiArena25D tràn toàn màn hình bên dưới Top Bar, giữ nguyên 100% Socket.io Co-op Raid.
- * - Cut-in Tuyệt Kỹ chữ thư pháp toàn màn hình, mưa số sát thương bạo kích/vỡ giáp, bộ đếm COMBO rực lửa.
- * - Thanh máu Boss đa tầng (đỏ -> cam -> vàng) + duy nhất 1 huy hiệu VỠ GIÁP x1.8 nổi bật.
+ * Chế Độ Đánh Boss Thế Giới RPG 2.5D (6 Class Độc Lập, Cày Cấp, Trang Bị N/R/SR/SSR, Shop Boss Riêng):
+ * - viewMode = 'class_select' | 'hub' | 'battle'
+ * - hubTab = 'character' | 'skills' | 'bag' | 'shop'
+ * - shopTab = 'sr' | 'ssr' | 'consumable'
+ * - Tiền tệ, túi đồ & shop tách biệt 100% với Cờ Cá Ngựa 3D.
  */
 export class SuThiRealmUI {
   constructor(mountEl, handlers = {}) {
@@ -42,30 +49,41 @@ export class SuThiRealmUI {
     this.myPlayerId = null;
     this.myDisplayName = 'Chiến Binh';
     this.mvProfile = null;
-    this.state = null; // { profile, stats, upgradeCosts, milestones, combat, boss, players, multiverse }
+    this.state = null; // { boss, players, rpgProfile, computedStats, expNeeded, shopCatalog, combat }
     this.players = [];
     this.lbData = null;
-    this.openDrawer = null; // null | 'gear' | 'leaderboard' | 'milestones'
+
+    // UI view state
+    this.viewMode = 'hub'; // 'class_select' | 'hub' | 'battle'
+    this.hubTab = 'character'; // 'character' | 'skills' | 'bag' | 'shop'
+    this.shopTab = 'sr'; // 'sr' | 'ssr' | 'consumable'
+    this.bagFilter = 'ALL'; // 'ALL' | 'SSR' | 'SR' | 'R' | 'N'
+    this.previewClassId = 'knight';
+    this.isClassCardMode = false; // true khi đang dùng Thẻ Chuyển Chức
+    this.inspectModal = null; // { targetType: 'equipped'|'inventory', slot, uid }
+    this.showLeaderboardModal = false;
     this.victoryModalReport = null;
+
     this.loadError = '';
     this.busyAction = false;
     this.statusMsg = '';
     this.statusIsErr = false;
 
-    // Đồng hồ cục bộ
-    this.localCooldownUntilMs = 0;
+    // Đồng hồ cục bộ trong trận Boss
+    this.localBasicCdUntilMs = 0;
+    this.localSkill1CdUntilMs = 0;
     this.localStunUntilMs = 0;
     this.localBrokenUntilMs = 0;
+    this.localDefDebuffUntilMs = 0;
     this.localBuffUntilMs = 0;
     this.localRespawnUntilMs = 0;
     this.activeAoeBannerUntilMs = 0;
     this.activeAoeBannerText = '';
     this.tickTimer = null;
 
-    // Engine Sân Khấu 2.5D H5 (Canvas 2D)
     this.arena25d = null;
     this.autoAttackEnabled = false;
-    this.mountedStageDom = false;
+    this.mountedBattleDom = false;
     this.cutInTimer = null;
 
     this.isDevMode =
@@ -78,9 +96,6 @@ export class SuThiRealmUI {
     if (myPlayerId !== undefined) this.myPlayerId = myPlayerId;
     if (myDisplayName !== undefined) this.myDisplayName = myDisplayName;
     if (mvProfile !== undefined) this.mvProfile = mvProfile;
-    if (this.state && mvProfile) {
-      this.state.multiverse = mvProfile;
-    }
   }
 
   setMessage(text, isError = false) {
@@ -94,15 +109,25 @@ export class SuThiRealmUI {
       if (this.statusMsg) {
         this.toastTimer = setTimeout(() => {
           el.classList.remove('show');
-        }, 2800);
+        }, 3000);
       }
     }
+  }
+
+  applyRpgResponse(res) {
+    if (!res || !this.state) return;
+    if (res.rpgProfile) this.state.rpgProfile = res.rpgProfile;
+    if (res.computedStats) this.state.computedStats = res.computedStats;
+    if (res.expNeeded) this.state.expNeeded = res.expNeeded;
+    if (res.boss) this.state.boss = res.boss;
+    if (res.combat) this.state.combat = res.combat;
   }
 
   syncBossTimersFromState(boss, combat) {
     const now = Date.now();
     if (boss) {
       this.localBrokenUntilMs = boss.isBroken ? now + (boss.brokenRemainingMs || 0) : 0;
+      this.localDefDebuffUntilMs = boss.isDefDebuffed ? now + (boss.defDebuffRemainingMs || 0) : 0;
       this.localBuffUntilMs = boss.isServerBuffed ? now + (boss.serverBuffRemainingMs || 0) : 0;
       this.localRespawnUntilMs =
         boss.status === 'respawning' ? now + (boss.respawnRemainingMs || 0) : 0;
@@ -112,6 +137,9 @@ export class SuThiRealmUI {
         this.localStunUntilMs = Math.max(this.localStunUntilMs, now + combat.stunRemainingMs);
       } else if (combat.stunRemainingMs === 0) {
         this.localStunUntilMs = 0;
+      }
+      if ((combat.skill1CooldownRemainingMs || 0) > 0) {
+        this.localSkill1CdUntilMs = now + combat.skill1CooldownRemainingMs;
       }
     }
     this.syncArenaBossFlags();
@@ -124,30 +152,39 @@ export class SuThiRealmUI {
       status: this.state.boss.status,
       isBroken: this.localBrokenUntilMs > now,
       isServerBuffed: this.localBuffUntilMs > now,
+      isDefDebuffed: this.localDefDebuffUntilMs > now,
     });
   }
 
   async openAndLoad() {
-    this.setMessage('');
     this.loadError = '';
-    this.openDrawer = null;
+    this.inspectModal = null;
+    this.showLeaderboardModal = false;
     this.victoryModalReport = null;
-    this.mountedStageDom = false;
+    this.isClassCardMode = false;
+    this.mountedBattleDom = false;
     this.disposeArena();
     this.startTickLoop();
-    this.renderShell();
+    this.renderCurrentView();
 
     if (this.isLoggedIn) {
       const res = await this.handlers.onFetchState?.();
       if (res?.ok) {
         this.state = res;
-        this.loadError = '';
         this.players = Array.isArray(res.players) ? res.players : [];
         this.syncBossTimersFromState(res.boss, res.combat);
-        this.renderShell();
+        // Nếu người chơi chưa chọn Class -> mở màn hình Chọn 1 trong 6 Class!
+        if (!res.rpgProfile?.classId) {
+          this.viewMode = 'class_select';
+          this.previewClassId = 'knight';
+        } else {
+          this.viewMode = 'hub';
+          this.hubTab = 'character';
+        }
+        this.renderCurrentView();
       } else {
-        this.loadError = res?.error || 'Không thể kết nối tới Chiến Trường 2.5D Hỏa Ngục.';
-        this.renderShell();
+        this.loadError = res?.error || 'Không thể tải dữ liệu Đánh Boss RPG 2.5D.';
+        this.renderCurrentView();
       }
     }
   }
@@ -161,8 +198,7 @@ export class SuThiRealmUI {
       clearTimeout(this.cutInTimer);
       this.cutInTimer = null;
     }
-    this.openDrawer = null;
-    this.mountedStageDom = false;
+    this.mountedBattleDom = false;
     this.autoAttackEnabled = false;
     this.disposeArena();
   }
@@ -177,17 +213,10 @@ export class SuThiRealmUI {
   startTickLoop() {
     if (this.tickTimer) clearInterval(this.tickTimer);
     this.tickTimer = setInterval(() => {
-      if (this.state && this.mountedStageDom) {
-        this.updateLiveHudDom();
+      if (this.viewMode === 'battle' && this.state && this.mountedBattleDom) {
+        this.updateBattleHudDom();
       }
     }, 90);
-  }
-
-  getHarvestCooldownLeft() {
-    const lastAt = Number(this.mvProfile?.lastHarvestMap?.suthi) || 0;
-    if (!lastAt) return 0;
-    const elapsed = Math.floor((Date.now() - lastAt) / 1000);
-    return Math.max(0, HARVEST_COOLDOWN_SECONDS - elapsed);
   }
 
   // ===== REALTIME SOCKET HOOKS =====
@@ -197,22 +226,19 @@ export class SuThiRealmUI {
     this.arena25d?.syncPlayersList(players);
   }
 
-  applyRealtimePlayerSync3D(pkt) {
-    if (!pkt) return;
-    this.arena25d?.applyRemotePlayerSync(pkt);
-  }
+  applyRealtimePlayerSync3D(_pkt) {}
+  applyRealtimeDodge(_payload) {}
+  applyRealtimeEnrageResolved(_payload) {}
 
   applyRealtimeBossAoe(aoe) {
     if (!aoe) return;
-    audioManager.play('event');
-    this.activeAoeBannerText = `☄️ ${aoe.name} — BẤM LỘN NÉ (SPACE)!`;
-    this.activeAoeBannerUntilMs = Date.now() + (aoe.telegraphMs || 2500);
-    this.arena25d?.startBossAoe(aoe);
-    this.updateLiveHudDom();
-  }
-
-  applyRealtimeDodge(_payload) {
-    // Hiệu ứng Né Hoàn Hảo đã render mượt trực tiếp trên Canvas 2.5D
+    if (this.viewMode === 'battle') {
+      audioManager.play('event');
+      this.activeAoeBannerText = `☄️ ${aoe.name} — BẤM NÉ ĐÒN (SPACE)!`;
+      this.activeAoeBannerUntilMs = Date.now() + (aoe.telegraphMs || 2500);
+      this.arena25d?.startBossAoe(aoe);
+      this.updateBattleHudDom();
+    }
   }
 
   applyRealtimeBossState(boss) {
@@ -220,12 +246,11 @@ export class SuThiRealmUI {
     const prevStatus = this.state.boss?.status;
     this.state.boss = boss;
     this.syncBossTimersFromState(boss, null);
-
     if (prevStatus === 'respawning' && boss.status === 'active') {
       this.victoryModalReport = null;
       this.renderVictoryOverlay();
     }
-    this.updateLiveHudDom();
+    if (this.viewMode === 'battle') this.updateBattleHudDom();
   }
 
   applyRealtimeHitEvent(ev) {
@@ -235,26 +260,21 @@ export class SuThiRealmUI {
       this.state.boss.maxHp = ev.bossMaxHp;
       this.state.boss.currentArmor = ev.bossArmor;
       this.state.boss.maxArmor = ev.bossMaxArmor;
-      if (Array.isArray(ev.topDamage)) {
-        this.state.boss.topDamage = ev.topDamage;
+      if (Array.isArray(ev.topDamage)) this.state.boss.topDamage = ev.topDamage;
+    }
+
+    if (this.viewMode === 'battle') {
+      this.arena25d?.playHitEvent(ev);
+      if (ev.justBrokeArmor) {
+        audioManager.play('dia_liet');
+        this.showCenterCallout('💥 BOSS VỠ GIÁP! SÁT THƯƠNG x1.8!', 'break');
+      } else if (ev.triggeredDefDebuff) {
+        this.showCenterCallout('🔱 HỎA LONG TOÀN PHONG (-20% THỦ BOSS)!', 'ult');
+      } else if (ev.triggeredServerBuff) {
+        this.showCenterCallout('⚡ CỬU TIÊU LÔI PHẠT (+20% ST TOÀN ĐỘI)!', 'buff');
       }
+      this.updateBattleHudDom();
     }
-
-    this.arena25d?.playHitEvent(ev);
-
-    if (ev.justBrokeArmor) {
-      audioManager.play('dia_liet');
-      this.showCenterCallout('💥 BOSS VỠ GIÁP! SÁT THƯƠNG x1.8!', 'break');
-    } else if (ev.actionType === 'skill' && ev.playerId !== this.myPlayerId) {
-      if (ev.classId === 'cavalry') this.showCenterCallout('💥 XUNG PHONG PHÁ TRẬN!', 'ult');
-      else if (ev.classId === 'catapult') this.showCenterCallout('☄️ OANH TẠC THIÊN THẠCH!', 'ult');
-      else this.showCenterCallout('🏹 MƯA TÊN HIỆU LỆNH (+20% ST TOÀN ĐỘI)!', 'buff');
-    }
-    this.updateLiveHudDom();
-  }
-
-  applyRealtimeEnrageResolved(_payload) {
-    // AoE 2.5D xử lý né/choáng trực tiếp theo nhịp bấm Space
   }
 
   applyRealtimeBossDefeated(report) {
@@ -262,144 +282,1205 @@ export class SuThiRealmUI {
     audioManager.play('victory');
     this.victoryModalReport = report;
     this.arena25d?.playBossDefeated();
-    this.showCenterCallout(`🏆 HẠ GỤC ${report.bossName.toUpperCase()}!`, 'victory');
-    this.renderVictoryOverlay();
+    if (this.viewMode === 'battle') {
+      this.showCenterCallout(`🏆 HẠ GỤC ${report.bossName.toUpperCase()}!`, 'victory');
+      this.renderVictoryOverlay();
+    }
 
+    // Đồng bộ lại hồ sơ RPG mới nhất (EXP, Level Up, Hồn Boss, Đá Cường Hóa & Đồ Rơi N/R!)
     this.handlers.onFetchState?.().then((res) => {
       if (res?.ok) {
         this.state = res;
         this.players = Array.isArray(res.players) ? res.players : this.players;
         this.syncBossTimersFromState(res.boss, res.combat);
-        this.updateLiveHudDom();
-        if (this.openDrawer) this.renderDrawerModal();
+        if (this.viewMode === 'battle') {
+          this.updateBattleHudDom();
+        } else {
+          this.renderCurrentView();
+        }
       }
     });
   }
 
-  // ===== ACTIONS =====
+  // ===== BATTLE ACTIONS =====
   async handleAttack(type) {
     if (this.busyAction || !this.state) return;
     const now = Date.now();
+    const stats = this.state.computedStats || computeBossCharacterStats(this.state.rpgProfile);
+
     if (type === 'auto_tick') {
       if (this.state.boss?.status !== 'active') return;
-      if (now < this.localCooldownUntilMs || now < this.localStunUntilMs) return;
-      type = 'attack';
+      if (now < this.localStunUntilMs) return;
+      // Auto đánh ưu tiên Chiêu 1 nếu sẵn sàng, không thì Đánh Thường!
+      if (now >= this.localSkill1CdUntilMs) {
+        type = 'skill1';
+      } else if (now >= this.localBasicCdUntilMs) {
+        type = 'basic';
+      } else {
+        return;
+      }
     }
-    if (type === 'attack') {
-      const stats = this.state.stats || calculateSuthiStats(this.state.profile);
-      if (now < this.localCooldownUntilMs) return;
-      this.localCooldownUntilMs = now + stats.cooldownMs;
+
+    if (type === 'basic') {
+      if (now < this.localBasicCdUntilMs) return;
+      this.localBasicCdUntilMs = now + (stats.basicCooldownMs || 850);
+    } else if (type === 'skill1') {
+      if (now < this.localSkill1CdUntilMs) return;
     }
+
     this.busyAction = true;
-    this.updateLiveHudDom();
+    this.updateBattleHudDom();
 
     const res = await this.handlers.onAction?.(type, this.isDevMode);
     this.busyAction = false;
 
     if (res?.ok) {
-      this.state.boss = res.boss || this.state.boss;
-      this.state.combat = res.combat || this.state.combat;
-      this.state.profile = res.profile || this.state.profile;
-      this.state.stats = res.stats || this.state.stats;
-      if (res.milestones) this.state.milestones = res.milestones;
-      if (res.multiverse) this.state.multiverse = res.multiverse;
+      this.applyRpgResponse(res);
       this.syncBossTimersFromState(this.state.boss, this.state.combat);
-
-      audioManager.play(type === 'skill' ? 'thien_thach' : res.hit?.isCrit ? 'kick' : 'hop');
-      this.updateLiveHudDom();
+      audioManager.play(type === 'ulti' ? 'thien_thach' : type === 'skill1' ? 'kick' : res.hit?.isCrit ? 'kick' : 'hop');
+      this.updateBattleHudDom();
     } else if (res) {
       if (res.combat) this.state.combat = res.combat;
       if (res.boss) this.state.boss = res.boss;
       this.syncBossTimersFromState(this.state.boss, this.state.combat);
+      if (res.needClassSelection) {
+        this.viewMode = 'class_select';
+        this.disposeArena();
+        this.renderCurrentView();
+        return;
+      }
       if (res.error) this.setMessage(res.error, true);
-      this.updateLiveHudDom();
+      this.updateBattleHudDom();
     }
   }
 
-  async handleSelectClass(classId) {
+  // ===== RPG HUB ACTIONS (AUTHORITATIVE SERVER) =====
+  async handleConfirmClass(classId) {
     if (this.busyAction) return;
     this.busyAction = true;
-    const res = await this.handlers.onSelectClass?.(classId);
+    const res = this.isClassCardMode
+      ? await authClient.bossRpgUseClassCard(classId)
+      : await authClient.bossRpgChooseClass(classId);
+    this.busyAction = false;
+
+    if (res?.ok) {
+      audioManager.play('victory');
+      this.applyRpgResponse(res);
+      this.isClassCardMode = false;
+      this.viewMode = 'hub';
+      this.hubTab = 'character';
+      this.renderCurrentView();
+      this.setMessage(res.message, false);
+    } else {
+      this.setMessage(res?.error || 'Không thể chọn Class.', true);
+    }
+  }
+
+  async handleEquipItem(uid) {
+    if (this.busyAction) return;
+    this.busyAction = true;
+    const res = await authClient.bossRpgEquip(uid);
     this.busyAction = false;
     if (res?.ok) {
       audioManager.play('click');
-      this.state.profile = res.profile;
-      this.state.stats = res.stats;
-      this.arena25d?.setLocalClass(classId);
+      this.applyRpgResponse(res);
+      this.inspectModal = null;
+      this.renderCurrentView();
       this.setMessage(res.message, false);
-      this.updateLiveHudDom();
-      if (this.openDrawer) this.renderDrawerModal();
-    } else if (res?.error) {
-      this.setMessage(res.error, true);
+    } else {
+      this.setMessage(res?.error || 'Lỗi trang bị.', true);
     }
   }
 
-  async handleUpgradeGear(upgradeKey) {
+  async handleUnequipSlot(slot) {
     if (this.busyAction) return;
     this.busyAction = true;
-    const res = await this.handlers.onUpgradeGear?.(upgradeKey);
+    const res = await authClient.bossRpgUnequip(slot);
+    this.busyAction = false;
+    if (res?.ok) {
+      audioManager.play('click');
+      this.applyRpgResponse(res);
+      this.inspectModal = null;
+      this.renderCurrentView();
+      this.setMessage(res.message, false);
+    } else {
+      this.setMessage(res?.error || 'Lỗi tháo đồ.', true);
+    }
+  }
+
+  async handleEnhanceItem(payload) {
+    if (this.busyAction) return;
+    this.busyAction = true;
+    const res = await authClient.bossRpgEnhance(payload);
+    this.busyAction = false;
+    if (res?.ok) {
+      audioManager.play(res.success ? 'realm_harvest' : 'hop');
+      this.applyRpgResponse(res);
+      this.renderCurrentView();
+      this.setMessage(res.message, !res.success);
+    } else {
+      this.setMessage(res?.error || 'Lỗi cường hóa.', true);
+    }
+  }
+
+  async handleSalvage(payload) {
+    if (this.busyAction) return;
+    this.busyAction = true;
+    const res = await authClient.bossRpgSalvage(payload);
     this.busyAction = false;
     if (res?.ok) {
       audioManager.play('realm_harvest');
-      this.state.profile = res.profile;
-      this.state.stats = res.stats;
-      this.state.upgradeCosts = res.upgradeCosts;
-      this.state.multiverse = res.multiverse;
+      this.applyRpgResponse(res);
+      this.inspectModal = null;
+      this.renderCurrentView();
       this.setMessage(res.message, false);
-      this.updateLiveHudDom();
-      if (this.openDrawer) this.renderDrawerModal();
-    } else if (res?.error) {
-      this.setMessage(res.error, true);
+    } else {
+      this.setMessage(res?.error || 'Lỗi tách đồ.', true);
     }
   }
 
-  async handleClaimMilestone(milestoneId) {
+  async handleUpgradeSkill(slot) {
     if (this.busyAction) return;
     this.busyAction = true;
-    const res = await this.handlers.onClaimMilestone?.(milestoneId);
+    const res = await authClient.bossRpgUpgradeSkill(slot);
+    this.busyAction = false;
+    if (res?.ok) {
+      audioManager.play('realm_harvest');
+      this.applyRpgResponse(res);
+      this.renderCurrentView();
+      this.setMessage(res.message, false);
+    } else {
+      this.setMessage(res?.error || 'Lỗi nâng cấp kỹ năng.', true);
+    }
+  }
+
+  async handleBuyShopItem(shopId) {
+    if (this.busyAction) return;
+    this.busyAction = true;
+    const res = await authClient.bossRpgShopBuy(shopId);
     this.busyAction = false;
     if (res?.ok) {
       audioManager.play('victory');
-      this.state.profile = res.profile;
-      this.state.milestones = res.milestones;
-      this.state.multiverse = res.multiverse;
+      this.applyRpgResponse(res);
+      this.renderCurrentView();
       this.setMessage(res.message, false);
-      this.updateLiveHudDom();
-      if (this.openDrawer) this.renderDrawerModal();
-    } else if (res?.error) {
-      this.setMessage(res.error, true);
+    } else {
+      this.setMessage(res?.error || 'Không đủ Hồn Boss.', true);
     }
   }
 
-  async handleQuickHarvest() {
-    const res = await this.handlers.onQuickHarvest?.();
+  async handleDevAddSouls() {
+    const res = await this.handlers.onDevAddSouls?.(2000);
     if (res?.ok) {
       audioManager.play('realm_harvest');
-      if (res.profile) {
-        this.mvProfile = res.profile;
-        if (this.state) this.state.multiverse = res.profile;
+      this.applyRpgResponse(res);
+      if (this.viewMode === 'battle') this.updateBattleHudDom();
+      else this.renderCurrentView();
+      this.setMessage(res.message, false);
+    }
+  }
+
+  async handleDevKillBoss() {
+    const res = await authClient.devKillSuthiBoss();
+    if (res?.ok) {
+      this.applyRpgResponse(res);
+      if (res.killReport) {
+        this.victoryModalReport = res.killReport;
+        if (this.viewMode === 'battle') this.renderVictoryOverlay();
+        else this.renderCurrentView();
       }
-      this.setMessage(res.message || '🔥 Khai thác Hồn Dung Nham thành công!', false);
-      this.updateLiveHudDom();
+      this.setMessage(res.message, false);
     } else if (res?.error) {
       this.setMessage(res.error, true);
     }
   }
 
-  async openOverlayDrawer(kind) {
-    audioManager.play('click');
-    this.openDrawer = this.openDrawer === kind ? null : kind;
-    this.renderDrawerModal();
-    if (this.openDrawer === 'leaderboard') {
-      const res = await this.handlers.onFetchLeaderboard?.();
-      if (res?.ok) {
-        this.lbData = res;
-        if (this.openDrawer === 'leaderboard') this.renderDrawerModal();
-      }
+  // ===== RENDER ROUTER =====
+  renderCurrentView() {
+    if (!this.mountEl) return;
+
+    if (!this.isLoggedIn) {
+      this.disposeArena();
+      this.mountedBattleDom = false;
+      this.mountEl.innerHTML = `
+        <div class="brpg-center-shell">
+          <div class="glass st-login-box">
+            <img src="/images/boss_mode/boss_dragon.png" alt="Ma Vương Dung Nham" class="st-login-boss-art" style="object-fit:contain; background:radial-gradient(circle, rgba(239,68,68,0.28), rgba(15,6,5,0.9));" />
+            <h3>🔥 ĐÁNH BOSS THẾ GIỚI RPG 2.5D — 6 CLASS ĐỘC LẬP</h3>
+            <p>Đăng nhập để chọn 1 trong <strong>6 Nghề Nghiệp Sử Thi</strong>, cày cấp, săn trang bị <strong>N / R</strong> từ Boss và chinh phục <strong>Thần Binh SR / SSR</strong> tại Shop Boss Riêng!</p>
+            <button id="st-btn-login" type="button" class="btn btn-gold">🔑 Đăng nhập ngay</button>
+          </div>
+        </div>
+      `;
+      this.mountEl.querySelector('#st-btn-login')?.addEventListener('click', () => {
+        this.handlers.onRequireLogin?.();
+      });
+      return;
     }
+
+    if (!this.state) {
+      this.mountedBattleDom = false;
+      this.mountEl.innerHTML = `
+        <div class="brpg-center-shell">
+          <div class="glass st-login-box">
+            <p>${this.loadError ? `⚠️ ${escapeHtml(this.loadError)}` : '🌋 Đang tải Chế Độ Boss Thế Giới RPG 2.5D...'}</p>
+            ${this.loadError ? '<button id="st-btn-retry" type="button" class="btn btn-gold">🔄 Thử tải lại</button>' : ''}
+          </div>
+        </div>
+      `;
+      this.mountEl.querySelector('#st-btn-retry')?.addEventListener('click', () => this.openAndLoad());
+      return;
+    }
+
+    if (this.viewMode === 'class_select' || !this.state.rpgProfile?.classId) {
+      this.disposeArena();
+      this.mountedBattleDom = false;
+      this.renderClassSelectView();
+      return;
+    }
+
+    if (this.viewMode === 'battle') {
+      this.renderBattleStage();
+      return;
+    }
+
+    this.disposeArena();
+    this.mountedBattleDom = false;
+    this.renderHubView();
   }
 
-  // ===== CUT-IN TUYỆT KỸ THƯ PHÁP TOÀN MÀN HÌNH & COMBO COUNTER =====
+  // ===== MÀN HÌNH 1: CHỌN 1 TRONG 6 CLASS (KHÓA CỐ ĐỊNH) =====
+  renderClassSelectView() {
+    const cls = BOSS_CLASSES[this.previewClassId] || BOSS_CLASSES.knight;
+    const isCard = this.isClassCardMode;
+
+    this.mountEl.innerHTML = `
+      <div class="brpg-screen brpg-class-select">
+        <div id="st-3d-toast" class="st-3d-toast"></div>
+        <div class="brpg-cs-header">
+          <div>
+            <h2>⚔️ ${isCard ? 'CHUYỂN CHỨC NGHIỆP MỚI (GIỮ NGUYÊN CẤP)' : 'CHỌN NGHỀ NGHIỆP ĐÁNH BOSS (6 CLASS ĐỘC LẬP)'}</h2>
+            <p>${isCard ? 'Sử dụng 1 📜 Thẻ Chuyển Chức để đổi sang Class khác — giữ nguyên Level, Túi đồ & Hồn Boss.' : 'Mỗi tài khoản chỉ khóa cố định 1 Class duy nhất để cày cấp & săn trang bị. Hãy chọn thật kỹ!'}</p>
+          </div>
+          ${isCard ? '<button id="brpg-cs-cancel" type="button" class="brpg-btn-ghost">✕ Hủy</button>' : ''}
+        </div>
+
+        <div class="brpg-cs-body">
+          <!-- Danh sách 6 Class -->
+          <div class="brpg-cs-roster">
+            ${BOSS_CLASS_LIST.map(
+              (c) => `
+              <button type="button" class="brpg-cs-pick ${c.id === cls.id ? 'active' : ''}" data-cid="${c.id}" style="--cls-col:${c.color}; --cls-acc:${c.accent};">
+                <img src="${c.image}" alt="${escapeHtml(c.name)}" />
+                <div class="brpg-cs-pick-info">
+                  <strong>${c.icon} ${escapeHtml(c.name)}</strong>
+                  <span>${escapeHtml(c.role)}</span>
+                </div>
+              </button>
+            `
+            ).join('')}
+          </div>
+
+          <!-- Sân khấu Preview Class lớn có nhún thở + đài trận pháp -->
+          <div class="brpg-cs-stage" style="--cls-col:${cls.color}; --cls-acc:${cls.accent}; --cls-glow:${cls.glowRgba};">
+            <div class="brpg-cs-badge">${escapeHtml(cls.title)}</div>
+            <h3 class="brpg-cs-name">${escapeHtml(cls.name)}</h3>
+            <p class="brpg-cs-lore">${escapeHtml(cls.lore)}</p>
+            <div class="brpg-hero-pedestal">
+              <div class="brpg-magic-circle"></div>
+              <img src="${cls.image}" alt="${escapeHtml(cls.name)}" class="brpg-hero-art breathing" />
+            </div>
+            <div class="brpg-cs-stats-strip">
+              <span>❤️ HP <b>${fmtNum(cls.baseStats.hp)}</b></span>
+              <span>⚔️ Công <b>${fmtNum(cls.baseStats.atk)}</b></span>
+              <span>🛡️ Thủ <b>${fmtNum(cls.baseStats.def)}</b></span>
+              <span>💥 Bạo <b>${cls.baseStats.critRate}%</b></span>
+              <span>🔥 ST Bạo <b>${cls.baseStats.critDmg}%</b></span>
+              <span>⚡ Tốc <b>${cls.baseStats.aspd}</b></span>
+            </div>
+          </div>
+
+          <!-- Bộ 4 Kỹ Năng của Class đang xem -->
+          <div class="brpg-cs-skills-panel">
+            <div class="brpg-panel-title">BỘ 4 KỸ NĂNG ĐỘC QUYỀN</div>
+            <div class="brpg-skill-list">
+              ${['basic', 'skill1', 'passive', 'ulti']
+                .map((slot) => {
+                  const sk = cls.skills[slot];
+                  return `
+                  <div class="brpg-skill-row">
+                    <div class="brpg-sk-ico" style="border-color:${cls.accent};">${sk.icon}</div>
+                    <div class="brpg-sk-info">
+                      <div class="brpg-sk-tag">${sk.label} ${sk.keyHint !== 'Nội Tại' ? `[${sk.keyHint}]` : ''}</div>
+                      <strong>${escapeHtml(sk.name)}</strong>
+                      <p>${escapeHtml(sk.desc)}</p>
+                    </div>
+                  </div>
+                `;
+                })
+                .join('')}
+            </div>
+            <button id="brpg-confirm-class" type="button" class="brpg-btn-enter-boss" style="width:100%; margin-top:auto;">
+              ⚔️ ${isCard ? `CHUYỂN SANG ${cls.name.toUpperCase()}` : `KHÓA CLASS ${cls.name.toUpperCase()}`}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.mountEl.querySelectorAll('.brpg-cs-pick').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audioManager.play('click');
+        this.previewClassId = btn.dataset.cid;
+        this.renderClassSelectView();
+      });
+    });
+    this.mountEl.querySelector('#brpg-confirm-class')?.addEventListener('click', () => {
+      this.handleConfirmClass(cls.id);
+    });
+    this.mountEl.querySelector('#brpg-cs-cancel')?.addEventListener('click', () => {
+      this.isClassCardMode = false;
+      this.viewMode = 'hub';
+      this.renderCurrentView();
+    });
+  }
+
+  // ===== MÀN HÌNH 2: HUB NHÂN VẬT & TRANG BỊ (4 TAB CHUẨN ẢNH MẪU AAA) =====
+  renderHubView() {
+    const prof = this.state.rpgProfile;
+    const stats = this.state.computedStats || computeBossCharacterStats(prof);
+    const cls = BOSS_CLASSES[prof.classId] || BOSS_CLASSES.knight;
+    const expNeed = this.state.expNeeded || getExpForBossLevel(prof.level);
+    const expPct = Math.min(100, Math.round((prof.exp / Math.max(1, expNeed)) * 100));
+
+    let bodyHtml = '';
+    if (this.hubTab === 'character') {
+      bodyHtml = this.buildCharacterTabHtml(prof, stats, cls, expNeed, expPct);
+    } else if (this.hubTab === 'skills') {
+      bodyHtml = this.buildSkillsTabHtml(prof, cls);
+    } else if (this.hubTab === 'bag') {
+      bodyHtml = this.buildBagTabHtml(prof);
+    } else {
+      bodyHtml = this.buildShopTabHtml(prof);
+    }
+
+    this.mountEl.innerHTML = `
+      <div class="brpg-screen brpg-hub-screen" style="--cls-col:${cls.color}; --cls-acc:${cls.accent}; --cls-glow:${cls.glowRgba};">
+        <div id="st-3d-toast" class="st-3d-toast"></div>
+
+        <!-- THANH TAB TRÊN CÙNG Y HỆT BẢN THIẾT KẾ -->
+        <div class="brpg-topbar">
+          <div class="brpg-tabs">
+            <button type="button" class="brpg-tab ${this.hubTab === 'character' ? 'active' : ''}" data-tab="character">NHÂN VẬT & TRANG BỊ</button>
+            <button type="button" class="brpg-tab ${this.hubTab === 'skills' ? 'active' : ''}" data-tab="skills">KỸ NĂNG</button>
+            <button type="button" class="brpg-tab ${this.hubTab === 'bag' ? 'active' : ''}" data-tab="bag">TÚI ĐỒ (${(prof.inventory || []).length})</button>
+            <button type="button" class="brpg-tab ${this.hubTab === 'shop' ? 'active' : ''}" data-tab="shop">SHOP BOSS RIÊNG</button>
+          </div>
+
+          <div class="brpg-currencies">
+            <div class="brpg-cur-pill souls" title="Tiền tệ độc quyền chế độ Boss (tách biệt 100% Cờ Cá Ngựa)">🔥 Hồn Boss: <strong>${fmtNum(prof.bossSouls)}</strong></div>
+            <div class="brpg-cur-pill stones" title="Đá Cường Hóa trang bị +0..+15">💎 Đá CH: <strong>${fmtNum(prof.enhanceStones)}</strong></div>
+            <div class="brpg-cur-pill books" title="Sách Kỹ Năng">📘 Sách KN: <strong>${fmtNum(prof.skillBooks)}</strong></div>
+            ${
+              this.isDevMode
+                ? `<button id="brpg-dev-souls" type="button" class="st-hud-chip-btn dev">⚡ +2000 🔥</button>
+                   <button id="brpg-dev-kill" type="button" class="st-hud-chip-btn dev">💀 Test Boss Rơi Đồ</button>`
+                : ''
+            }
+          </div>
+        </div>
+
+        <!-- NỘI DUNG TAB -->
+        <div class="brpg-hub-body">${bodyHtml}</div>
+
+        <!-- MODAL SOI / SO SÁNH / CƯỜNG HÓA ĐỒ -->
+        ${this.inspectModal ? this.buildInspectModalHtml(prof) : ''}
+        <!-- MODAL CHIẾN LỢI PHẨM BOSS CHẾT -->
+        ${this.victoryModalReport ? this.buildVictoryLootModalHtml() : ''}
+      </div>
+    `;
+
+    this.bindHubEvents();
+  }
+
+  buildEquipSlotHtml(slotDef, item) {
+    const rar = item ? ITEM_RARITIES[item.rarity] || ITEM_RARITIES.N : null;
+    if (!item) {
+      return `
+        <button type="button" class="brpg-eq-slot empty" data-eq-slot="${slotDef.id}">
+          <span class="brpg-eq-ico">${slotDef.icon}</span>
+          <span class="brpg-eq-empty-lbl">${slotDef.name}</span>
+        </button>
+      `;
+    }
+    return `
+      <button type="button" class="brpg-eq-slot rarity-${item.rarity}" data-eq-slot="${slotDef.id}" style="border-color:${rar.border}; box-shadow:0 0 18px ${rar.glow}; background:${rar.bg};">
+        <span class="brpg-eq-rar" style="color:${rar.color};">${item.rarity}</span>
+        <span class="brpg-eq-ico">${slotDef.icon}</span>
+        ${item.enhanceLevel > 0 ? `<span class="brpg-eq-enh">+${item.enhanceLevel}</span>` : ''}
+        <span class="brpg-eq-subname">${escapeHtml(slotDef.name)}</span>
+      </button>
+    `;
+  }
+
+  buildCharacterTabHtml(prof, stats, cls, expNeed, expPct) {
+    const leftSlots = EQUIP_SLOT_LIST.filter((s) => s.side === 'left');
+    const rightSlots = EQUIP_SLOT_LIST.filter((s) => s.side === 'right');
+
+    return `
+      <div class="brpg-char-grid">
+        <!-- CỘT TRÁI: CLASS, LEVEL, EXP, LỰC CHIẾN RỰC LỬA & BẢNG THUỘC TÍNH -->
+        <div class="brpg-panel brpg-left-panel">
+          <div class="brpg-role-banner">${escapeHtml(cls.title)}</div>
+          <div class="brpg-char-name">${escapeHtml(cls.name)}</div>
+          <div class="brpg-char-lv">Lv.${prof.level}</div>
+          <div class="brpg-exp-label">EXP: ${fmtNum(prof.exp)} / ${fmtNum(expNeed)} (${expPct}%)</div>
+          <div class="brpg-exp-bar"><div style="width:${expPct}%"></div></div>
+
+          <div class="brpg-cp-crest">
+            <div class="brpg-cp-lbl">⚔️ Lực Chiến</div>
+            <div class="brpg-cp-val">${fmtNum(stats.combatPower)}</div>
+          </div>
+
+          <div class="brpg-divider-title">THUỘC TÍNH</div>
+          <div class="brpg-stat-table">
+            <div class="brpg-stat-row"><span>❤️ Sinh Lực:</span><strong>${fmtNum(stats.hp)}</strong></div>
+            <div class="brpg-stat-row"><span>⚔️ Tấn Công:</span><strong>${fmtNum(stats.atk)}</strong></div>
+            <div class="brpg-stat-row"><span>🛡️ Phòng Thủ:</span><strong>${fmtNum(stats.def)}</strong></div>
+            <div class="brpg-stat-row"><span>💥 Bạo Kích:</span><strong>${stats.critRate}%</strong></div>
+            <div class="brpg-stat-row"><span>🔥 ST Bạo:</span><strong>${stats.critDmg}%</strong></div>
+            <div class="brpg-stat-row"><span>⚡ Tốc Đánh:</span><strong>${stats.aspd}</strong></div>
+            <div class="brpg-stat-row"><span>🔱 Xuyên Giáp:</span><strong>${stats.armorPen}%</strong></div>
+          </div>
+
+          ${
+            stats.setBonuses.length > 0
+              ? `<div class="brpg-set-box">
+                  ${stats.setBonuses.map((b) => `<div>✨ ${escapeHtml(b)}</div>`).join('')}
+                 </div>`
+              : `<div class="brpg-set-hint">Mặc 2/4 món SR hoặc SSR để kích hoạt Bộ & Hào Quang Vàng Kim!</div>`
+          }
+        </div>
+
+        <!-- CHÍNH GIỮA: 6 Ô TRANG BỊ + NHÂN VẬT TRÊN ĐÀI TRẬN PHÁP XOAY 2.5D -->
+        <div class="brpg-center-showcase aura-${stats.auraTier.toLowerCase()}">
+          <div class="brpg-eq-col left">
+            ${leftSlots.map((s) => this.buildEquipSlotHtml(s, prof.equipped?.[s.id])).join('')}
+          </div>
+
+          <div class="brpg-hero-pedestal main">
+            <div class="brpg-magic-circle"></div>
+            ${stats.auraTier === 'SSR' ? '<div class="brpg-ssr-aura-halo"></div>' : ''}
+            <img src="${cls.image}" alt="${escapeHtml(cls.name)}" class="brpg-hero-art breathing" />
+            <div class="brpg-aura-caption">
+              ${
+                stats.auraTier === 'SSR'
+                  ? '👑 HÀO QUANG THẦN BINH SSR'
+                  : stats.auraTier === 'SR'
+                  ? '💜 HÀO QUANG SỬ THI SR'
+                  : `${cls.icon} ${escapeHtml(cls.role)}`
+              }
+            </div>
+          </div>
+
+          <div class="brpg-eq-col right">
+            ${rightSlots.map((s) => this.buildEquipSlotHtml(s, prof.equipped?.[s.id])).join('')}
+          </div>
+        </div>
+
+        <!-- CỘT PHẢI: KỸ NĂNG CHIẾN ĐẤU + NÚT SHOP SR/SSR + NÚT VÀO ĐÁNH BOSS -->
+        <div class="brpg-right-col">
+          <div class="brpg-panel brpg-skills-panel">
+            <div class="brpg-panel-title">KỸ NĂNG CHIẾN ĐẤU</div>
+            <div class="brpg-skill-cards">
+              ${['basic', 'skill1', 'passive', 'ulti']
+                .map((slot) => {
+                  const sk = cls.skills[slot];
+                  const lv = prof.skillLevels?.[slot] || 1;
+                  const isMax = lv >= sk.maxLevel;
+                  const cost = getSkillUpgradeCost(slot, lv);
+                  const canAfford =
+                    !isMax && prof.bossSouls >= cost.bossSouls && prof.skillBooks >= cost.skillBooks;
+                  return `
+                  <div class="brpg-skill-card-mini">
+                    <div class="brpg-sk-ico" style="border-color:${cls.accent};">${sk.icon}</div>
+                    <div class="brpg-sk-mid">
+                      <div class="brpg-sk-cat">${sk.label}:</div>
+                      <strong>${escapeHtml(sk.name)}</strong>
+                      <div class="brpg-sk-lv">Cấp ${lv}/${sk.maxLevel}</div>
+                    </div>
+                    ${
+                      isMax
+                        ? `<span class="brpg-sk-max">[MAX]</span>`
+                        : `<button type="button" class="brpg-sk-upbtn ${canAfford ? 'ready' : ''}" data-up-skill="${slot}" title="Cần ${cost.bossSouls} 🔥${cost.skillBooks > 0 ? ` + ${cost.skillBooks} 📘` : ''}">
+                            [NÂNG CẤP]
+                            <small>${cost.bossSouls}🔥${cost.skillBooks > 0 ? ` ${cost.skillBooks}📘` : ''}</small>
+                           </button>`
+                    }
+                  </div>
+                `;
+                })
+                .join('')}
+            </div>
+          </div>
+
+          <div class="brpg-bottom-cta-row">
+            <button id="brpg-goto-shop" type="button" class="brpg-btn-shop-cta">💎 SHOP SR / SSR</button>
+            <button id="brpg-enter-boss" type="button" class="brpg-btn-enter-boss">⚔️ VÀO ĐÁNH BOSS</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  buildSkillsTabHtml(prof, cls) {
+    return `
+      <div class="brpg-tab-container">
+        <div class="brpg-tab-header">
+          <div>
+            <h3>⚡ KỸ NĂNG CHIẾN ĐẤU — ${escapeHtml(cls.name)}</h3>
+            <p>Nâng cấp bộ 4 kỹ năng bằng 🔥 Hồn Boss và 📘 Sách Kỹ Năng để tăng mạnh sát thương và Lực Chiến.</p>
+          </div>
+          ${
+            (prof.classChangeCards || 0) > 0
+              ? `<button id="brpg-open-class-card" type="button" class="brpg-btn-shop-cta">📜 Dùng Thẻ Chuyển Chức (${prof.classChangeCards})</button>`
+              : ''
+          }
+        </div>
+        <div class="brpg-skills-full-grid">
+          ${['basic', 'skill1', 'passive', 'ulti']
+            .map((slot) => {
+              const sk = cls.skills[slot];
+              const lv = prof.skillLevels?.[slot] || 1;
+              const isMax = lv >= sk.maxLevel;
+              const cost = getSkillUpgradeCost(slot, lv);
+              const canAfford =
+                !isMax && prof.bossSouls >= cost.bossSouls && prof.skillBooks >= cost.skillBooks;
+              const curMult = sk.baseMult
+                ? Math.round((sk.baseMult + (lv - 1) * (sk.perLevelMult || 0.08)) * 100)
+                : null;
+              return `
+              <div class="brpg-panel brpg-skill-full-card">
+                <div class="brpg-sk-full-head">
+                  <div class="brpg-sk-ico lg" style="border-color:${cls.accent};">${sk.icon}</div>
+                  <div>
+                    <div class="brpg-sk-cat">${sk.label} ${sk.keyHint !== 'Nội Tại' ? `• Phím [${sk.keyHint}]` : ''}</div>
+                    <strong>${escapeHtml(sk.name)}</strong>
+                    <div class="brpg-sk-lv">Cấp ${lv} / ${sk.maxLevel} ${curMult ? `• Hệ số ST: ${curMult}% Công` : ''}</div>
+                  </div>
+                </div>
+                <p class="brpg-sk-full-desc">${escapeHtml(sk.desc)}</p>
+                <div class="brpg-sk-full-foot">
+                  ${
+                    isMax
+                      ? '<span class="brpg-sk-max">👑 ĐÃ ĐẠT TỐI ĐA</span>'
+                      : `<button type="button" class="brpg-btn-enter-boss sm ${canAfford ? '' : 'muted'}" data-up-skill="${slot}">
+                          ⬆️ Nâng Cấp (${cost.bossSouls} 🔥${cost.skillBooks > 0 ? ` + ${cost.skillBooks} 📘` : ''})
+                         </button>`
+                  }
+                </div>
+              </div>
+            `;
+            })
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  buildBagTabHtml(prof) {
+    const inv = prof.inventory || [];
+    const filtered = this.bagFilter === 'ALL' ? inv : inv.filter((it) => it?.rarity === this.bagFilter);
+    const countN = inv.filter((it) => it?.rarity === 'N').length;
+
+    return `
+      <div class="brpg-tab-container">
+        <div class="brpg-tab-header">
+          <div class="brpg-filter-row">
+            ${['ALL', 'SSR', 'SR', 'R', 'N']
+              .map(
+                (f) =>
+                  `<button type="button" class="brpg-filter-chip ${this.bagFilter === f ? 'active' : ''}" data-bag-filter="${f}">${f === 'ALL' ? `Tất Cả (${inv.length})` : f}</button>`
+              )
+              .join('')}
+          </div>
+          <div class="brpg-bag-actions">
+            <button id="brpg-salvage-all-n" type="button" class="brpg-btn-ghost" ${countN === 0 ? 'disabled' : ''}>
+              ♻️ Tách Nhanh Tất Cả Đồ N (${countN})
+            </button>
+          </div>
+        </div>
+
+        ${
+          filtered.length === 0
+            ? `<div class="brpg-empty-state">🎒 Túi đồ trống! Hãy <strong>Vào Đánh Boss</strong> để săn đồ N/R hoặc ghé <strong>Shop Boss Riêng</strong> mua trang bị SR / Thần Binh SSR!</div>`
+            : `<div class="brpg-bag-grid">
+                ${filtered
+                  .map((it) => {
+                    const rar = ITEM_RARITIES[it.rarity] || ITEM_RARITIES.N;
+                    const slot = EQUIP_SLOTS[it.slot] || EQUIP_SLOTS.weapon;
+                    const effMain = getItemEffectiveMainValue(it);
+                    const stLbl = STAT_LABELS[it.mainStat || slot.mainStat];
+                    return `
+                    <button type="button" class="brpg-bag-item rarity-${it.rarity}" data-bag-uid="${it.uid}" style="border-color:${rar.border}; background:${rar.bg}; box-shadow:0 0 14px ${rar.glow};">
+                      <div class="brpg-bag-top">
+                        <span class="brpg-eq-rar" style="color:${rar.color};">${it.rarity}</span>
+                        ${it.enhanceLevel > 0 ? `<span class="brpg-eq-enh">+${it.enhanceLevel}</span>` : ''}
+                      </div>
+                      <div class="brpg-bag-ico">${slot.icon}</div>
+                      <div class="brpg-bag-name">${escapeHtml(it.name)}</div>
+                      <div class="brpg-bag-stat">${stLbl.icon} +${formatStatValue(it.mainStat || slot.mainStat, effMain)}</div>
+                    </button>
+                  `;
+                  })
+                  .join('')}
+              </div>`
+        }
+      </div>
+    `;
+  }
+
+  buildShopTabHtml(prof) {
+    const catalog = this.state.shopCatalog || {
+      sr: BOSS_SHOP_SR_ITEMS,
+      ssr: BOSS_SHOP_SSR_ITEMS,
+      consumables: BOSS_SHOP_CONSUMABLES,
+    };
+
+    let itemsHtml = '';
+    if (this.shopTab === 'consumable') {
+      itemsHtml = (catalog.consumables || [])
+        .map((c) => {
+          const canAfford = prof.bossSouls >= c.priceSouls;
+          return `
+          <div class="brpg-panel brpg-shop-card rarity-R">
+            <div class="brpg-shop-head">
+              <span class="brpg-shop-ico">${c.icon}</span>
+              <div>
+                <strong>${escapeHtml(c.name)}</strong>
+                <div class="brpg-shop-tag">Vật Phẩm Boss Mode</div>
+              </div>
+            </div>
+            <p class="brpg-shop-desc">${escapeHtml(c.desc)}</p>
+            <div class="brpg-shop-foot">
+              <button type="button" class="brpg-btn-enter-boss sm ${canAfford ? '' : 'muted'}" data-buy-shop="${c.shopId}">
+                🔥 Mua (${fmtNum(c.priceSouls)} Hồn Boss)
+              </button>
+            </div>
+          </div>
+        `;
+        })
+        .join('');
+    } else {
+      const list = this.shopTab === 'ssr' ? catalog.ssr || [] : catalog.sr || [];
+      itemsHtml = list
+        .map((item) => {
+          const rar = ITEM_RARITIES[item.rarity] || ITEM_RARITIES.SR;
+          const slot = EQUIP_SLOTS[item.slot] || EQUIP_SLOTS.weapon;
+          const stLbl = STAT_LABELS[slot.mainStat];
+          const canAfford = prof.bossSouls >= item.priceSouls;
+          return `
+          <div class="brpg-panel brpg-shop-card rarity-${item.rarity}" style="border-color:${rar.border}; box-shadow:0 0 18px ${rar.glow};">
+            <div class="brpg-shop-head">
+              <span class="brpg-shop-ico">${slot.icon}</span>
+              <div>
+                <div class="brpg-shop-rar-tag" style="color:${rar.color};">[${item.rarity} • ${rar.name}] ${slot.name}</div>
+                <strong>${escapeHtml(item.name)}</strong>
+              </div>
+            </div>
+            <div class="brpg-shop-stats">
+              <div class="main">${stLbl.icon} ${stLbl.label}: <b>+${formatStatValue(slot.mainStat, item.mainValue)}</b></div>
+              ${(item.substats || [])
+                .map((s) => `<div>• ${STAT_LABELS[s.key]?.label || s.key}: +${formatStatValue(s.key, s.value)}</div>`)
+                .join('')}
+            </div>
+            ${
+              item.specialPassive
+                ? `<div class="brpg-shop-passive">${escapeHtml(item.specialPassive.label)}</div>`
+                : `<div class="brpg-shop-set">✨ Kích hoạt Bộ 2/4 món SR+</div>`
+            }
+            <div class="brpg-shop-foot">
+              <button type="button" class="brpg-btn-enter-boss sm ${canAfford ? '' : 'muted'}" data-buy-shop="${item.shopId}">
+                🔥 Mua (${fmtNum(item.priceSouls)} Hồn Boss)
+              </button>
+            </div>
+          </div>
+        `;
+        })
+        .join('');
+    }
+
+    return `
+      <div class="brpg-tab-container">
+        <div class="brpg-tab-header">
+          <div class="brpg-filter-row">
+            <button type="button" class="brpg-filter-chip ${this.shopTab === 'sr' ? 'active' : ''}" data-shop-tab="sr">💜 Trang Bị SR (Tím)</button>
+            <button type="button" class="brpg-filter-chip ${this.shopTab === 'ssr' ? 'active' : ''}" data-shop-tab="ssr">👑 Thần Binh SSR (Vàng Cam)</button>
+            <button type="button" class="brpg-filter-chip ${this.shopTab === 'consumable' ? 'active' : ''}" data-shop-tab="consumable">💎 Vật Phẩm & Chuyển Chức</button>
+          </div>
+          <div class="brpg-shop-note">
+            🔒 100% giao dịch bằng <strong>🔥 Hồn Boss</strong> (Tách biệt hoàn toàn với Cờ Cá Ngựa)
+            ${
+              (prof.classChangeCards || 0) > 0
+                ? `<button id="brpg-open-class-card" type="button" class="brpg-btn-shop-cta sm" style="margin-left:8px;">📜 Dùng Thẻ Chuyển Chức (${prof.classChangeCards})</button>`
+                : ''
+            }
+          </div>
+        </div>
+        <div class="brpg-shop-grid">${itemsHtml}</div>
+      </div>
+    `;
+  }
+
+  buildInspectModalHtml(prof) {
+    const m = this.inspectModal;
+    let item = null;
+    if (m.targetType === 'equipped') {
+      item = prof.equipped?.[m.slot] || null;
+    } else {
+      item = (prof.inventory || []).find((it) => it?.uid === m.uid) || null;
+    }
+
+    const slotDef = EQUIP_SLOTS[item?.slot || m.slot] || EQUIP_SLOTS.weapon;
+    const bagCandidates = (prof.inventory || []).filter((it) => it?.slot === slotDef.id);
+
+    if (!item) {
+      return `
+        <div id="brpg-modal-bg" class="brpg-modal-overlay">
+          <div class="brpg-panel brpg-modal-card">
+            <div class="brpg-modal-head">
+              <strong>${slotDef.icon} Ô ${slotDef.name} (Đang Trống)</strong>
+              <button id="brpg-modal-close" type="button" class="brpg-btn-ghost">✕</button>
+            </div>
+            ${
+              bagCandidates.length === 0
+                ? `<p class="brpg-empty-mini">Chưa có ${slotDef.name} nào trong túi. Hãy đánh Boss để rơi đồ N/R hoặc mua SR/SSR trong Shop Boss Riêng!</p>`
+                : `<div class="brpg-cand-list">
+                    ${bagCandidates
+                      .map((c) => {
+                        const r = ITEM_RARITIES[c.rarity] || ITEM_RARITIES.N;
+                        return `<div class="brpg-cand-row" style="border-color:${r.border};">
+                          <div>
+                            <strong style="color:${r.color};">[${c.rarity}] ${escapeHtml(c.name)} ${c.enhanceLevel > 0 ? `+${c.enhanceLevel}` : ''}</strong>
+                            <div>${STAT_LABELS[slotDef.mainStat].icon} +${formatStatValue(slotDef.mainStat, getItemEffectiveMainValue(c))}</div>
+                          </div>
+                          <button type="button" class="brpg-btn-enter-boss sm" data-equip-uid="${c.uid}">⚔️ Mặc Ngay</button>
+                        </div>`;
+                      })
+                      .join('')}
+                  </div>`
+            }
+          </div>
+        </div>
+      `;
+    }
+
+    const rar = ITEM_RARITIES[item.rarity] || ITEM_RARITIES.N;
+    const enhCost = getEnhanceCost(item);
+    const salvageRew = getSalvageReward(item);
+    const effMain = getItemEffectiveMainValue(item);
+    const currentEq = m.targetType === 'inventory' ? prof.equipped?.[item.slot] : null;
+    const diffVal = currentEq ? effMain - getItemEffectiveMainValue(currentEq) : null;
+
+    return `
+      <div id="brpg-modal-bg" class="brpg-modal-overlay">
+        <div class="brpg-panel brpg-modal-card" style="border-color:${rar.border}; box-shadow:0 0 28px ${rar.glow};">
+          <div class="brpg-modal-head">
+            <div>
+              <span style="color:${rar.color}; font-weight:900;">[${item.rarity} • ${rar.name}]</span>
+              <strong>${slotDef.icon} ${escapeHtml(item.name)} ${item.enhanceLevel > 0 ? `<span style="color:#fde047;">+${item.enhanceLevel}</span>` : ''}</strong>
+            </div>
+            <button id="brpg-modal-close" type="button" class="brpg-btn-ghost">✕</button>
+          </div>
+
+          <div class="brpg-modal-stats">
+            <div class="main">
+              ${STAT_LABELS[slotDef.mainStat].icon} ${slotDef.mainLabel}:
+              <b>+${formatStatValue(slotDef.mainStat, effMain)}</b>
+              ${
+                diffVal !== null
+                  ? `<span style="margin-left:8px; color:${diffVal >= 0 ? '#6ee7b7' : '#fca5a5'};">(${diffVal >= 0 ? '+' : ''}${formatStatValue(slotDef.mainStat, diffVal)} so với đồ đang mặc)</span>`
+                  : ''
+              }
+            </div>
+            ${(item.substats || [])
+              .map((s) => `<div>• ${STAT_LABELS[s.key]?.icon || ''} ${STAT_LABELS[s.key]?.label || s.key}: <b>+${formatStatValue(s.key, s.value)}</b></div>`)
+              .join('')}
+            ${item.specialPassive ? `<div class="brpg-shop-passive" style="margin-top:8px;">${escapeHtml(item.specialPassive.label)}</div>` : ''}
+          </div>
+
+          <div class="brpg-modal-enh-box">
+            ${
+              enhCost.isMax
+                ? `<div style="color:#fde047; font-weight:900;">👑 ĐÃ CƯỜNG HÓA TỐI ĐA (+15)</div>`
+                : `<div>🔨 Cường Hóa lên <strong>+${(item.enhanceLevel || 0) + 1}</strong> (Tỷ lệ: <b>${enhCost.successRate}%</b> — thất bại không mất đồ)</div>
+                   <button id="brpg-do-enhance" type="button" class="brpg-btn-enter-boss sm">
+                     🔨 Đập Đồ (${enhCost.stones} 💎 + ${enhCost.souls} 🔥)
+                   </button>`
+            }
+          </div>
+
+          <div class="brpg-modal-foot">
+            ${
+              m.targetType === 'equipped'
+                ? `<button id="brpg-do-unequip" type="button" class="brpg-btn-ghost">⬇️ Tháo Vào Túi</button>`
+                : `<button type="button" class="brpg-btn-enter-boss sm" data-equip-uid="${item.uid}">⚔️ Trang Bị</button>
+                   <button id="brpg-do-salvage" type="button" class="brpg-btn-ghost">♻️ Tách (+${salvageRew.bossSouls}🔥 +${salvageRew.enhanceStones}💎)</button>`
+            }
+          </div>
+
+          ${
+            m.targetType === 'equipped' && bagCandidates.length > 0
+              ? `<div class="brpg-divider-title" style="margin-top:12px;">ĐỒ CÙNG Ô TRONG TÚI (${bagCandidates.length})</div>
+                 <div class="brpg-cand-list">
+                  ${bagCandidates
+                    .slice(0, 6)
+                    .map((c) => {
+                      const cr = ITEM_RARITIES[c.rarity] || ITEM_RARITIES.N;
+                      return `<div class="brpg-cand-row" style="border-color:${cr.border};">
+                        <span style="color:${cr.color};">[${c.rarity}] ${escapeHtml(c.name)} ${c.enhanceLevel > 0 ? `+${c.enhanceLevel}` : ''} (+${formatStatValue(slotDef.mainStat, getItemEffectiveMainValue(c))})</span>
+                        <button type="button" class="brpg-btn-enter-boss sm" data-equip-uid="${c.uid}">Đổi</button>
+                      </div>`;
+                    })
+                    .join('')}
+                 </div>`
+              : ''
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  bindHubEvents() {
+    this.mountEl.querySelectorAll('.brpg-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audioManager.play('click');
+        this.hubTab = btn.dataset.tab;
+        this.renderHubView();
+      });
+    });
+
+    this.mountEl.querySelector('#brpg-goto-shop')?.addEventListener('click', () => {
+      audioManager.play('click');
+      this.hubTab = 'shop';
+      this.shopTab = 'ssr';
+      this.renderHubView();
+    });
+
+    this.mountEl.querySelector('#brpg-enter-boss')?.addEventListener('click', () => {
+      audioManager.play('click');
+      this.viewMode = 'battle';
+      this.mountedBattleDom = false;
+      this.renderCurrentView();
+    });
+
+    this.mountEl.querySelector('#brpg-open-class-card')?.addEventListener('click', () => {
+      audioManager.play('click');
+      this.isClassCardMode = true;
+      this.previewClassId = this.state.rpgProfile?.classId || 'knight';
+      this.viewMode = 'class_select';
+      this.renderCurrentView();
+    });
+
+    this.mountEl.querySelectorAll('[data-eq-slot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audioManager.play('click');
+        this.inspectModal = { targetType: 'equipped', slot: btn.dataset.eqSlot, uid: null };
+        this.renderHubView();
+      });
+    });
+
+    this.mountEl.querySelectorAll('[data-bag-uid]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audioManager.play('click');
+        this.inspectModal = { targetType: 'inventory', slot: null, uid: btn.dataset.bagUid };
+        this.renderHubView();
+      });
+    });
+
+    this.mountEl.querySelectorAll('[data-bag-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.bagFilter = btn.dataset.bagFilter;
+        this.renderHubView();
+      });
+    });
+
+    this.mountEl.querySelector('#brpg-salvage-all-n')?.addEventListener('click', () => {
+      this.handleSalvage({ mode: 'all_n' });
+    });
+
+    this.mountEl.querySelectorAll('[data-shop-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audioManager.play('click');
+        this.shopTab = btn.dataset.shopTab;
+        this.renderHubView();
+      });
+    });
+
+    this.mountEl.querySelectorAll('[data-up-skill]').forEach((btn) => {
+      btn.addEventListener('click', () => this.handleUpgradeSkill(btn.dataset.upSkill));
+    });
+
+    this.mountEl.querySelectorAll('[data-buy-shop]').forEach((btn) => {
+      btn.addEventListener('click', () => this.handleBuyShopItem(btn.dataset.buyShop));
+    });
+
+    // Modal Inspect events
+    this.mountEl.querySelector('#brpg-modal-close')?.addEventListener('click', () => {
+      this.inspectModal = null;
+      this.renderHubView();
+    });
+    this.mountEl.querySelector('#brpg-modal-bg')?.addEventListener('click', (e) => {
+      if (e.target.id === 'brpg-modal-bg') {
+        this.inspectModal = null;
+        this.renderHubView();
+      }
+    });
+    this.mountEl.querySelectorAll('[data-equip-uid]').forEach((btn) => {
+      btn.addEventListener('click', () => this.handleEquipItem(btn.dataset.equipUid));
+    });
+    this.mountEl.querySelector('#brpg-do-unequip')?.addEventListener('click', () => {
+      if (this.inspectModal?.slot) this.handleUnequipSlot(this.inspectModal.slot);
+    });
+    this.mountEl.querySelector('#brpg-do-enhance')?.addEventListener('click', () => {
+      if (this.inspectModal) this.handleEnhanceItem(this.inspectModal);
+    });
+    this.mountEl.querySelector('#brpg-do-salvage')?.addEventListener('click', () => {
+      if (this.inspectModal?.uid) this.handleSalvage({ uid: this.inspectModal.uid });
+    });
+
+    // Dev test buttons
+    this.mountEl.querySelector('#brpg-dev-souls')?.addEventListener('click', () => this.handleDevAddSouls());
+    this.mountEl.querySelector('#brpg-dev-kill')?.addEventListener('click', () => this.handleDevKillBoss());
+    this.mountEl.querySelector('#st-close-vm')?.addEventListener('click', () => {
+      this.victoryModalReport = null;
+      this.renderHubView();
+    });
+  }
+
+  // ===== MÀN HÌNH 3: SÂN KHẤU ĐÁNH BOSS 2.5D (60 FPS CANVAS 2D) =====
+  renderBattleStage() {
+    if (this.mountedBattleDom && this.arena25d) {
+      this.updateBattleHudDom();
+      return;
+    }
+
+    const prof = this.state.rpgProfile;
+    const stats = this.state.computedStats || computeBossCharacterStats(prof);
+    const cls = BOSS_CLASSES[prof.classId] || BOSS_CLASSES.knight;
+    const boss = this.state.boss || {};
+
+    this.mountEl.innerHTML = `
+      <div class="st-3d-wrapper st-25d-wrapper">
+        <div id="st-25d-canvas-host" class="st-3d-canvas-host"></div>
+        <div id="st-h5-cutin" class="st-h5-cutin hidden"></div>
+
+        <!-- GÓC TRÊN TRÁI: VỀ SẢNH NHÂN VẬT + TOP 5 DPS GỌN -->
+        <div class="brpg-battle-topleft">
+          <button id="brpg-back-hub" type="button" class="st-hud-chip-btn">⬅️ Nhân Vật & Đồ</button>
+          <div class="st-hud-dps-box">
+            <div class="st-c5-title">🔥 TOP 5 DPS ĐỢT NÀY</div>
+            <div id="st-corner-top5" class="st-c5-list"></div>
+          </div>
+          <div id="st-combo-box" class="st-combo-box inline hidden">
+            <div class="st-combo-lbl">COMBO</div>
+            <div id="st-combo-num" class="st-combo-num">x2</div>
+          </div>
+        </div>
+
+        <div id="st-3d-callout" class="st-arena-callout"></div>
+        <div id="st-3d-toast" class="st-3d-toast"></div>
+
+        <!-- HUD TRÊN GIỮA: THANH HP ĐA TẦNG + GIÁP + 1 HUY HIỆU VỠ GIÁP -->
+        <div class="st-hud-boss-top st-h5-boss-hud">
+          <div class="st-hud-boss-title">
+            <strong id="st-hud-bname">🐉 ${escapeHtml(boss.bossName || 'Ma Vương Dung Nham')} — LV.${boss.bossLevel || 1}</strong>
+            <span id="st-hud-raiders" class="st-raiders-chip">👥 ${Math.max(1, boss.activeRaiders || 1)}</span>
+          </div>
+          <div class="st-bar-track hp st-arena-hp st-h5-hp-track">
+            <div class="st-h5-hp-layer-gold"></div>
+            <div id="st-hp-fill" class="st-bar-fill hp st-h5-hp-fill" style="width:100%"></div>
+            <div class="st-h5-hp-ticks"></div>
+            <span id="st-hp-text" class="st-bar-inner-txt">-- / -- HP</span>
+          </div>
+          <div class="st-bar-track armor st-arena-armor st-h5-armor-track">
+            <div id="st-armor-fill" class="st-bar-fill armor" style="width:100%"></div>
+            <span id="st-armor-text" class="st-bar-inner-txt sm">🛡️ Giáp: 100/100</span>
+          </div>
+          <div class="st-hud-status-row">
+            <span id="st-broken-banner" class="st-mini-tag break hidden">💥 VỠ GIÁP x1.8!</span>
+            <span id="st-debuff-banner" class="st-mini-tag break hidden">🔱 -20% THỦ BOSS</span>
+            <span id="st-server-buff" class="st-mini-tag buff hidden">⚡ +20% ST TOÀN ĐỘI</span>
+            <span id="st-aoe-banner" class="st-mini-tag aoe hidden">⚠️ BẤM NÉ ĐÒN (SPACE)!</span>
+            <span id="st-respawn-banner" class="st-mini-tag respawn hidden">💀 Boss hồi sinh sau 25s</span>
+          </div>
+        </div>
+
+        <!-- GÓC TRÊN PHẢI: HỒN BOSS + TEST DEV -->
+        <div class="st-hud-topright">
+          <div class="st-hud-menu-btns">
+            <span class="brpg-cur-pill souls sm">🔥 <b id="st-battle-souls">${fmtNum(prof.bossSouls)}</b></span>
+            <button id="st-battle-shop" type="button" class="st-hud-chip-btn">💎 Shop Boss</button>
+            ${
+              this.isDevMode
+                ? `<button id="st-dev-souls" type="button" class="st-hud-chip-btn dev">⚡ +2000 🔥</button>
+                   <button id="st-dev-aoe" type="button" class="st-hud-chip-btn dev">☄️ Test Thiên Thạch</button>
+                   <button id="st-dev-kill" type="button" class="st-hud-chip-btn dev">💀 Test Rơi Đồ</button>`
+                : ''
+            }
+          </div>
+        </div>
+
+        <div id="st-stun-banner" class="st-3d-stun-pill hidden">⚡ ĐANG BỊ CHOÁNG!</div>
+
+        <!-- GÓC DƯỚI TRÁI: CLASS ĐANG ĐÁNH + AUTO -->
+        <div class="st-hud-bottomleft st-h5-bottomleft">
+          <div class="st-h5-hero-card" id="brpg-battle-hero-card">
+            <img src="${cls.image}" alt="" class="st-h5-hero-thumb" />
+            <div class="st-h5-hero-meta">
+              <strong>${escapeHtml(cls.name)} • Lv.${prof.level}</strong>
+              <span>⚔️ LC ${fmtNum(stats.combatPower)} • ${stats.auraTier !== 'NONE' ? `✨ ${stats.auraTier}` : 'Chuẩn'}</span>
+            </div>
+          </div>
+          <div class="st-h5-auto-row">
+            <button id="st-btn-auto" type="button" class="st-h5-auto-btn">🤖 AUTO: TẮT</button>
+            <div class="st-pc-hints">J: Đánh • Q: Chiêu 1 • Space: Né • R: Tuyệt Kỹ</div>
+          </div>
+        </div>
+
+        <!-- GÓC DƯỚI PHẢI: 4 NÚT KỸ NĂNG CHIẾN ĐẤU (NÉ / CHIÊU 1 / ULTI / ĐÁNH) -->
+        <div class="st-hud-bottomright st-h5-bottomright brpg-4btn-cluster">
+          <button id="st-moba-dash" type="button" class="st-moba-btn dash">
+            <span class="st-mb-ico">🛡️</span>
+            <span class="st-mb-lbl">NÉ ĐÒN</span>
+            <small id="st-dash-cd" class="st-mb-cd">Space</small>
+          </button>
+          <button id="st-moba-s1" type="button" class="st-moba-btn skill1">
+            <span class="st-mb-ico">${cls.skills.skill1.icon}</span>
+            <span class="st-mb-lbl">CHIÊU 1</span>
+            <small id="st-s1-cd" class="st-mb-cd">Q</small>
+          </button>
+          <button id="st-moba-skill" type="button" class="st-moba-btn skill">
+            <div id="st-skill-fill" class="st-skill-rage-fill" style="height:0%"></div>
+            <span class="st-mb-ico">${cls.skills.ulti.icon}</span>
+            <span class="st-mb-lbl">TUYỆT KỸ</span>
+            <small id="st-skill-rage" class="st-mb-cd">0%</small>
+          </button>
+          <button id="st-moba-attack" type="button" class="st-moba-btn attack">
+            <span class="st-mb-ico">${cls.skills.basic.icon}</span>
+            <span class="st-mb-lbl">ĐÁNH</span>
+            <small id="st-atk-cd" class="st-mb-cd">J</small>
+          </button>
+        </div>
+
+        <div id="st-victory-overlay" class="st-victory-modal hidden"></div>
+      </div>
+    `;
+
+    this.mountedBattleDom = true;
+    this.initBattleEngine();
+    this.bindBattleEvents();
+    this.updateBattleHudDom();
+    this.renderVictoryOverlay();
+  }
+
+  initBattleEngine() {
+    const host = this.mountEl?.querySelector('#st-25d-canvas-host');
+    if (!host) return;
+    this.disposeArena();
+
+    const prof = this.state.rpgProfile;
+    const stats = this.state.computedStats || computeBossCharacterStats(prof);
+    this.arena25d = new SuThiArena25D(host, {
+      myPlayerId: this.myPlayerId,
+      myDisplayName: this.myDisplayName || 'Chiến Binh',
+      initialClassId: prof.classId || 'knight',
+      initialAuraTier: stats.auraTier || 'NONE',
+      onRequestAction: (type) => this.handleAttack(type),
+      onDash: () => audioManager.play('cong_khong_gian'),
+      onUltimateCutIn: (style, ev) => this.playUltimateCutIn(style, ev),
+      onComboChange: (count) => this.updateComboBadge(count),
+      onPerfectDodge: async (aoeId) => {
+        audioManager.play('bat_quai');
+        this.showCenterCallout('⚡ NÉ HOÀN HẢO! +30 NỘ!', 'buff');
+        const res = await this.handlers.onPerfectDodge3D?.(aoeId);
+        if (res?.ok && res.combat && this.state) {
+          this.state.combat = res.combat;
+          this.updateBattleHudDom();
+        }
+      },
+      onAoeHit: async (aoeId) => {
+        audioManager.play('thien_thach');
+        this.localStunUntilMs = Date.now() + 2600;
+        const res = await this.handlers.onAoeStun3D?.(aoeId);
+        if (res?.ok && res.combat && this.state) {
+          this.state.combat = res.combat;
+          this.syncBossTimersFromState(null, res.combat);
+        }
+      },
+    });
+
+    this.arena25d.setAutoAttack(this.autoAttackEnabled);
+    this.arena25d.syncPlayersList(this.players);
+    this.syncArenaBossFlags();
+  }
+
+  bindBattleEvents() {
+    this.mountEl.querySelector('#brpg-back-hub')?.addEventListener('click', () => {
+      audioManager.play('click');
+      this.autoAttackEnabled = false;
+      this.viewMode = 'hub';
+      this.hubTab = 'character';
+      this.renderCurrentView();
+    });
+    this.mountEl.querySelector('#brpg-battle-hero-card')?.addEventListener('click', () => {
+      audioManager.play('click');
+      this.autoAttackEnabled = false;
+      this.viewMode = 'hub';
+      this.hubTab = 'character';
+      this.renderCurrentView();
+    });
+    this.mountEl.querySelector('#st-battle-shop')?.addEventListener('click', () => {
+      audioManager.play('click');
+      this.autoAttackEnabled = false;
+      this.viewMode = 'hub';
+      this.hubTab = 'shop';
+      this.renderCurrentView();
+    });
+
+    this.mountEl.querySelector('#st-moba-attack')?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.arena25d?.triggerBasic();
+    });
+    this.mountEl.querySelector('#st-moba-s1')?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.arena25d?.triggerSkill1();
+    });
+    this.mountEl.querySelector('#st-moba-dash')?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.arena25d?.triggerDash();
+    });
+    this.mountEl.querySelector('#st-moba-skill')?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.arena25d?.triggerUlti();
+    });
+
+    this.mountEl.querySelector('#st-btn-auto')?.addEventListener('click', () => {
+      audioManager.play('click');
+      this.autoAttackEnabled = !this.autoAttackEnabled;
+      this.arena25d?.setAutoAttack(this.autoAttackEnabled);
+      this.updateBattleHudDom();
+    });
+
+    this.mountEl.querySelector('#st-dev-souls')?.addEventListener('click', () => this.handleDevAddSouls());
+    this.mountEl.querySelector('#st-dev-kill')?.addEventListener('click', () => this.handleDevKillBoss());
+    this.mountEl.querySelector('#st-dev-aoe')?.addEventListener('click', async () => {
+      const res = await this.handlers.onDevTriggerEnrage?.();
+      if (res?.ok) this.setMessage(res.message, false);
+      else if (res?.error) this.setMessage(res.error, true);
+    });
+  }
+
   playUltimateCutIn(style, _ev) {
     const cutin = this.mountEl?.querySelector('#st-h5-cutin');
     if (!cutin || !style) return;
@@ -451,274 +1532,20 @@ export class SuThiRealmUI {
     }, 1700);
   }
 
-  // ===== RENDER FULL-VIEW 2.5D H5 STAGE (CHỈ DỰNG 1 LẦN ĐỂ GIỮ 60 FPS) =====
-  renderShell() {
-    if (!this.mountEl) return;
-
-    if (!this.isLoggedIn) {
-      this.disposeArena();
-      this.mountedStageDom = false;
-      this.mountEl.innerHTML = `
-        <div class="glass st-login-box">
-          <img src="/images/suthi_boss_dragon.png" alt="Ma Vương Dung Nham" class="st-login-boss-art" style="object-fit:contain; background:radial-gradient(circle, rgba(239,68,68,0.28), rgba(15,6,5,0.9));" />
-          <h3>🔥 CHIẾN TRƯỜNG 2.5D H5 — SĂN MA VƯƠNG DUNG NHAM</h3>
-          <p>Đăng nhập để dàn trận đội hình <strong>Hiệp Sĩ Hỏa Long</strong>, <strong>Cuồng Chiến Quyền Lửa</strong> & <strong>Cung Thủ Lôi Long</strong>, tung Tuyệt Kỹ thư pháp toàn màn hình và hợp lực hạ Boss Thế Giới cùng toàn server!</p>
-          <button id="st-btn-login" type="button" class="btn btn-gold">🔑 Đăng nhập ngay</button>
-        </div>
-      `;
-      this.mountEl.querySelector('#st-btn-login')?.addEventListener('click', () => {
-        this.handlers.onRequireLogin?.();
-      });
-      return;
-    }
-
-    if (!this.state) {
-      this.mountedStageDom = false;
-      this.mountEl.innerHTML = `
-        <div class="glass st-login-box">
-          <p>${
-            this.loadError
-              ? `⚠️ ${escapeHtml(this.loadError)}`
-              : '🌋 Đang khởi tạo Sân Khấu 2.5D Hỏa Ngục...'
-          }</p>
-          ${
-            this.loadError
-              ? '<button id="st-btn-retry" type="button" class="btn btn-gold">🔄 Thử tải lại</button>'
-              : ''
-          }
-        </div>
-      `;
-      this.mountEl.querySelector('#st-btn-retry')?.addEventListener('click', () => this.openAndLoad());
-      return;
-    }
-
-    if (this.mountedStageDom && this.arena25d) {
-      this.updateLiveHudDom();
-      return;
-    }
-
-    const boss = this.state.boss || {};
-    const stats = this.state.stats || calculateSuthiStats(this.state.profile);
-    const activePortrait = CLASS_PORTRAIT_IMG[stats.classId] || CLASS_PORTRAIT_IMG.cavalry;
-
-    this.mountEl.innerHTML = `
-      <div class="st-3d-wrapper st-25d-wrapper">
-        <!-- FULL-VIEW HTML5 CANVAS 2.5D H5 BATTLE STAGE -->
-        <div id="st-25d-canvas-host" class="st-3d-canvas-host"></div>
-
-        <!-- CUT-IN TUYỆT KỸ THƯ PHÁP TOÀN MÀN HÌNH -->
-        <div id="st-h5-cutin" class="st-h5-cutin hidden"></div>
-
-        <!-- BỘ ĐẾM COMBO RỰC LỬA GÓC TRÁI -->
-        <div id="st-combo-box" class="st-combo-box hidden">
-          <div class="st-combo-lbl">COMBO</div>
-          <div id="st-combo-num" class="st-combo-num">x2</div>
-          <div class="st-combo-sub">LIÊN KÍCH HỎA NGỤC</div>
-        </div>
-
-        <div id="st-3d-callout" class="st-arena-callout"></div>
-        <div id="st-3d-toast" class="st-3d-toast"></div>
-
-        <!-- HUD TRÊN GIỮA: THANH HP ĐA TẦNG & GIÁP MA VƯƠNG (CHỈ 1 HUY HIỆU VỠ GIÁP) -->
-        <div class="st-hud-boss-top st-h5-boss-hud">
-          <div class="st-hud-boss-title">
-            <strong id="st-hud-bname">🐉 ${escapeHtml(boss.bossName || 'Ma Vương Dung Nham')} — LV.${boss.bossLevel || 1}</strong>
-            <span id="st-hud-raiders" class="st-raiders-chip">👥 ${Math.max(1, boss.activeRaiders || 1)}</span>
-          </div>
-          <div class="st-bar-track hp st-arena-hp st-h5-hp-track">
-            <div class="st-h5-hp-layer-gold"></div>
-            <div id="st-hp-fill" class="st-bar-fill hp st-h5-hp-fill" style="width:100%"></div>
-            <div class="st-h5-hp-ticks"></div>
-            <span id="st-hp-text" class="st-bar-inner-txt">-- / -- HP</span>
-          </div>
-          <div class="st-bar-track armor st-arena-armor st-h5-armor-track">
-            <div id="st-armor-fill" class="st-bar-fill armor" style="width:100%"></div>
-            <span id="st-armor-text" class="st-bar-inner-txt sm">🛡️ Giáp: 100/100</span>
-          </div>
-          <div class="st-hud-status-row">
-            <span id="st-broken-banner" class="st-mini-tag break hidden">💥 VỠ GIÁP x1.8!</span>
-            <span id="st-server-buff" class="st-mini-tag buff hidden">🏹 +20% ST TOÀN ĐỘI</span>
-            <span id="st-aoe-banner" class="st-mini-tag aoe hidden">⚠️ BẤM LỘN NÉ (SPACE)!</span>
-            <span id="st-respawn-banner" class="st-mini-tag respawn hidden">💀 Boss hồi sinh sau 25s</span>
-          </div>
-        </div>
-
-        <!-- HUD TRÊN PHẢI: MENU + TOP 5 DPS -->
-        <div class="st-hud-topright">
-          <div class="st-hud-menu-btns">
-            <button id="st-open-gear" type="button" class="st-hud-chip-btn">🛡️ Binh Chủng & Quân Trang</button>
-            <button id="st-open-milestones" type="button" class="st-hud-chip-btn">🎁 Rương <span id="st-ms-badge" class="st-badge-dot hidden">0</span></button>
-            <button id="st-open-lb" type="button" class="st-hud-chip-btn">🏆 BXH</button>
-            <button id="st-btn-harvest" type="button" class="st-hud-chip-btn">🌋 Hồn</button>
-            ${
-              this.isDevMode
-                ? `<button id="st-dev-souls" type="button" class="st-hud-chip-btn dev">⚡ +500 🔥</button>
-                   <button id="st-dev-aoe" type="button" class="st-hud-chip-btn dev">☄️ Test Thiên Thạch</button>`
-                : ''
-            }
-          </div>
-          <div class="st-hud-dps-box">
-            <div class="st-c5-title">🔥 TOP 5 DPS ĐỢT NÀY</div>
-            <div id="st-corner-top5" class="st-c5-list"></div>
-          </div>
-        </div>
-
-        <!-- CẢNH BÁO CHOÁNG -->
-        <div id="st-stun-banner" class="st-3d-stun-pill hidden">⚡ ĐANG BỊ CHOÁNG!</div>
-
-        <!-- GÓC DƯỚI TRÁI: THẺ CHIẾN BINH CHỦ LỰC + TỰ ĐỘNG ĐÁNH (H5) -->
-        <div class="st-hud-bottomleft st-h5-bottomleft">
-          <button id="st-hero-quick-card" type="button" class="st-h5-hero-card" title="Bấm để đổi Binh Chủng & nâng Quân Trang">
-            <img id="st-hero-quick-img" src="${activePortrait}" alt="" class="st-h5-hero-thumb" />
-            <div class="st-h5-hero-meta">
-              <strong id="st-hero-quick-name">${escapeHtml(stats.classDef.name)}</strong>
-              <span id="st-hero-quick-power">⚔️ LC ${fmtNum(stats.siegePower)}</span>
-            </div>
-          </button>
-          <div class="st-h5-auto-row">
-            <button id="st-btn-auto" type="button" class="st-h5-auto-btn">🤖 TỰ ĐÁNH: TẮT</button>
-            <div class="st-pc-hints">Click Boss / J: Đánh • Space: Lộn Né • K: Tuyệt Kỹ</div>
-          </div>
-        </div>
-
-        <!-- GÓC DƯỚI PHẢI: 3 NÚT HÀNH ĐỘNG SỬ THI (LỘN NÉ / TUYỆT KỸ / ĐÁNH) -->
-        <div class="st-hud-bottomright st-h5-bottomright">
-          <button id="st-moba-dash" type="button" class="st-moba-btn dash">
-            <span class="st-mb-ico">🛡️</span>
-            <span class="st-mb-lbl">LỘN NÉ</span>
-            <small id="st-dash-cd" class="st-mb-cd">Space</small>
-          </button>
-          <button id="st-moba-skill" type="button" class="st-moba-btn skill">
-            <div id="st-skill-fill" class="st-skill-rage-fill" style="height:0%"></div>
-            <span class="st-mb-ico">🔥</span>
-            <span id="st-skill-lbl" class="st-mb-lbl">TUYỆT KỸ</span>
-            <small id="st-skill-rage" class="st-mb-cd">0%</small>
-          </button>
-          <button id="st-moba-attack" type="button" class="st-moba-btn attack">
-            <span class="st-mb-ico">⚔️</span>
-            <span class="st-mb-lbl">ĐÁNH</span>
-            <small id="st-atk-cd" class="st-mb-cd">${stats.classDef.icon}</small>
-          </button>
-        </div>
-
-        <!-- NGĂN KÉO OVERLAY (QUÂN TRANG / BXH / RƯƠNG) -->
-        <div id="st-drawer-overlay" class="st-drawer-overlay hidden"></div>
-        <!-- BẢNG VINH DANH BOSS CHẾT -->
-        <div id="st-victory-overlay" class="st-victory-modal hidden"></div>
-      </div>
-    `;
-
-    this.mountedStageDom = true;
-    this.initArena25DEngine();
-    this.bindStageEvents();
-    this.updateLiveHudDom();
-  }
-
-  initArena25DEngine() {
-    const host = this.mountEl?.querySelector('#st-25d-canvas-host');
-    if (!host) return;
-    this.disposeArena();
-
-    const prof = this.state?.profile || {};
-    this.arena25d = new SuThiArena25D(host, {
-      myPlayerId: this.myPlayerId,
-      myDisplayName: this.myDisplayName || 'Chiến Binh',
-      initialClassId: prof.selectedClass || 'cavalry',
-      onRequestAction: (type) => this.handleAttack(type),
-      onDash: () => audioManager.play('cong_khong_gian'),
-      onRangeHint: (msg) => this.setMessage(msg, false),
-      onUltimateCutIn: (style, ev) => this.playUltimateCutIn(style, ev),
-      onComboChange: (count) => this.updateComboBadge(count),
-      onPerfectDodge: async (aoeId) => {
-        audioManager.play('bat_quai');
-        this.showCenterCallout('⚡ NÉ HOÀN HẢO! +NỘ CỰC ĐẠI!', 'buff');
-        const res = await this.handlers.onPerfectDodge3D?.(aoeId);
-        if (res?.ok && res.combat && this.state) {
-          this.state.combat = res.combat;
-          this.updateLiveHudDom();
-        }
-      },
-      onAoeHit: async (aoeId) => {
-        audioManager.play('thien_thach');
-        this.localStunUntilMs = Date.now() + 3000;
-        const res = await this.handlers.onAoeStun3D?.(aoeId);
-        if (res?.ok && res.combat && this.state) {
-          this.state.combat = res.combat;
-          this.syncBossTimersFromState(null, res.combat);
-        }
-      },
-    });
-
-    this.arena25d.setAutoAttack(this.autoAttackEnabled);
-    this.arena25d.syncPlayersList(this.players);
-    this.syncArenaBossFlags();
-  }
-
-  bindStageEvents() {
-    // 3 nút hành động H5
-    this.mountEl.querySelector('#st-moba-attack')?.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      this.arena25d?.triggerAttack();
-    });
-    this.mountEl.querySelector('#st-moba-dash')?.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      this.arena25d?.triggerDash();
-    });
-    this.mountEl.querySelector('#st-moba-skill')?.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      this.arena25d?.triggerSkill();
-    });
-
-    // Thẻ nhanh Binh Chủng & nút Tự Động Đánh
-    this.mountEl.querySelector('#st-hero-quick-card')?.addEventListener('click', () => {
-      this.openOverlayDrawer('gear');
-    });
-    this.mountEl.querySelector('#st-btn-auto')?.addEventListener('click', () => {
-      audioManager.play('click');
-      this.autoAttackEnabled = !this.autoAttackEnabled;
-      this.arena25d?.setAutoAttack(this.autoAttackEnabled);
-      this.updateLiveHudDom();
-    });
-
-    // Các nút ngăn kéo HUD trên phải
-    this.mountEl.querySelector('#st-open-gear')?.addEventListener('click', () => this.openOverlayDrawer('gear'));
-    this.mountEl.querySelector('#st-open-milestones')?.addEventListener('click', () => this.openOverlayDrawer('milestones'));
-    this.mountEl.querySelector('#st-open-lb')?.addEventListener('click', () => this.openOverlayDrawer('leaderboard'));
-    this.mountEl.querySelector('#st-btn-harvest')?.addEventListener('click', () => this.handleQuickHarvest());
-
-    // Dev test buttons (?dev=1)
-    this.mountEl.querySelector('#st-dev-souls')?.addEventListener('click', async () => {
-      const res = await this.handlers.onDevAddSouls?.(500);
-      if (res?.ok) {
-        audioManager.play('realm_harvest');
-        if (res.multiverse) this.state.multiverse = res.multiverse;
-        this.setMessage(res.message, false);
-        if (this.openDrawer) this.renderDrawerModal();
-      }
-    });
-    this.mountEl.querySelector('#st-dev-aoe')?.addEventListener('click', async () => {
-      const res = await this.handlers.onDevTriggerEnrage?.();
-      if (res?.ok) {
-        this.setMessage(res.message, false);
-      } else if (res?.error) {
-        this.setMessage(res.error, true);
-      }
-    });
-  }
-
-  // ===== CẬP NHẬT HUD NHẸ 90MS (KHÔNG BAO GIỜ XÂY LẠI CANVAS 3D) =====
-  updateLiveHudDom() {
-    if (!this.state || !this.mountedStageDom || !this.mountEl) return;
+  updateBattleHudDom() {
+    if (!this.state || !this.mountedBattleDom || !this.mountEl) return;
     const now = Date.now();
     const boss = this.state.boss || {};
     const combat = this.state.combat || { rage: 0 };
-    const stats = this.state.stats || calculateSuthiStats(this.state.profile);
+    const prof = this.state.rpgProfile || {};
 
-    // Boss title & HP/Armor
     const bNameEl = this.mountEl.querySelector('#st-hud-bname');
-    if (bNameEl) bNameEl.textContent = `🌋 ${boss.bossName || 'Ma Vương Dung Nham'} — LV.${boss.bossLevel || 1}`;
+    if (bNameEl) bNameEl.textContent = `🐉 ${boss.bossName || 'Ma Vương Dung Nham'} — LV.${boss.bossLevel || 1}`;
     const rEl = this.mountEl.querySelector('#st-hud-raiders');
     if (rEl) rEl.textContent = `👥 ${Math.max(this.players.length || 1, boss.activeRaiders || 1)} chiến binh`;
+
+    const soulsEl = this.mountEl.querySelector('#st-battle-souls');
+    if (soulsEl) soulsEl.textContent = fmtNum(prof.bossSouls || 0);
 
     const hpPct = boss.maxHp > 0 ? Math.max(0, Math.min(100, (boss.currentHp / boss.maxHp) * 100)) : 0;
     const hpFill = this.mountEl.querySelector('#st-hp-fill');
@@ -733,10 +1560,7 @@ export class SuThiRealmUI {
     const armorTxt = this.mountEl.querySelector('#st-armor-text');
     if (armorFill) armorFill.style.width = `${armorPct.toFixed(1)}%`;
     if (armorTxt) {
-      // Tránh lặp 2 dòng "VỠ GIÁP x1.8": thanh giáp chỉ hiển thị trị số giáp, huy hiệu VỠ GIÁP hiển thị gọn bên dưới
-      armorTxt.textContent = isBroken
-        ? `🛡️ Giáp Hắc Diện: 0/${boss.maxArmor ?? 100}`
-        : `🛡️ Giáp Hắc Diện: ${boss.currentArmor ?? 100}/${boss.maxArmor ?? 100}`;
+      armorTxt.textContent = `🛡️ Giáp Hắc Diện: ${isBroken ? 0 : boss.currentArmor ?? 100}/${boss.maxArmor ?? 100}`;
     }
 
     const brokenEl = this.mountEl.querySelector('#st-broken-banner');
@@ -745,11 +1569,18 @@ export class SuThiRealmUI {
       if (isBroken) brokenEl.textContent = `💥 VỠ GIÁP x1.8 (${(brokenLeftMs / 1000).toFixed(1)}s)`;
     }
 
+    const debuffLeftMs = Math.max(0, this.localDefDebuffUntilMs - now);
+    const debuffEl = this.mountEl.querySelector('#st-debuff-banner');
+    if (debuffEl) {
+      debuffEl.classList.toggle('hidden', debuffLeftMs <= 0);
+      if (debuffLeftMs > 0) debuffEl.textContent = `🔱 -20% THỦ BOSS (${(debuffLeftMs / 1000).toFixed(1)}s)`;
+    }
+
     const buffLeftMs = Math.max(0, this.localBuffUntilMs - now);
     const buffEl = this.mountEl.querySelector('#st-server-buff');
     if (buffEl) {
       buffEl.classList.toggle('hidden', buffLeftMs <= 0);
-      if (buffLeftMs > 0) buffEl.textContent = `🏹 +20% ST TOÀN ĐỘI (${(buffLeftMs / 1000).toFixed(1)}s)`;
+      if (buffLeftMs > 0) buffEl.textContent = `⚡ +20% ST TOÀN ĐỘI (${(buffLeftMs / 1000).toFixed(1)}s)`;
     }
 
     const aoeLeftMs = Math.max(0, this.activeAoeBannerUntilMs - now);
@@ -769,38 +1600,12 @@ export class SuThiRealmUI {
 
     this.syncArenaBossFlags();
 
-    // Unclaimed milestone dot
-    const unclaimed = (this.state.milestones || []).filter((m) => m.unlocked && !m.claimed).length;
-    const msBadge = this.mountEl.querySelector('#st-ms-badge');
-    if (msBadge) {
-      msBadge.classList.toggle('hidden', unclaimed <= 0);
-      msBadge.textContent = String(unclaimed);
-    }
-
-    // Harvest button cooldown
-    const hBtn = this.mountEl.querySelector('#st-btn-harvest');
-    if (hBtn) {
-      const hLeft = this.getHarvestCooldownLeft();
-      hBtn.disabled = hLeft > 0;
-      hBtn.textContent = hLeft > 0 ? `🌋 ${hLeft}s` : '🌋 Hồn';
-    }
-
-    // Thẻ chiến binh nhanh + nút Tự Đánh góc dưới trái
-    const heroImg = this.mountEl.querySelector('#st-hero-quick-img');
-    const heroName = this.mountEl.querySelector('#st-hero-quick-name');
-    const heroPower = this.mountEl.querySelector('#st-hero-quick-power');
-    const expectedSrc = CLASS_PORTRAIT_IMG[stats.classId] || CLASS_PORTRAIT_IMG.cavalry;
-    if (heroImg && heroImg.getAttribute('src') !== expectedSrc) heroImg.src = expectedSrc;
-    if (heroName) heroName.textContent = stats.classDef.name;
-    if (heroPower) heroPower.textContent = `⚔️ LC ${fmtNum(stats.siegePower)}`;
-
     const autoBtn = this.mountEl.querySelector('#st-btn-auto');
     if (autoBtn) {
       autoBtn.classList.toggle('active', this.autoAttackEnabled);
-      autoBtn.textContent = this.autoAttackEnabled ? '🤖 TỰ ĐÁNH: BẬT' : '🤖 TỰ ĐÁNH: TẮT';
+      autoBtn.textContent = this.autoAttackEnabled ? '🤖 AUTO: BẬT' : '🤖 AUTO: TẮT';
     }
 
-    // Stun pill + 3 Nút hành động H5
     const dashInfo = this.arena25d?.getDashState() || { cooldownLeft: 0, stunTimeLeft: 0, aoeActive: false };
     const stunLeftSec = Math.max(dashInfo.stunTimeLeft || 0, Math.max(0, this.localStunUntilMs - now) / 1000);
     const isStunned = stunLeftSec > 0.05;
@@ -810,11 +1615,18 @@ export class SuThiRealmUI {
       if (isStunned) stunEl.textContent = `⚡ BỊ CHOÁNG! (${stunLeftSec.toFixed(1)}s)`;
     }
 
-    const atkCdMs = Math.max(0, this.localCooldownUntilMs - now);
+    // 4 nút: Đánh (J), Chiêu 1 (Q), Né Đòn (Space), Tuyệt Kỹ (R)
+    const basicCdMs = Math.max(0, this.localBasicCdUntilMs - now);
     const atkBtn = this.mountEl.querySelector('#st-moba-attack');
     const atkCdEl = this.mountEl.querySelector('#st-atk-cd');
-    if (atkBtn) atkBtn.disabled = boss.status !== 'active' || isStunned || atkCdMs > 0 || this.busyAction;
-    if (atkCdEl) atkCdEl.textContent = atkCdMs > 0 ? `${(atkCdMs / 1000).toFixed(1)}s` : stats.classDef.icon;
+    if (atkBtn) atkBtn.disabled = boss.status !== 'active' || isStunned || basicCdMs > 0 || this.busyAction;
+    if (atkCdEl) atkCdEl.textContent = basicCdMs > 0 ? `${(basicCdMs / 1000).toFixed(1)}s` : 'J';
+
+    const s1CdMs = Math.max(0, this.localSkill1CdUntilMs - now);
+    const s1Btn = this.mountEl.querySelector('#st-moba-s1');
+    const s1CdEl = this.mountEl.querySelector('#st-s1-cd');
+    if (s1Btn) s1Btn.disabled = boss.status !== 'active' || isStunned || s1CdMs > 0 || this.busyAction;
+    if (s1CdEl) s1CdEl.textContent = s1CdMs > 0 ? `${(s1CdMs / 1000).toFixed(1)}s` : 'Q';
 
     const dashBtn = this.mountEl.querySelector('#st-moba-dash');
     const dashCdEl = this.mountEl.querySelector('#st-dash-cd');
@@ -834,23 +1646,23 @@ export class SuThiRealmUI {
       skillBtn.classList.toggle('ready', skillReady);
     }
     if (skillFill) skillFill.style.height = `${rage}%`;
-    if (skillRageEl) skillRageEl.textContent = skillReady ? 'SẴN SÀNG!' : `${rage}%`;
+    if (skillRageEl) skillRageEl.textContent = skillReady ? 'R • SẴN SÀNG!' : `${rage}%`;
 
-    // Top 5 DPS Corner
+    // Top 5 DPS góc trái
     const top5El = this.mountEl.querySelector('#st-corner-top5');
     if (top5El && Array.isArray(boss.topDamage)) {
       const top5 = boss.topDamage.slice(0, 5);
       if (top5.length === 0) {
-        top5El.innerHTML = `<div class="st-c5-empty">Bấm J / Click để tấn công Boss!</div>`;
+        top5El.innerHTML = `<div class="st-c5-empty">Bấm J / Click Boss để tấn công!</div>`;
       } else {
         top5El.innerHTML = top5
           .map((e) => {
-            const cls = SUTHI_CLASSES[e.classId] || SUTHI_CLASSES.cavalry;
+            const c = BOSS_CLASSES[e.classId] || BOSS_CLASSES.knight;
             const isMe = e.playerId === this.myPlayerId;
             return `
               <div class="st-c5-row ${isMe ? 'me' : ''}">
                 <span class="st-c5-rank">#${e.rank}</span>
-                <span class="st-c5-name">${cls.icon} ${escapeHtml(e.name)}</span>
+                <span class="st-c5-name">${c.icon} ${escapeHtml(e.name)}</span>
                 <strong>${fmtNum(e.damage)}</strong>
               </div>
             `;
@@ -860,221 +1672,67 @@ export class SuThiRealmUI {
     }
   }
 
-  // ===== OVERLAY DRAWER MODAL (QUÂN TRANG / BXH / RƯƠNG) =====
-  renderDrawerModal() {
-    const overlay = this.mountEl?.querySelector('#st-drawer-overlay');
-    if (!overlay) return;
-    if (!this.openDrawer) {
-      overlay.classList.add('hidden');
-      overlay.innerHTML = '';
-      return;
-    }
-
-    const stats = this.state.stats || calculateSuthiStats(this.state.profile);
-    const lavaSouls = this.state.multiverse?.lavaSouls ?? this.mvProfile?.lavaSouls ?? 0;
-
-    let title = '';
-    let contentHtml = '';
-    if (this.openDrawer === 'gear') {
-      title = `🛡️ Binh Chủng & Quân Trang • 🔥 ${fmtNum(lavaSouls)} Hồn Dung Nham`;
-      contentHtml = this.buildGearDrawerHtml(stats, lavaSouls);
-    } else if (this.openDrawer === 'milestones') {
-      title = `🎁 Rương Mốc Sát Thương Cá Nhân • Tổng ST: ${fmtNum(this.state.profile?.totalBossDamage || 0)}`;
-      contentHtml = this.buildMilestonesDrawerHtml();
-    } else {
-      title = '🏆 Bảng Chiến Thần Hỏa Ngục';
-      contentHtml = this.buildLeaderboardDrawerHtml();
-    }
-
-    overlay.classList.remove('hidden');
-    overlay.innerHTML = `
-      <div class="glass st-drawer-card">
-        <div class="st-drawer-head">
-          <strong>${title}</strong>
-          <button id="st-drawer-close" type="button" class="btn btn-ghost" style="padding:5px 11px; font-size:12px;">✕ Đóng (Quay lại Chiến Trường)</button>
-        </div>
-        <div class="st-drawer-body">${contentHtml}</div>
-      </div>
-    `;
-
-    overlay.querySelector('#st-drawer-close')?.addEventListener('click', () => {
-      this.openDrawer = null;
-      this.renderDrawerModal();
-    });
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) {
-        this.openDrawer = null;
-        this.renderDrawerModal();
-      }
-    });
-
-    overlay.querySelectorAll('.st-pick-class-btn').forEach((btn) => {
-      btn.addEventListener('click', () => this.handleSelectClass(btn.dataset.class));
-    });
-    overlay.querySelectorAll('.st-upgrade-btn').forEach((btn) => {
-      btn.addEventListener('click', () => this.handleUpgradeGear(btn.dataset.upg));
-    });
-    overlay.querySelectorAll('.st-claim-ms-btn').forEach((btn) => {
-      btn.addEventListener('click', () => this.handleClaimMilestone(btn.dataset.ms));
-    });
-  }
-
-  buildGearDrawerHtml(stats, lavaSouls) {
-    const prof = this.state.profile || {};
-    const costs = this.state.upgradeCosts || {
-      weapon: getSuthiUpgradeCost('weapon', prof.weaponLevel),
-      armor: getSuthiUpgradeCost('armor', prof.armorLevel),
-      siege: getSuthiUpgradeCost('siege', prof.siegeLevel),
-    };
-    const lvByKey = {
-      weapon: prof.weaponLevel || 1,
-      armor: prof.armorLevel || 1,
-      siege: prof.siegeLevel || 1,
-    };
+  buildVictoryLootModalHtml() {
+    const rep = this.victoryModalReport;
+    if (!rep) return '';
+    const myLoot = this.myPlayerId ? rep.rewardsByPlayer?.[this.myPlayerId] : null;
+    const drops = Array.isArray(myLoot?.drops) ? myLoot.drops : [];
 
     return `
-      <div class="st-gear-layout">
-        <div class="st-stats-banner">
-          <div class="st-stat-cell"><span>Lực Chiến</span><strong>${fmtNum(stats.siegePower)}</strong></div>
-          <div class="st-stat-cell"><span>Sát Thương</span><strong>${fmtNum(stats.baseDamage)}</strong></div>
-          <div class="st-stat-cell"><span>Bạo Kích</span><strong>${Math.round(stats.critChance * 100)}%</strong></div>
-          <div class="st-stat-cell"><span>Phá Giáp</span><strong>${stats.armorDamage} 🛡️</strong></div>
-          <div class="st-stat-cell"><span>Boss Đã Hạ</span><strong>${fmtNum(prof.bossKills || 0)} 💀</strong></div>
-          <div class="st-stat-cell"><span>Hồn Hiện Có</span><strong>${fmtNum(lavaSouls)} 🔥</strong></div>
-        </div>
+      <div class="st-victory-modal" style="display:flex;">
+        <div class="st-vm-card brpg-loot-card">
+          <img src="/images/boss_mode/boss_dragon.png" alt="Boss" style="width:92px; height:76px; object-fit:contain; border-radius:12px; border:2px solid #fde047; background:rgba(127,29,29,0.45);" />
+          <div class="st-vm-head">🏆 HẠ GỤC ${escapeHtml(rep.bossName)} LV.${rep.bossLevel}!</div>
+          <div class="st-vm-killer">⚔️ Kết Liễu: <strong>${escapeHtml(rep.killerName)}</strong></div>
 
-        <h4 class="st-section-title">⚔️ Chọn Binh Chủng (Đổi Ngay Tướng Chủ Lực Trên Sân 2.5D)</h4>
-        <div class="st-class-grid">
-          ${SUTHI_CLASS_LIST.map((c) => {
-            const active = stats.classId === c.id;
-            const imgSrc = CLASS_PORTRAIT_IMG[c.id] || CLASS_PORTRAIT_IMG.cavalry;
-            return `
-            <div class="st-class-card ${active ? 'active' : ''}">
-              <div class="st-class-art-wrap">
-                <img src="${imgSrc}" alt="${escapeHtml(c.name)}" class="st-class-art-img" style="object-fit:contain; padding:4px;" />
-              </div>
-              <strong>${c.icon} ${escapeHtml(c.name)}</strong>
-              <div class="st-class-badge">${escapeHtml(c.badge)}</div>
-              <p class="st-class-desc">${escapeHtml(c.roleDesc)}</p>
-              <div class="st-class-ult">
-                <strong>${c.skillIcon} ${escapeHtml(c.skillName)}</strong>
-                <div>${escapeHtml(c.skillDesc)}</div>
-              </div>
-              <button type="button" class="btn ${active ? 'btn-ghost' : 'btn-gold'} st-pick-class-btn" data-class="${c.id}" ${
-              active ? 'disabled' : ''
-            }>
-                ${active ? '✅ Đang Xuất Trận' : '⚔️ Đổi Binh Chủng Này'}
-              </button>
-            </div>
-          `;
-          }).join('')}
-        </div>
+          <div class="st-vm-top3">
+            ${(rep.top3 || [])
+              .map(
+                (t) => `<div class="st-vm-row">
+                  <span>${t.rank === 1 ? '🥇' : t.rank === 2 ? '🥈' : '🥉'} ${escapeHtml(t.name)}</span>
+                  <strong>${fmtNum(t.damage)} ST</strong>
+                </div>`
+              )
+              .join('')}
+          </div>
 
-        <h4 class="st-section-title">🔥 Nâng Cấp Quân Trang (Lv.1 → Lv.${MAX_SUTHI_UPGRADE_LEVEL})</h4>
-        <div class="st-upgrade-grid">
-          ${SUTHI_UPGRADE_LIST.map((u) => {
-            const lv = lvByKey[u.key] || 1;
-            const isMax = lv >= u.maxLevel;
-            const cost = costs[u.key] || 0;
-            const canAfford = !isMax && lavaSouls >= cost;
-            return `
-            <div class="st-upgrade-card">
-              <div class="st-upg-head">
-                <span class="st-upg-icon">${u.icon}</span>
-                <div>
-                  <strong>${escapeHtml(u.name)}</strong>
-                  <div class="st-upg-lv">Cấp ${lv} / ${u.maxLevel}</div>
-                </div>
-              </div>
-              <p class="st-upg-desc">${escapeHtml(u.desc)}</p>
-              <div class="st-ms-bar"><div style="width:${Math.round((lv / u.maxLevel) * 100)}%"></div></div>
-              <button type="button" class="btn ${canAfford ? 'btn-gold' : 'btn-ghost'} st-upgrade-btn" data-upg="${u.key}" ${
-              isMax || !canAfford ? 'disabled' : ''
-            }>
-                ${isMax ? '👑 Tối Đa' : `🔥 Nâng Cấp (${fmtNum(cost)} Hồn)`}
-              </button>
-            </div>
-          `;
-          }).join('')}
-        </div>
-      </div>
-    `;
-  }
-
-  buildMilestonesDrawerHtml() {
-    const totalDmg = this.state.profile?.totalBossDamage || 0;
-    const milestones = this.state.milestones || [];
-    return `
-      <div class="st-milestone-list" style="max-height:none;">
-        ${milestones
-          .map((m) => {
-            const pct = Math.min(100, Math.round((totalDmg / m.target) * 100));
-            return `
-            <div class="st-ms-item ${m.claimed ? 'claimed' : m.unlocked ? 'ready' : ''}">
-              <div class="st-ms-top">
-                <strong>${escapeHtml(m.title)} (${m.label})</strong>
-                <span class="st-ms-reward">+${m.rewards.lavaSouls}🔥 +${m.rewards.gold}💰 +${m.rewards.timeShards}🌀</span>
-              </div>
-              <div class="st-ms-bar"><div style="width:${pct}%"></div></div>
-              <div class="st-ms-foot">
-                <span>${fmtNum(Math.min(totalDmg, m.target))} / ${fmtNum(m.target)} ST</span>
-                ${
-                  m.claimed
-                    ? '<span class="st-ms-done">✅ Đã nhận</span>'
-                    : m.unlocked
-                    ? `<button type="button" class="btn btn-gold st-claim-ms-btn" data-ms="${m.id}">🎁 Nhận Rương</button>`
-                    : `<span class="st-ms-lock">🔒 ${pct}%</span>`
-                }
-              </div>
-            </div>
-          `;
-          })
-          .join('')}
-      </div>
-    `;
-  }
-
-  buildLeaderboardDrawerHtml() {
-    const curTop = this.lbData?.currentBossTop || this.state?.boss?.topDamage || [];
-    const allTop = this.lbData?.allTimeTop || [];
-    return `
-      <div class="st-lb-grid">
-        <div class="st-lb-card">
-          <h4>🔥 Top 10 Sát Thương Boss Hiện Tại</h4>
           ${
-            curTop.length === 0
-              ? '<div class="tt-empty-mini">Chưa có sát thương nào.</div>'
-              : curTop
-                  .map((r) => {
-                    const cls = SUTHI_CLASSES[r.classId] || SUTHI_CLASSES.cavalry;
-                    return `<div class="st-lb-row ${r.playerId === this.myPlayerId ? 'me' : ''}">
-                      <span class="st-lb-rank">#${r.rank}</span>
-                      <span class="st-lb-name">${cls.icon} ${escapeHtml(r.name)}</span>
-                      <strong class="st-lb-val">${fmtNum(r.damage)} ST</strong>
-                    </div>`;
-                  })
-                  .join('')
+            myLoot
+              ? `<div class="brpg-loot-summary">
+                  <div class="brpg-loot-cur">
+                    <span>⭐ +${fmtNum(myLoot.expGained)} EXP</span>
+                    <span>🔥 +${fmtNum(myLoot.bossSouls)} Hồn Boss</span>
+                    <span>💎 +${fmtNum(myLoot.enhanceStones)} Đá CH</span>
+                  </div>
+                  ${
+                    (myLoot.levelsGained || 0) > 0
+                      ? `<div class="brpg-levelup-banner">🎉 LÊN CẤP! Đạt Lv.${myLoot.newLevel} (+${myLoot.levelsGained} 📘 Sách Kỹ Năng)</div>`
+                      : ''
+                  }
+                  <div class="brpg-loot-drops-title">🎁 TRANG BỊ RƠI TỪ BOSS (CHỈ N / R):</div>
+                  <div class="brpg-loot-drops-grid">
+                    ${drops
+                      .map((it) => {
+                        const r = ITEM_RARITIES[it.rarity] || ITEM_RARITIES.N;
+                        const s = EQUIP_SLOTS[it.slot] || EQUIP_SLOTS.weapon;
+                        return `
+                        <div class="brpg-drop-pill" style="border-color:${r.border}; background:${r.bg}; box-shadow:0 0 14px ${r.glow};">
+                          <span style="color:${r.color}; font-weight:900;">[${it.rarity}]</span>
+                          <span>${s.icon} ${escapeHtml(it.name)}</span>
+                          <small>${STAT_LABELS[s.mainStat].icon} +${formatStatValue(s.mainStat, it.mainValue)}</small>
+                        </div>
+                      `;
+                      })
+                      .join('')}
+                  </div>
+                </div>`
+              : ''
           }
-        </div>
-        <div class="st-lb-card">
-          <h4>🏆 Top 20 Chiến Thần Toàn Server</h4>
-          ${
-            allTop.length === 0
-              ? '<div class="tt-empty-mini">Đang tải bảng xếp hạng...</div>'
-              : allTop
-                  .map((r) => {
-                    const cls = SUTHI_CLASSES[r.classId] || SUTHI_CLASSES.cavalry;
-                    return `<div class="st-lb-row ${r.playerId === this.myPlayerId ? 'me' : ''}">
-                      <span class="st-lb-rank">#${r.rank}</span>
-                      <div class="st-lb-info">
-                        <strong>${cls.icon} ${escapeHtml(r.displayName)}</strong>
-                        <small>💀 ${r.bossKills} Boss • ⚔️ LC ${fmtNum(r.siegePower)}</small>
-                      </div>
-                      <strong class="st-lb-val">${fmtNum(r.totalBossDamage)} ST</strong>
-                    </div>`;
-                  })
-                  .join('')
-          }
+
+          <div style="display:flex; gap:8px; justify-content:center; margin-top:8px;">
+            <button id="st-loot-open-bag" type="button" class="brpg-btn-shop-cta sm">🎒 Xem Túi Đồ</button>
+            <button id="st-close-vm" type="button" class="brpg-btn-enter-boss sm">✓ Tiếp Tục</button>
+          </div>
         </div>
       </div>
     `;
@@ -1083,43 +1741,23 @@ export class SuThiRealmUI {
   renderVictoryOverlay() {
     const el = this.mountEl?.querySelector('#st-victory-overlay');
     if (!el) return;
-    const rep = this.victoryModalReport;
-    if (!rep) {
+    if (!this.victoryModalReport) {
       el.classList.add('hidden');
       el.innerHTML = '';
       return;
     }
-
     el.classList.remove('hidden');
-    el.innerHTML = `
-      <div class="st-vm-card">
-        <img src="/images/suthi_boss_dragon.png" alt="Boss" style="width:96px; height:82px; border-radius:12px; border:2px solid #fde047; object-fit:contain; background:radial-gradient(circle, rgba(239,68,68,0.3), #140504);" />
-        <div class="st-vm-head">🏆 ĐẠI THẮNG! ${escapeHtml(rep.bossName)} LV.${rep.bossLevel} ĐÃ BỊ HẠ!</div>
-        <div class="st-vm-killer">⚔️ Last Hit: <strong>${escapeHtml(rep.killerName)}</strong> (+30 🔥 +40 💰 +1 🌀)</div>
-        <div class="st-vm-top3">
-          ${(rep.top3 || [])
-            .map(
-              (t) => `<div class="st-vm-row">
-                <span>${t.rank === 1 ? '🥇' : t.rank === 2 ? '🥈' : '🥉'} ${escapeHtml(t.name)}</span>
-                <strong>${fmtNum(t.damage)} ST</strong>
-              </div>`
-            )
-            .join('')}
-        </div>
-        ${
-          this.myPlayerId && rep.rewardsByPlayer?.[this.myPlayerId]
-            ? `<div class="st-vm-myreward">
-                🎁 Thưởng của bạn (#${rep.rewardsByPlayer[this.myPlayerId].rank}):
-                <strong>+${rep.rewardsByPlayer[this.myPlayerId].lavaSouls} 🔥 • +${rep.rewardsByPlayer[this.myPlayerId].gold} 💰 • +${rep.rewardsByPlayer[this.myPlayerId].timeShards} 🌀</strong>
-              </div>`
-            : ''
-        }
-        <button id="st-close-vm" type="button" class="btn btn-gold" style="padding:7px 18px; font-size:13px;">✓ Tiếp Tục Chiến Trường 2.5D</button>
-      </div>
-    `;
+    el.innerHTML = this.buildVictoryLootModalHtml();
     el.querySelector('#st-close-vm')?.addEventListener('click', () => {
       this.victoryModalReport = null;
       this.renderVictoryOverlay();
+    });
+    el.querySelector('#st-loot-open-bag')?.addEventListener('click', () => {
+      this.victoryModalReport = null;
+      this.autoAttackEnabled = false;
+      this.viewMode = 'hub';
+      this.hubTab = 'bag';
+      this.renderCurrentView();
     });
   }
 }

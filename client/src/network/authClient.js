@@ -667,6 +667,79 @@ class AuthClient {
     });
   }
 
+  async devKillSuthiBoss() {
+    return this.request('/api/suthi/dev/kill-boss', {
+      method: 'POST',
+      auth: true,
+      body: {},
+    });
+  }
+
+  // ===== 6-CLASS WORLD BOSS RPG API =====
+  async bossRpgChooseClass(classId) {
+    return this.request('/api/suthi/rpg/choose-class', {
+      method: 'POST',
+      auth: true,
+      body: { classId },
+    });
+  }
+
+  async bossRpgUseClassCard(classId) {
+    return this.request('/api/suthi/rpg/use-class-card', {
+      method: 'POST',
+      auth: true,
+      body: { classId },
+    });
+  }
+
+  async bossRpgEquip(uid) {
+    return this.request('/api/suthi/rpg/equip', {
+      method: 'POST',
+      auth: true,
+      body: { uid },
+    });
+  }
+
+  async bossRpgUnequip(slot) {
+    return this.request('/api/suthi/rpg/unequip', {
+      method: 'POST',
+      auth: true,
+      body: { slot },
+    });
+  }
+
+  async bossRpgEnhance(payload) {
+    return this.request('/api/suthi/rpg/enhance', {
+      method: 'POST',
+      auth: true,
+      body: payload,
+    });
+  }
+
+  async bossRpgSalvage(payload) {
+    return this.request('/api/suthi/rpg/salvage', {
+      method: 'POST',
+      auth: true,
+      body: payload,
+    });
+  }
+
+  async bossRpgUpgradeSkill(slot) {
+    return this.request('/api/suthi/rpg/upgrade-skill', {
+      method: 'POST',
+      auth: true,
+      body: { slot },
+    });
+  }
+
+  async bossRpgShopBuy(shopId) {
+    return this.request('/api/suthi/rpg/shop/buy', {
+      method: 'POST',
+      auth: true,
+      body: { shopId },
+    });
+  }
+
   // ===== PHASE 18 VŨ TRỤ GIỚI — BLACK HOLE ROGUELIKE EXTRACTION APIs =====
   async fetchVutruState() {
     if (!this.getToken()) return { ok: false, unauthenticated: true };
