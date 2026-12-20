@@ -3,7 +3,7 @@ import { FACTIONS } from '../../../shared/factions.js';
 import { getDiceSkinConfig } from '../../../shared/shop.js';
 
 const DIE_SIZE = 0.78;
-const TRAY_Z = 9.05;
+const TRAY_Z = 9.25;
 const TRAY_TOP_Y = 0.08;
 
 const PIP_LAYOUT = {

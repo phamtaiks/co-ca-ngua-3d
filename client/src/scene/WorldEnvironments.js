@@ -389,18 +389,18 @@ function createImmortalPavilion() {
     metalness: 0.35,
   });
   const roofMat = new THREE.MeshStandardMaterial({
-    color: 0x0f766e,
-    emissive: 0x115e59,
-    emissiveIntensity: 0.45,
-    roughness: 0.35,
-    metalness: 0.55,
+    color: 0x0b6b59,
+    emissive: 0x064e3b,
+    emissiveIntensity: 0.08,
+    roughness: 0.42,
+    metalness: 0.42,
   });
   const goldMat = new THREE.MeshStandardMaterial({
-    color: 0xfde047,
-    emissive: 0xb45309,
-    emissiveIntensity: 0.65,
-    roughness: 0.25,
-    metalness: 0.85,
+    color: 0xd4a243,
+    emissive: 0x78350f,
+    emissiveIntensity: 0.14,
+    roughness: 0.3,
+    metalness: 0.84,
   });
 
   const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.78, 0.18, 8), baseMat);
@@ -939,66 +939,22 @@ export class WorldEnvironments {
   }
 
   buildOuterIsletsAndDust() {
-    const rockColors = [0x1e3a3a, 0x3b1b18, 0x1e293b, 0x2e1065];
-    const accents = [0x34d399, 0xf97316, 0x38bdf8, 0xc084fc];
-    const isletGeo = new THREE.DodecahedronGeometry(0.65, 0);
-
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + 0.28;
-      const dist = 15.6 + (i % 3) * 2.1;
-      const baseY = -1.6 + (i % 4) * 1.1;
-      const group = new THREE.Group();
-      group.position.set(Math.cos(a) * dist, baseY, Math.sin(a) * dist);
-
-      const rock = new THREE.Mesh(
-        isletGeo,
-        new THREE.MeshStandardMaterial({
-          color: rockColors[i % 4],
-          roughness: 0.85,
-          metalness: 0.15,
-        })
-      );
-      rock.scale.set(0.75 + (i % 3) * 0.35, 1.15 + (i % 2) * 0.45, 0.75 + ((i + 1) % 3) * 0.25);
-      group.add(rock);
-
-      const crystal = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.2, 0),
-        new THREE.MeshStandardMaterial({
-          color: accents[i % 4],
-          emissive: new THREE.Color(accents[i % 4]),
-          emissiveIntensity: 0.65,
-          roughness: 0.28,
-        })
-      );
-      crystal.scale.set(0.8, 1.65, 0.8);
-      crystal.position.y = 0.9;
-      group.add(crystal);
-
-      this.root.add(group);
-      this.outerIslets.push({
-        group,
-        baseY,
-        phase: i * 0.8,
-        rotSpeed: 0.12 + (i % 3) * 0.05,
-      });
-    }
-
-    // Bụi sao tròn mềm (dùng softGlowTex để không bao giờ bị vuông góc)
+    // Bụi sao linh khí tròn mềm quanh không gian bên ngoài (đã bỏ các cục đá nâu thô & vòng cắt ngang bàn cờ)
     const count = this.outerDustTotalCount;
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
     const palette = [
-      new THREE.Color(0x6ee7b7),
-      new THREE.Color(0xfdba74),
+      new THREE.Color(0x5eead4),
+      new THREE.Color(0xfde047),
       new THREE.Color(0x7dd3fc),
-      new THREE.Color(0xe879f9),
+      new THREE.Color(0xd8b4fe),
     ];
 
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
-      const r = 13.0 + Math.random() * 11.0;
+      const r = 13.5 + Math.random() * 10.5;
       positions[i * 3] = Math.cos(a) * r;
-      positions[i * 3 + 1] = -1.2 + Math.random() * 8.2;
+      positions[i * 3 + 1] = -0.8 + Math.random() * 7.5;
       positions[i * 3 + 2] = Math.sin(a) * r;
 
       const c = palette[i % palette.length];
@@ -1014,50 +970,19 @@ export class WorldEnvironments {
     this.outerDustPoints = new THREE.Points(
       geo,
       new THREE.PointsMaterial({
-        size: 0.42,
+        size: 0.36,
         map: this.softGlowTex,
         vertexColors: true,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.62,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
     this.root.add(this.outerDustPoints);
 
-    // 2 vòng thiên văn phát sáng dịu ôm quanh đấu trường nổi
-    const astro1 = new THREE.Mesh(
-      new THREE.TorusGeometry(13.8, 0.055, 8, 96),
-      new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.3,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    astro1.rotation.x = Math.PI / 2;
-    astro1.position.y = -0.85;
-    this.root.add(astro1);
-    this.astrolabeRings.push({ mesh: astro1, speed: 0.08 });
-
-    const astro2 = new THREE.Mesh(
-      new THREE.TorusGeometry(15.6, 0.04, 8, 96),
-      new THREE.MeshBasicMaterial({
-        color: 0xc084fc,
-        transparent: true,
-        opacity: 0.24,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    astro2.rotation.set(Math.PI / 2 + 0.06, 0, 0.05);
-    astro2.position.y = -1.25;
-    this.root.add(astro2);
-    this.astrolabeRings.push({ mesh: astro2, speed: -0.055 });
-
-    // Đốm sáng linh hồn lượn vòng ngoài 4 góc
-    const wispGeo = new THREE.SphereGeometry(0.13, 10, 8);
+    // Đốm sáng linh hồn nhỏ lượn vòng ngoài 4 góc
+    const wispGeo = new THREE.SphereGeometry(0.11, 10, 8);
     for (let i = 0; i < 8; i++) {
       const col = accents[i % 4];
       const wisp = new THREE.Mesh(

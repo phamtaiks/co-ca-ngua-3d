@@ -119,44 +119,55 @@ function createAntiqueGoldTrimTextures() {
   return { map, bumpMap };
 }
 
-function createStepNumberTexture(stepNumber, bgHex, accentHex) {
+const DEEP_STEP_PALETTE = {
+  tutien: { inner: '#10b981', mid: '#047857', outer: '#022c22', rim: '#fde047' },
+  suthi: { inner: '#ef4444', mid: '#b91c1c', outer: '#450a0a', rim: '#fbbf24' },
+  robot: { inner: '#0ea5e9', mid: '#0369a1', outer: '#082f49', rim: '#7dd3fc' },
+  vutru: { inner: '#9333ea', mid: '#6d28d9', outer: '#2e1065', rim: '#e879f9' },
+};
+
+function createStepNumberTexture(stepNumber, factionId) {
+  const pal = DEEP_STEP_PALETTE[factionId] || DEEP_STEP_PALETTE.tutien;
   const canvas = document.createElement('canvas');
-  canvas.width = 192;
-  canvas.height = 192;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d');
 
-  // Nền pha lê ngọc bán trong suốt phát sáng rực rỡ theo màu phe
-  const grad = ctx.createRadialGradient(96, 96, 12, 96, 96, 126);
-  grad.addColorStop(0, accentHex);
-  grad.addColorStop(0.58, bgHex);
-  grad.addColorStop(1, '#09141d');
+  // Nền đá quý màu ĐẬM sâu bão hòa cao — KHÔNG lóa trắng!
+  const grad = ctx.createRadialGradient(128, 128, 18, 128, 128, 175);
+  grad.addColorStop(0, pal.inner);
+  grad.addColorStop(0.55, pal.mid);
+  grad.addColorStop(1, pal.outer);
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 192, 192);
+  ctx.fillRect(0, 0, 256, 256);
 
-  // Ánh sáng góc pha lê
-  const sheen = ctx.createLinearGradient(0, 0, 192, 192);
-  sheen.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
-  sheen.addColorStop(0.45, 'rgba(255, 255, 255, 0.04)');
-  sheen.addColorStop(1, 'rgba(0, 0, 0, 0.22)');
-  ctx.fillStyle = sheen;
-  ctx.fillRect(0, 0, 192, 192);
+  // Viền vàng đồng & khung khắc sắc nét
+  ctx.strokeStyle = 'rgba(245, 200, 96, 0.85)';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(10, 10, 236, 236);
 
-  // Viền chỉ vàng kim + khung pha lê mảnh
-  ctx.strokeStyle = 'rgba(254, 240, 138, 0.78)';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(8, 8, 176, 176);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(24, 24, 208, 208);
 
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(18, 18, 156, 156);
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 88px "Cinzel", "Segoe UI", serif';
+  // Chữ số 1-6 cực rõ: viền tối đậm + lõi trắng sáng sắc nét, đọc rõ 100% ở mọi góc camera!
+  ctx.font = '900 132px "Be Vietnam Pro", "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.shadowColor = accentHex;
-  ctx.shadowBlur = 18;
-  ctx.fillText(String(stepNumber), 96, 100);
+  ctx.lineJoin = 'round';
+
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.82)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 5;
+  ctx.strokeStyle = '#05080f';
+  ctx.lineWidth = 16;
+  ctx.strokeText(String(stepNumber), 128, 134);
+
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(String(stepNumber), 128, 134);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -165,7 +176,7 @@ function createStepNumberTexture(stepNumber, bgHex, accentHex) {
 }
 
 /**
- * Ô đá cẩm thạch trắng kem tự nhiên có vân đá dịu mắt + viền chỉ vàng mỏng (không trắng lóa phẳng lì).
+ * Ô đá cẩm thạch kem ấm tự nhiên có vân đá sắc nét + viền chỉ vàng mỏng (chống lóa trắng tuyệt đối).
  */
 function createCreamMarbleTileTexture() {
   const size = 192;
@@ -174,17 +185,17 @@ function createCreamMarbleTileTexture() {
   canvas.height = size;
   const ctx = canvas.getContext('2d');
 
-  const grad = ctx.createRadialGradient(96, 96, 10, 96, 96, 132);
-  grad.addColorStop(0, '#f6f1e6');
-  grad.addColorStop(0.7, '#e7decb');
-  grad.addColorStop(1, '#cfc2a7');
+  const grad = ctx.createRadialGradient(96, 96, 10, 96, 96, 135);
+  grad.addColorStop(0, '#e8dfd0');
+  grad.addColorStop(0.68, '#d4c8b2');
+  grad.addColorStop(1, '#b8a88c');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
-  // Vân đá cẩm thạch xám ấm tự nhiên
-  for (let i = 0; i < 9; i++) {
-    ctx.strokeStyle = i % 3 === 0 ? 'rgba(180, 145, 90, 0.16)' : 'rgba(120, 114, 104, 0.14)';
-    ctx.lineWidth = 1.2 + (i % 3) * 0.9;
+  // Vân đá cẩm thạch xám nâu tự nhiên rõ nét
+  for (let i = 0; i < 10; i++) {
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(155, 118, 62, 0.22)' : 'rgba(90, 84, 74, 0.18)';
+    ctx.lineWidth = 1.4 + (i % 3) * 0.9;
     ctx.beginPath();
     let x = (i * 29 + 12) % size;
     let y = 0;
@@ -197,13 +208,12 @@ function createCreamMarbleTileTexture() {
     ctx.stroke();
   }
 
-  // Đường vát sáng nhẹ + viền chỉ vàng kim mảnh
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(255, 250, 235, 0.42)';
+  ctx.lineWidth = 3;
   ctx.strokeRect(5, 5, size - 10, size - 10);
 
-  ctx.strokeStyle = 'rgba(202, 162, 76, 0.72)';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(176, 132, 52, 0.78)';
+  ctx.lineWidth = 3.5;
   ctx.strokeRect(11, 11, size - 22, size - 22);
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -253,46 +263,54 @@ function createCornerFloorTextureSet(factionId) {
     eCtx.stroke();
     eCtx.strokeRect(28, 28, size - 56, size - 56);
   } else if (factionId === 'suthi') {
-    const g = ctx.createRadialGradient(256, 256, 18, 256, 256, 345);
-    g.addColorStop(0, '#4a180d');
-    g.addColorStop(0.55, '#201311');
-    g.addColorStop(1, '#100909');
-    ctx.fillStyle = g;
+    // Nền dung nham rực lửa dưới các mảng đá hắc diện vỡ nứt tự nhiên (không vẽ đường thẳng cứng!)
+    const lavaBg = ctx.createRadialGradient(256, 256, 20, 256, 256, 320);
+    lavaBg.addColorStop(0, '#fef08a');
+    lavaBg.addColorStop(0.22, '#f97316');
+    lavaBg.addColorStop(0.65, '#b91c1c');
+    lavaBg.addColorStop(1, '#450a0a');
+    ctx.fillStyle = lavaBg;
     ctx.fillRect(0, 0, size, size);
 
-    // Các mảng đá hắc diện vỡ nứt + mạch dung nham đỏ cam rực
-    ctx.strokeStyle = '#d99a4a';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(14, 14, size - 28, size - 28);
+    eCtx.fillStyle = lavaBg;
+    eCtx.fillRect(0, 0, size, size);
 
-    const drawCracks = (targetCtx, col, width) => {
-      targetCtx.strokeStyle = col;
-      targetCtx.lineWidth = width;
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2 + 0.15;
+    // Vẽ các phiến đá hắc diện đa giác tối màu nổi trên lớp dung nham, chừa khe nứt dung nham hữu cơ
+    const slabs = [
+      [105, 105, 68], [256, 84, 62], [408, 106, 68],
+      [84, 256, 62], [428, 256, 62],
+      [106, 408, 68], [256, 428, 62], [408, 408, 68],
+      [190, 186, 46], [322, 186, 46], [190, 326, 46], [322, 326, 46],
+    ];
+    for (let s = 0; s < slabs.length; s++) {
+      const [sx, sy, sr] = slabs[s];
+      const drawPoly = (targetCtx, fillCol, scaleR) => {
+        targetCtx.fillStyle = fillCol;
         targetCtx.beginPath();
-        targetCtx.moveTo(256, 256);
-        const mx = 256 + Math.cos(a + 0.08) * 112;
-        const my = 256 + Math.sin(a + 0.08) * 112;
-        const ex = 256 + Math.cos(a - 0.09) * 235;
-        const ey = 256 + Math.sin(a - 0.09) * 235;
-        targetCtx.lineTo(mx, my);
-        targetCtx.lineTo(ex, ey);
-        targetCtx.stroke();
-      }
-      const coreG = targetCtx.createRadialGradient(256, 256, 4, 256, 256, 95);
-      coreG.addColorStop(0, '#fef08a');
-      coreG.addColorStop(0.45, '#f97316');
-      coreG.addColorStop(1, 'rgba(239, 68, 68, 0)');
-      targetCtx.fillStyle = coreG;
-      targetCtx.beginPath();
-      targetCtx.arc(256, 256, 95, 0, Math.PI * 2);
-      targetCtx.fill();
-    };
-    drawCracks(ctx, '#f97316', 7);
-    drawCracks(ctx, '#fde047', 2.5);
-    drawCracks(eCtx, '#ff5500', 8);
-    drawCracks(eCtx, '#fef08a', 3);
+        const sides = 7;
+        for (let k = 0; k < sides; k++) {
+          const a = (k / sides) * Math.PI * 2 + s * 0.4;
+          const rr = sr * scaleR * (0.82 + ((s * 7 + k * 13) % 5) * 0.07);
+          const px = sx + Math.cos(a) * rr;
+          const py = sy + Math.sin(a) * rr;
+          if (k === 0) targetCtx.moveTo(px, py);
+          else targetCtx.lineTo(px, py);
+        }
+        targetCtx.closePath();
+        targetCtx.fill();
+      };
+      drawPoly(ctx, '#221614', 1.0);
+      drawPoly(ctx, '#2d1e1b', 0.84);
+      // Che tối vùng đá trên emissiveMap để CHỈ các khe nứt dung nham phát sáng rực!
+      drawPoly(eCtx, '#000000', 0.96);
+    }
+
+    ctx.strokeStyle = '#c8963e';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(12, 12, size - 24, size - 24);
+    eCtx.strokeStyle = '#000000';
+    eCtx.lineWidth = 18;
+    eCtx.strokeRect(9, 9, size - 18, size - 18);
   } else if (factionId === 'robot') {
     const g = ctx.createRadialGradient(256, 256, 20, 256, 256, 350);
     g.addColorStop(0, '#0e364f');
@@ -540,11 +558,11 @@ export class BoardBuilder {
       map: goldTex.map,
       bumpMap: goldTex.bumpMap,
       bumpScale: 0.06,
-      color: 0xe6be63,
-      roughness: 0.32,
-      metalness: 0.65,
-      emissive: 0x5c3d0c,
-      emissiveIntensity: 0.14,
+      color: 0xc8963e,
+      roughness: 0.34,
+      metalness: 0.74,
+      emissive: 0x3b2304,
+      emissiveIntensity: 0.06,
     });
 
     // Khối bệ đá ngọc bích đậm vát cạnh
@@ -556,21 +574,20 @@ export class BoardBuilder {
     upperPlinth.receiveShadow = true;
     this.root.add(upperPlinth);
 
-    // Đế đá nổi tối màu 2 tầng phía dưới tạo cảm giác bàn cờ đang lơ lửng giữa tiên cảnh
+    // Đế đá tối thu gọn hoàn toàn bên dưới khung bàn cờ (KHÔNG bao giờ lòi góc đen ra 2 bên!)
     const midPlinth = new THREE.Mesh(
-      new THREE.CylinderGeometry(outerSpan * 0.72, outerSpan * 0.62, 0.52, 4),
+      new THREE.BoxGeometry(outerSpan - 0.75, 0.52, outerSpan - 0.75),
       darkFloatingBaseMat
     );
-    midPlinth.rotation.y = Math.PI / 4;
     midPlinth.position.y = -0.84;
     midPlinth.receiveShadow = true;
     this.root.add(midPlinth);
 
     const underPedestal = new THREE.Mesh(
-      new THREE.CylinderGeometry(outerSpan * 0.58, outerSpan * 0.36, 0.65, 8),
+      new THREE.BoxGeometry(outerSpan - 2.4, 0.52, outerSpan - 2.4),
       darkFloatingBaseMat
     );
-    underPedestal.position.y = -1.38;
+    underPedestal.position.y = -1.32;
     this.root.add(underPedestal);
 
     // Mặt sàn ngọc bích đậm bên trong
@@ -766,11 +783,11 @@ export class BoardBuilder {
     const tileGeo = new THREE.BoxGeometry(0.86, 0.065, 0.86);
     const frameGeo = new THREE.BoxGeometry(0.92, 0.032, 0.92);
 
-    // Ô thường: Đá cẩm thạch trắng kem có vân đá tự nhiên + roughness 0.28 + chỉ vàng mỏng
+    // Ô thường: Đá cẩm thạch kem ấm tự nhiên + roughness 0.65 chống chói gương tuyệt đối
     const neutralMat = new THREE.MeshStandardMaterial({
       map: createCreamMarbleTileTexture(),
-      roughness: 0.28,
-      metalness: 0.08,
+      roughness: 0.65,
+      metalness: 0.04,
       emissive: 0x000000,
       emissiveIntensity: 0,
     });
@@ -901,36 +918,34 @@ export class BoardBuilder {
   buildHomeLadders() {
     for (const faction of FACTION_LIST) {
       const cfg = FACTION_TRACK_CONFIG[faction.id];
-      // Pha lê / ngọc bán trong suốt phát sáng nhẹ theo 4 màu phe
+      const pal = DEEP_STEP_PALETTE[faction.id] || DEEP_STEP_PALETTE.tutien;
+      // Cạnh bên pha lê đậm bão hòa cao, không bạc màu
       const sideMat = new THREE.MeshStandardMaterial({
-        color: faction.color,
-        emissive: new THREE.Color(faction.color),
-        emissiveIntensity: 0.25,
-        roughness: 0.18,
+        color: new THREE.Color(pal.mid),
+        emissive: new THREE.Color(pal.outer),
+        emissiveIntensity: 0.14,
+        roughness: 0.42,
         metalness: 0.18,
-        transparent: true,
-        opacity: 0.9,
       });
 
       const rimMat = new THREE.MeshStandardMaterial({
-        color: 0xe6be63,
-        emissive: new THREE.Color(faction.accentColor),
-        emissiveIntensity: 0.22,
-        roughness: 0.3,
+        color: 0xc8963e,
+        emissive: 0x422006,
+        emissiveIntensity: 0.1,
+        roughness: 0.34,
         metalness: 0.72,
       });
 
       for (const rung of cfg.homeSteps) {
         const blockHeight = rung.y + 0.04;
-        const topTexture = createStepNumberTexture(rung.step, faction.hexColor, faction.accentHex);
+        const topTexture = createStepNumberTexture(rung.step, faction.id);
+        // Mặt trên roughness 0.62 + emissiveIntensity 0 để màu đậm rực rỡ & chữ số 1-6 rõ nét 100%!
         const topMat = new THREE.MeshStandardMaterial({
           map: topTexture,
-          roughness: 0.18,
-          metalness: 0.14,
-          emissive: new THREE.Color(faction.color),
-          emissiveIntensity: 0.25,
-          transparent: true,
-          opacity: 0.94,
+          roughness: 0.62,
+          metalness: 0.06,
+          emissive: 0x000000,
+          emissiveIntensity: 0,
         });
 
         const materials = [sideMat, sideMat, topMat, sideMat, sideMat, sideMat];

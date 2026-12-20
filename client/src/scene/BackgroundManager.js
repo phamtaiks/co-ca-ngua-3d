@@ -1147,19 +1147,19 @@ export class BackgroundManager {
       this.scene.fog = new THREE.FogExp2(bg.fogColor, Math.min(0.0095, bg.fogDensity * 0.78));
     }
 
-    // 3. Cập nhật ánh sáng môi trường chuẩn PBR (giữ ấm áp vàng nắng & ngọc bích rõ khối)
+    // 3. Cập nhật ánh sáng môi trường sâu màu giàu tương phản (tuyệt đối không cháy lóa ô cờ)
     if (this.lights.hemiLight) {
-      this.lights.hemiLight.color.setHex(bg.id === 'default_four_realms' ? 0xfff3d6 : bg.hemiSkyColor);
-      this.lights.hemiLight.groundColor.setHex(bg.id === 'default_four_realms' ? 0x1a3a3a : bg.hemiGroundColor);
-      this.lights.hemiLight.intensity = 0.95;
+      this.lights.hemiLight.color.setHex(bg.id === 'default_four_realms' ? 0xffe8c2 : bg.hemiSkyColor);
+      this.lights.hemiLight.groundColor.setHex(bg.id === 'default_four_realms' ? 0x0f2626 : bg.hemiGroundColor);
+      this.lights.hemiLight.intensity = 0.58;
     }
     if (this.lights.dirLight) {
-      this.lights.dirLight.color.setHex(bg.id === 'default_four_realms' ? 0xfff6e5 : bg.dirColor);
-      this.lights.dirLight.intensity = 1.85;
+      this.lights.dirLight.color.setHex(bg.id === 'default_four_realms' ? 0xfff0d4 : bg.dirColor);
+      this.lights.dirLight.intensity = 1.28;
     }
     if (this.lights.rimLight) {
-      this.lights.rimLight.color.setHex(bg.id === 'default_four_realms' ? 0xfde68a : bg.rimColor);
-      this.lights.rimLight.intensity = 0.72;
+      this.lights.rimLight.color.setHex(bg.id === 'default_four_realms' ? 0xf59e0b : bg.rimColor);
+      this.lights.rimLight.intensity = 0.46;
     }
 
     // 4. Cập nhật tông nền Sảnh chờ

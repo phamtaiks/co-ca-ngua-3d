@@ -8,8 +8,8 @@ export const CAM_PRESETS = {
   '3d': {
     id: '3d',
     label: '3D Điện Ảnh',
-    position: new THREE.Vector3(0, 17.2, 18.8),
-    target: new THREE.Vector3(0, 0.2, 0.5),
+    position: new THREE.Vector3(0, 18.2, 19.6),
+    target: new THREE.Vector3(0, 0.0, 1.35),
   },
   '2.5d': {
     id: '2.5d',

@@ -12992,20 +12992,38 @@ input,
   }
 }
 
-/* 3. Dải thông báo lượt: Cuộn thư / thanh ngọc thon gọn viền vàng có đầu nhọn hai bên ngay trên khay xúc xắc */
+/* 3. Dải thông báo lượt: Cuộn thư / thanh ngọc thon gọn nằm NGAY TRÊN KHAY XÚC XẮC (không che 2 viên xúc xắc!) */
 .arena-hud.xianxia-match-hud .hud-status-strip {
   position: relative;
   padding: 7px 26px !important;
   border-radius: 999px !important;
-  background: linear-gradient(90deg, rgba(6, 26, 26, 0.86), rgba(13, 48, 44, 0.92), rgba(6, 26, 26, 0.86)) !important;
-  border: 1.4px solid rgba(234, 197, 108, 0.72) !important;
+  background: linear-gradient(90deg, rgba(6, 26, 26, 0.9), rgba(13, 48, 44, 0.94), rgba(6, 26, 26, 0.9)) !important;
+  border: 1.4px solid rgba(234, 197, 108, 0.75) !important;
   color: #fef9c3 !important;
   box-shadow:
-    0 6px 22px rgba(0, 0, 0, 0.52),
+    0 6px 22px rgba(0, 0, 0, 0.55),
     0 0 16px rgba(45, 212, 191, 0.2),
     inset 0 1px 0 rgba(254, 240, 138, 0.38) !important;
   backdrop-filter: blur(8px);
   clip-path: polygon(12px 0%, calc(100% - 12px) 0%, 100% 50%, calc(100% - 12px) 100%, 12px 100%, 0% 50%);
+}
+
+@media (min-width: 769px) {
+  .arena-hud.xianxia-match-hud .hud-status-strip {
+    position: fixed;
+    left: 50%;
+    bottom: 126px;
+    transform: translateX(-50%);
+    z-index: 26;
+    white-space: nowrap;
+  }
+  .arena-hud.xianxia-match-hud .hud-moves-bar {
+    position: fixed;
+    left: 50%;
+    bottom: 168px;
+    transform: translateX(-50%);
+    z-index: 27;
+  }
 }
 
 /* 4. 2 Thẻ Kỹ Năng góc dưới trái: Viền phát sáng hologram gọn gàng + thanh Nộ sắc nét */
