@@ -551,197 +551,117 @@ export class WorldEnvironments {
    */
   buildTutienCorner() {
     const anchor = new THREE.Group();
-    anchor.position.set(-9.8, 0, -9.8);
+    anchor.position.set(-10.4, 0.2, -10.2);
 
     const rockMat = new THREE.MeshStandardMaterial({
-      color: 0x334e5e,
-      roughness: 0.78,
-      metalness: 0.16,
+      color: 0x49666b,
+      roughness: 0.74,
+      metalness: 0.14,
     });
     const jadeGrassMat = new THREE.MeshStandardMaterial({
-      color: 0x10b981,
+      color: 0x14b8a6,
       emissive: 0x065f46,
-      emissiveIntensity: 0.35,
-      roughness: 0.6,
-    });
-    const pineMat = new THREE.MeshStandardMaterial({
-      color: 0x059669,
-      emissive: 0x064e3b,
-      emissiveIntensity: 0.28,
-      roughness: 0.65,
+      emissiveIntensity: 0.24,
+      roughness: 0.52,
     });
     const bladeMat = new THREE.MeshStandardMaterial({
       color: 0xa7f3d0,
       emissive: 0x10b981,
-      emissiveIntensity: 1.05,
-      roughness: 0.15,
-      metalness: 0.8,
+      emissiveIntensity: 1.0,
+      roughness: 0.14,
+      metalness: 0.82,
     });
     const hiltMat = new THREE.MeshStandardMaterial({
-      color: 0xfde047,
+      color: 0xf0c96d,
       emissive: 0xb45309,
-      emissiveIntensity: 0.55,
+      emissiveIntensity: 0.4,
       roughness: 0.22,
       metalness: 0.9,
     });
 
-    // 1. Trận pháp Bát Quái lớn dưới chân tiên sơn
+    // Vòng linh khí mềm (AdditiveBlending) dưới chân đảo tiên
     const baguaTex = createBaguaTexture();
     this.baguaDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(3.25, 40),
+      new THREE.CircleGeometry(3.0, 44),
       new THREE.MeshBasicMaterial({
         map: baguaTex,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.72,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
     this.baguaDisc.rotation.x = -Math.PI / 2;
-    this.baguaDisc.position.y = 0.08;
+    this.baguaDisc.position.y = 0.25;
     anchor.add(this.baguaDisc);
 
-    // 2. Trận pháp Bát Quái trên không trung (như cổng trời trong clip Vạn Kiếm Quy Tông)
-    this.skyBaguaDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(2.15, 36),
-      new THREE.MeshBasicMaterial({
-        map: baguaTex,
-        transparent: true,
-        opacity: 0.62,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    this.skyBaguaDisc.rotation.x = -Math.PI / 2;
-    this.skyBaguaDisc.position.y = 5.45;
-    anchor.add(this.skyBaguaDisc);
-
-    // Luồng kiếm khí mảnh nối trời và đỉnh tiên sơn
-    const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.16, 0.36, 5.2, 12, 1, true),
-      new THREE.MeshBasicMaterial({
-        color: 0x6ee7b7,
-        transparent: true,
-        opacity: 0.16,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    beam.position.y = 2.85;
-    anchor.add(beam);
-
-    // 3. Đỉnh tiên sơn chính có Đình Lầu Tiên Giới + 2 thác linh khí đổ xuống
+    // Đảo đá nổi nhiều tầng chạm mượt + Đình Lầu ngọc mái cong nhiều lớp
     this.waterfallTex = createWaterfallTexture();
     const wfMat = new THREE.MeshBasicMaterial({
       map: this.waterfallTex,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.65,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
 
-    const peaksSpec = [
-      { x: 0, y: 1.7, z: 0, rTop: 1.15, h: 3.1, hasPavilion: true, hasWaterfall: true },
-      { x: -1.7, y: 1.35, z: 0.9, rTop: 0.62, h: 2.35, hasPavilion: false, hasWaterfall: false },
-      { x: 1.5, y: 1.55, z: -1.35, rTop: 0.7, h: 2.6, hasPavilion: false, hasWaterfall: true },
-      { x: -1.1, y: 2.35, z: -1.55, rTop: 0.5, h: 1.95, hasPavilion: false, hasWaterfall: false },
-      { x: 1.45, y: 1.1, z: 1.2, rTop: 0.48, h: 1.8, hasPavilion: false, hasWaterfall: false },
-    ];
+    const mainIsland = new THREE.Group();
+    mainIsland.position.set(0, 1.85, 0);
 
-    peaksSpec.forEach((p, idx) => {
-      const peakGroup = new THREE.Group();
-      peakGroup.position.set(p.x, p.y, p.z);
+    // Đảo nhiều tầng vát mượt (thay khối low-poly nhọn thô)
+    const upperDeck = new THREE.Mesh(new THREE.CylinderGeometry(1.65, 1.38, 0.42, 16), rockMat);
+    upperDeck.position.y = 0.65;
+    mainIsland.add(upperDeck);
 
-      const spire = new THREE.Mesh(createXianxiaSpireGeometry(p.rTop, p.h), rockMat);
-      peakGroup.add(spire);
+    const midTier = new THREE.Mesh(new THREE.CylinderGeometry(1.32, 0.86, 0.78, 14), rockMat);
+    midTier.position.y = 0.08;
+    mainIsland.add(midTier);
 
-      // Thảm rêu ngọc trên đỉnh
-      const cap = new THREE.Mesh(
-        new THREE.CylinderGeometry(p.rTop * 0.96, p.rTop * 1.02, 0.14, 9),
-        jadeGrassMat
-      );
-      cap.position.y = p.h * 0.5 + 0.04;
-      peakGroup.add(cap);
+    const tailCone = new THREE.Mesh(new THREE.ConeGeometry(0.84, 1.35, 12), rockMat);
+    tailCone.rotation.x = Math.PI;
+    tailCone.position.y = -0.96;
+    mainIsland.add(tailCone);
 
-      if (p.hasPavilion) {
-        const pavilion = createImmortalPavilion();
-        pavilion.position.y = p.h * 0.5 + 0.14;
-        peakGroup.add(pavilion);
-      } else {
-        // Cây tùng 2 tầng kiểu tranh thủy mặc
-        const trunk = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.04, 0.07, 0.35, 6),
-          new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.85 })
-        );
-        trunk.position.y = p.h * 0.5 + 0.24;
-        peakGroup.add(trunk);
+    const mossTop = new THREE.Mesh(new THREE.CylinderGeometry(1.62, 1.66, 0.14, 16), jadeGrassMat);
+    mossTop.position.y = 0.9;
+    mainIsland.add(mossTop);
 
-        const foliage1 = new THREE.Mesh(new THREE.ConeGeometry(p.rTop * 0.52, 0.45, 7), pineMat);
-        foliage1.position.y = p.h * 0.5 + 0.54;
-        peakGroup.add(foliage1);
+    // Đình Lầu ngọc mái cong nhiều lớp
+    const pavilion = createImmortalPavilion();
+    pavilion.scale.setScalar(1.32);
+    pavilion.position.y = 0.96;
+    mainIsland.add(pavilion);
 
-        const foliage2 = new THREE.Mesh(new THREE.ConeGeometry(p.rTop * 0.34, 0.36, 7), pineMat);
-        foliage2.position.y = p.h * 0.5 + 0.8;
-        peakGroup.add(foliage2);
-      }
+    // Dải thác linh khí mảnh chảy xuống
+    const wf = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 2.3), wfMat);
+    wf.position.set(1.1, -0.35, 0.95);
+    wf.rotation.y = Math.PI * 0.25;
+    mainIsland.add(wf);
 
-      if (p.hasWaterfall) {
-        const wf = new THREE.Mesh(new THREE.PlaneGeometry(0.32, p.h * 0.95), wfMat);
-        wf.position.set(p.rTop * 0.72, 0, p.rTop * 0.52);
-        wf.rotation.y = Math.PI * 0.25;
-        peakGroup.add(wf);
-      }
+    anchor.add(mainIsland);
+    this.floatingPeaks.push({ group: mainIsland, baseY: 1.85, phase: 0 });
 
-      anchor.add(peakGroup);
-      this.floatingPeaks.push({ group: peakGroup, baseY: p.y, phase: idx * 1.25 });
-    });
-
-    // 4. Biển mây tiên trắng ngọc mềm mại trôi quanh chân núi
-    const cloudMat = new THREE.MeshBasicMaterial({
-      color: 0xd1fae5,
-      transparent: true,
-      opacity: 0.24,
-      depthWrite: false,
-    });
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const cloud = new THREE.Mesh(new THREE.SphereGeometry(0.55 + (i % 3) * 0.18, 10, 8), cloudMat);
-      cloud.scale.set(1.9, 0.4, 1.35);
-      const radius = 1.85 + (i % 3) * 0.5;
-      const baseY = 0.42 + (i % 3) * 0.28;
-      cloud.position.set(Math.cos(a) * radius, baseY, Math.sin(a) * radius);
-      anchor.add(cloud);
-      this.mistClouds.push({ mesh: cloud, baseAngle: a, radius, baseY });
-    }
-
-    // 5. 10 thanh Phi Kiếm Ngọc Hào Quang bay thành vòng Vạn Kiếm
-    for (let i = 0; i < 10; i++) {
+    // 4 thanh phi kiếm ánh ngọc nhỏ bay vòng tròn êm ái
+    for (let i = 0; i < 4; i++) {
       const sword = new THREE.Group();
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.075, 1.15, 0.028), bladeMat);
-      blade.position.y = 0.22;
+      const blade = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), bladeMat);
+      blade.scale.set(0.45, 5.2, 0.22);
+      blade.position.y = 0.25;
       sword.add(blade);
 
-      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.26, 4), bladeMat);
-      tip.position.y = 0.92;
-      sword.add(tip);
-
-      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 0.07), hiltMat);
-      guard.position.y = -0.35;
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.05, 0.06), hiltMat);
+      guard.position.y = -0.22;
       sword.add(guard);
 
-      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.24, 6), hiltMat);
-      grip.position.y = -0.5;
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.2, 6), hiltMat);
+      grip.position.y = -0.34;
       sword.add(grip);
 
-      // Nghiêng nhẹ mũi kiếm hướng về tâm chiến trận
-      sword.rotation.x = 0.22;
-      const angle = (i / 10) * Math.PI * 2;
-      const radius = i % 2 === 0 ? 2.45 : 1.95;
-      const baseY = 2.6 + (i % 3) * 0.55;
+      const angle = (i / 4) * Math.PI * 2;
+      const radius = 2.25;
+      const baseY = 3.15 + (i % 2) * 0.35;
       sword.position.set(Math.cos(angle) * radius, baseY, Math.sin(angle) * radius);
       anchor.add(sword);
       this.flyingSwords.push({ group: sword, baseAngle: angle, radius, baseY });
@@ -751,134 +671,87 @@ export class WorldEnvironments {
   }
 
   /**
-   * GÓC 2: SỬ THI — HỎA NGỤC PHẦN THIÊN (kiểu clip Thiên Thạch Phần Thiên & Địa Liệt Dung Nham)
-   * - Đế đá obsidian nứt rãnh dung nham + quần thể 8 vách đá răng cưa ôm quanh miệng hố lửa
-   * - Hồ dung nham chảy UV động + 3 thác dung nham trào xuống từ sườn núi
-   * - 4 cột đá cổ ngữ lửa + Vòng Pháp Trận Hỏa Ngục quay trên không + Thiên thạch cháy lơ lửng
+   * GÓC 2: SỬ THI — Tảng đá núi lửa gồ ghề có miệng hồ dung nham phát sáng + quả cầu dung nham xoay phía trên.
    */
   buildSuthiCorner() {
     const anchor = new THREE.Group();
-    anchor.position.set(9.8, 0, -9.8);
+    anchor.position.set(10.4, 0.2, -10.2);
 
     const obsidianMat = new THREE.MeshStandardMaterial({
-      color: 0x1c171a,
-      roughness: 0.84,
-      metalness: 0.25,
+      color: 0x261c1d,
+      roughness: 0.72,
+      metalness: 0.28,
     });
     const basaltGlowMat = new THREE.MeshStandardMaterial({
-      color: 0x2b1514,
-      emissive: 0x9a3412,
-      emissiveIntensity: 0.35,
-      roughness: 0.72,
-      metalness: 0.3,
+      color: 0x3b1c17,
+      emissive: 0xc2410c,
+      emissiveIntensity: 0.42,
+      roughness: 0.62,
+      metalness: 0.32,
     });
 
-    // 1. Nền đá dung nham rộng
     this.lavaTexture = createLavaTexture();
     const lavaPoolMat = new THREE.MeshStandardMaterial({
       map: this.lavaTexture,
       emissiveMap: this.lavaTexture,
-      emissive: new THREE.Color(0xff5500),
-      emissiveIntensity: 0.9,
-      roughness: 0.32,
+      emissive: new THREE.Color(0xff5a00),
+      emissiveIntensity: 1.05,
+      roughness: 0.28,
     });
 
-    const baseLavaRing = new THREE.Mesh(new THREE.CylinderGeometry(2.85, 3.15, 0.26, 12), basaltGlowMat);
-    baseLavaRing.position.y = 0.08;
-    anchor.add(baseLavaRing);
+    // Tảng đá núi lửa nổi gồ ghề sắc nét (đáy vát nhọn lơ lửng)
+    const floatingCrater = new THREE.Group();
+    floatingCrater.position.y = 1.75;
 
-    // 2. Vòng 8 vách đá núi lửa răng cưa tạo hình miệng núi lửa sử thi (không phải hình nón trơn!)
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const h = 1.65 + (i % 3) * 0.55;
+    const lowerRock = new THREE.Mesh(new THREE.ConeGeometry(1.75, 1.9, 9), obsidianMat);
+    lowerRock.rotation.x = Math.PI;
+    lowerRock.position.y = -0.82;
+    floatingCrater.add(lowerRock);
+
+    const craterRim = new THREE.Mesh(new THREE.CylinderGeometry(1.88, 1.52, 0.56, 12), basaltGlowMat);
+    craterRim.position.y = 0.28;
+    floatingCrater.add(craterRim);
+
+    // 9 vách đá răng cưa ôm quanh miệng hồ dung nham
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      const h = 0.85 + (i % 3) * 0.42;
       const crag = new THREE.Mesh(
-        new THREE.ConeGeometry(0.72 + (i % 2) * 0.22, h, 5),
+        new THREE.DodecahedronGeometry(0.46 + (i % 2) * 0.14, 0),
         i % 2 === 0 ? obsidianMat : basaltGlowMat
       );
-      crag.position.set(Math.cos(a) * 1.48, h * 0.45 + 0.1, Math.sin(a) * 1.48);
+      crag.scale.set(0.85, h, 0.85);
+      crag.position.set(Math.cos(a) * 1.48, 0.55 + h * 0.22, Math.sin(a) * 1.48);
       crag.rotation.y = a;
-      crag.rotation.z = (Math.cos(a) > 0 ? -1 : 1) * 0.12;
-      anchor.add(crag);
+      floatingCrater.add(crag);
     }
 
-    // Hồ dung nham sôi sục bên trong miệng núi lửa
-    this.lavaMesh = new THREE.Mesh(new THREE.CircleGeometry(1.52, 24), lavaPoolMat);
+    // Hồ dung nham sôi sục phát sáng rực ở giữa miệng núi lửa
+    this.lavaMesh = new THREE.Mesh(new THREE.CircleGeometry(1.38, 28), lavaPoolMat);
     this.lavaMesh.rotation.x = -Math.PI / 2;
-    this.lavaMesh.position.y = 1.18;
-    anchor.add(this.lavaMesh);
+    this.lavaMesh.position.y = 0.58;
+    floatingCrater.add(this.lavaMesh);
 
-    // 3 dòng sông dung nham chảy tràn qua các khe đá xuống đáy
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2 + 0.4;
-      const flow = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 1.85), lavaPoolMat);
-      flow.position.set(Math.cos(a) * 1.85, 0.65, Math.sin(a) * 1.85);
-      flow.lookAt(Math.cos(a) * 4.5, 1.35, Math.sin(a) * 4.5);
-      anchor.add(flow);
-    }
+    anchor.add(floatingCrater);
+    this.floatingPeaks.push({ group: floatingCrater, baseY: 1.75, phase: 1.6 });
 
-    // 3. 4 trụ đá Chiến Hỏa khắc rãnh phát sáng bao quanh
-    const pillarRuneMat = new THREE.MeshStandardMaterial({
-      color: 0xf97316,
-      emissive: 0xea580c,
-      emissiveIntensity: 1.0,
-      roughness: 0.3,
-    });
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      const pillar = new THREE.Group();
-      pillar.position.set(Math.cos(a) * 2.45, 0, Math.sin(a) * 2.45);
-
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.38, 2.1, 0.38), obsidianMat);
-      body.position.y = 1.05;
-      pillar.add(body);
-
-      const core = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.7, 0.42), pillarRuneMat);
-      core.position.y = 1.05;
-      pillar.add(core);
-
-      const flameOrb = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.22, 0),
-        new THREE.MeshBasicMaterial({ color: 0xfde047 })
-      );
-      flameOrb.position.y = 2.35;
-      pillar.add(flameOrb);
-
-      anchor.add(pillar);
-    }
-
-    // 4. Vòng Cổ Ngữ Hỏa Ngục xoay rực lửa trên không + Quả Cầu Thiên Thạch cháy lơ lửng
-    const fireRuneTex = createFireRuneTexture();
-    this.fireRuneDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(2.45, 36),
-      new THREE.MeshBasicMaterial({
-        map: fireRuneTex,
-        transparent: true,
-        opacity: 0.85,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    this.fireRuneDisc.rotation.x = -Math.PI / 2;
-    this.fireRuneDisc.position.y = 4.25;
-    anchor.add(this.fireRuneDisc);
-
-    this.volcanoMeteor = new THREE.Mesh(new THREE.DodecahedronGeometry(0.68, 1), lavaPoolMat);
-    this.volcanoMeteor.position.y = 3.25;
+    // Quả cầu dung nham xoay nhẹ phía trên
+    this.volcanoMeteor = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 2), lavaPoolMat);
+    this.volcanoMeteor.position.y = 3.65;
     anchor.add(this.volcanoMeteor);
 
-    // 5. Tia lửa tàn tro tròn mềm bay xoắn ốc lên trời
+    // Tia lửa tàn tro tròn mềm bay lên
     const count = this.emberTotalCount;
     const positions = new Float32Array(count * 3);
     const basePositions = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
-      const r = 0.25 + Math.random() * 1.95;
+      const r = 0.2 + Math.random() * 1.5;
       const x = Math.cos(a) * r;
-      const y = Math.random() * 4.4;
+      const y = Math.random() * 3.8;
       const z = Math.sin(a) * r;
       positions[i * 3] = x;
-      positions[i * 3 + 1] = 1.2 + y;
+      positions[i * 3 + 1] = 2.1 + y;
       positions[i * 3 + 2] = z;
       basePositions[i * 3] = x;
       basePositions[i * 3 + 1] = y;
@@ -889,9 +762,9 @@ export class WorldEnvironments {
     const emberMat = new THREE.PointsMaterial({
       color: 0xfdba74,
       map: this.softGlowTex,
-      size: 0.34,
+      size: 0.3,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.88,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -903,296 +776,154 @@ export class WorldEnvironments {
   }
 
   /**
-   * GÓC 3: ROBOT — CHIẾN HẠM LÕI PLASMA (kiểu clip Xung Điện Plasma & Xung Nhiễu EMP)
-   * - Sàn pháo đài lục giác 2 tầng mạ titan + mặt bảng mạch PCB phát xung cyan-tím
-   * - Lò phản ứng Plasma trung tâm với 3 vòng con quay hồi chuyển đa trục
-   * - 4 tháp tụ điện phóng năng lượng + 3 bánh răng cơ khí có lõi LED quay ăn khớp
+   * GÓC 3: ROBOT — Con Quay Hồi Chuyển (Gyroscope) kim loại sáng bóng 3 vòng + lõi Plasma xanh gọn gàng
+   * (đẩy nhẹ ra góc ngoài để KHÔNG che nút Đổ Xúc Xắc).
    */
   buildRobotCorner() {
     const anchor = new THREE.Group();
-    anchor.position.set(9.8, 0, 9.8);
+    anchor.position.set(11.4, 0.2, 10.8);
+    anchor.scale.setScalar(0.8);
 
-    const titanMat = new THREE.MeshStandardMaterial({
-      color: 0x263449,
-      roughness: 0.3,
+    const chromeMat = new THREE.MeshStandardMaterial({
+      color: 0xdbeafe,
+      roughness: 0.18,
+      metalness: 0.92,
+    });
+    const cyanMetalMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.65,
+      roughness: 0.2,
       metalness: 0.85,
     });
 
-    // Bệ lục giác 2 tầng sắc nét
-    const lowerDeck = new THREE.Mesh(new THREE.CylinderGeometry(3.25, 3.55, 0.26, 6), titanMat);
-    lowerDeck.position.y = 0.04;
-    anchor.add(lowerDeck);
-
-    const pcbTex = createPCBTexture();
-    this.pcbMat = new THREE.MeshStandardMaterial({
-      map: pcbTex,
-      emissiveMap: pcbTex,
-      emissive: new THREE.Color(0x38bdf8),
-      emissiveIntensity: 0.65,
-      roughness: 0.25,
-      metalness: 0.7,
-    });
-    const topDeck = new THREE.Mesh(new THREE.CylinderGeometry(2.9, 3.05, 0.14, 6), this.pcbMat);
-    topDeck.position.y = 0.24;
-    anchor.add(topDeck);
-
-    // Viền neon lục giác
-    const neonRim = new THREE.Mesh(
-      new THREE.TorusGeometry(2.95, 0.055, 8, 6),
-      new THREE.MeshStandardMaterial({
-        color: 0x38bdf8,
-        emissive: 0x0ea5e9,
-        emissiveIntensity: 1.1,
-        roughness: 0.2,
-      })
-    );
-    neonRim.rotation.x = Math.PI / 2;
-    neonRim.rotation.z = Math.PI / 6;
-    neonRim.position.y = 0.32;
-    anchor.add(neonRim);
-
-    // Lõi lò phản ứng Plasma + 3 vòng con quay hồi chuyển (Gyroscope)
+    // Lõi Plasma xanh phát sáng rực ở tâm
     const coreOrb = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(0.52, 1),
+      new THREE.SphereGeometry(0.56, 24, 20),
       new THREE.MeshBasicMaterial({ color: 0xe0f2fe })
     );
-    coreOrb.position.y = 2.05;
+    coreOrb.position.y = 1.9;
     anchor.add(coreOrb);
 
-    const coreBeam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.32, 0.45, 3.6, 16, 1, true),
+    const coreHalo = new THREE.Mesh(
+      new THREE.SphereGeometry(0.82, 20, 16),
       new THREE.MeshBasicMaterial({
         color: 0x38bdf8,
         transparent: true,
-        opacity: 0.18,
+        opacity: 0.32,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    coreHalo.position.y = 1.9;
+    anchor.add(coreHalo);
+
+    // 3 vòng Gyroscope kim loại Chrome & Cyan lồng nhau xoay ngược chiều
+    const gyroSpecs = [
+      { r: 1.15, tube: 0.085, mat: chromeMat, sx: 1.1, sy: 0.65, sz: 0.35 },
+      { r: 1.58, tube: 0.075, mat: cyanMetalMat, sx: -0.85, sy: 1.15, sz: -0.45 },
+      { r: 2.02, tube: 0.09, mat: chromeMat, sx: 0.45, sy: -0.95, sz: 0.8 },
+    ];
+    gyroSpecs.forEach((gs) => {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(gs.r, gs.tube, 14, 56), gs.mat);
+      ring.position.y = 1.9;
+      anchor.add(ring);
+      this.reactorGyros.push({ mesh: ring, sx: gs.sx, sy: gs.sy, sz: gs.sz });
+    });
+
+    // Vòng sáng Hologram Additive mỏng bên dưới
+    const holoGlow = new THREE.Mesh(
+      new THREE.RingGeometry(1.5, 2.3, 44),
+      new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.42,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
-    coreBeam.position.y = 2.05;
-    anchor.add(coreBeam);
-
-    const gyroSpecs = [
-      { r: 0.92, col: 0x38bdf8, sx: 1.4, sy: 0.7, sz: 0.4 },
-      { r: 1.24, col: 0xa855f7, sx: -0.9, sy: 1.3, sz: 0.5 },
-      { r: 1.56, col: 0x22d3ee, sx: 0.5, sy: -1.1, sz: 0.9 },
-    ];
-    gyroSpecs.forEach((gs) => {
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(gs.r, 0.045, 8, 36),
-        new THREE.MeshBasicMaterial({
-          color: gs.col,
-          transparent: true,
-          opacity: 0.85,
-          blending: THREE.AdditiveBlending,
-        })
-      );
-      ring.position.y = 2.05;
-      anchor.add(ring);
-      this.reactorGyros.push({ mesh: ring, sx: gs.sx, sy: gs.sy, sz: gs.sz });
-    });
-
-    // 4 Tháp tụ điện năng lượng cao ở 4 góc sàn
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      const pylon = new THREE.Group();
-      pylon.position.set(Math.cos(a) * 2.15, 0.3, Math.sin(a) * 2.15);
-
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.19, 1.9, 6), titanMat);
-      mast.position.y = 0.95;
-      pylon.add(mast);
-
-      const coil = new THREE.Mesh(
-        new THREE.TorusGeometry(0.24, 0.04, 6, 16),
-        new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0x38bdf8 : 0xc084fc })
-      );
-      coil.rotation.x = Math.PI / 2;
-      coil.position.y = 1.65;
-      pylon.add(coil);
-
-      const tip = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.15, 0),
-        new THREE.MeshBasicMaterial({ color: 0xe0f2fe })
-      );
-      tip.position.y = 2.05;
-      pylon.add(tip);
-
-      anchor.add(pylon);
-    }
-
-    // 3 vòng sóng hologram bay lên quanh lõi
-    for (let i = 0; i < 3; i++) {
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(1.45 + i * 0.25, 0.03, 6, 36),
-        new THREE.MeshBasicMaterial({
-          color: i % 2 === 0 ? 0x38bdf8 : 0x34d399,
-          transparent: true,
-          opacity: 0.62,
-          blending: THREE.AdditiveBlending,
-        })
-      );
-      ring.rotation.x = Math.PI / 2;
-      const baseY = 0.75 + i * 0.85;
-      ring.position.y = baseY;
-      anchor.add(ring);
-      this.holoRings.push({ mesh: ring, baseY, phase: i * 1.6 });
-    }
-
-    // 3 bánh răng cơ khí titan quay ăn khớp
-    const gearMat = new THREE.MeshStandardMaterial({
-      color: 0x64748b,
-      roughness: 0.26,
-      metalness: 0.9,
-    });
-    const g1 = createGearMesh(0.85, 12, 0.18, gearMat);
-    g1.position.set(-1.55, 0.52, -0.4);
-    anchor.add(g1);
-    this.gears.push({ mesh: g1, speed: 0.85, axis: 'y' });
-
-    const g2 = createGearMesh(0.58, 9, 0.18, gearMat);
-    g2.position.set(-1.25, 0.52, 0.92);
-    anchor.add(g2);
-    this.gears.push({ mesh: g2, speed: -1.2, axis: 'y' });
-
-    const g3 = createGearMesh(0.68, 10, 0.16, gearMat);
-    g3.position.set(1.55, 1.15, -0.9);
-    g3.rotation.z = Math.PI / 2;
-    anchor.add(g3);
-    this.gears.push({ mesh: g3, speed: 1.05, axis: 'x' });
+    holoGlow.rotation.x = -Math.PI / 2;
+    holoGlow.position.y = 0.25;
+    anchor.add(holoGlow);
+    this.holoRings.push({ mesh: holoGlow, baseY: 0.25, phase: 0 });
 
     this.root.add(anchor);
   }
 
   /**
-   * GÓC 4: VŨ TRỤ — TINH HÀ HẮC ĐỘNG ĐIỆN (kiểu clip Hố Đen Tinh Hà & Cổng Không Gian)
-   * - Hố đen trung tâm có vầng photon vàng rực + Đĩa bồi tụ 2 tầng xoáy ngược chiều
-   * - Hỗn Thiên Nghi Vàng Kim 3 vòng xoay nghiêng 3 trục
-   * - Hành tinh nhỏ có vành đai + 10 tinh thể thiên thạch pha lê bay trên quỹ đạo xoắn
+   * GÓC 4: VŨ TRỤ — Hành tinh tinh vân có vành đai trong suốt mịn (AdditiveBlending),
+   * thu gọn và đẩy lùi nhẹ ra mép để KHÔNG đè che lên 2 thẻ Kỹ Năng góc dưới trái.
    */
   buildVutruCorner() {
     const anchor = new THREE.Group();
-    anchor.position.set(-9.8, 0, 9.8);
+    anchor.position.set(-11.4, 0.2, 10.8);
+    anchor.scale.setScalar(0.76);
 
     const vortexTex = createGalaxyVortexTexture();
 
-    // Đĩa bồi tụ chính (tím-hồng-vàng rực rỡ)
+    // Quả cầu hành tinh tinh vân tím-xanh bóng mượt
+    const planetMat = new THREE.MeshStandardMaterial({
+      color: 0x7c3aed,
+      emissive: 0x4c1d95,
+      emissiveIntensity: 0.48,
+      roughness: 0.24,
+      metalness: 0.38,
+    });
+    const planet = new THREE.Mesh(new THREE.SphereGeometry(1.08, 32, 24), planetMat);
+    planet.position.y = 1.85;
+    anchor.add(planet);
+
+    // Vành đai tinh vân trong suốt mịn (AdditiveBlending) nghiêng điện ảnh
     this.vortexDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(3.35, 48),
+      new THREE.CircleGeometry(2.75, 48),
       new THREE.MeshBasicMaterial({
         map: vortexTex,
         transparent: true,
-        opacity: 0.95,
+        opacity: 0.85,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
-    this.vortexDisc.rotation.x = -Math.PI / 2;
-    this.vortexDisc.position.y = 0.15;
+    this.vortexDisc.rotation.set(-Math.PI / 2 + 0.36, 0.18, 0);
+    this.vortexDisc.position.y = 1.85;
     anchor.add(this.vortexDisc);
 
-    // Tầng đĩa xoáy thứ 2 xoay nghiêng phía trên
-    this.vortexDiscOuter = new THREE.Mesh(
-      new THREE.CircleGeometry(2.25, 40),
-      new THREE.MeshBasicMaterial({
-        map: vortexTex,
-        transparent: true,
-        opacity: 0.52,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    this.vortexDiscOuter.rotation.set(-Math.PI / 2 + 0.25, 0, 0.18);
-    this.vortexDiscOuter.position.y = 1.65;
-    anchor.add(this.vortexDiscOuter);
-
-    // Tâm Hố Đen + Vầng Photon Vàng-Trắng (Einstein Ring)
-    const coreBlack = new THREE.Mesh(
-      new THREE.SphereGeometry(0.76, 24, 18),
-      new THREE.MeshBasicMaterial({ color: 0x03010a })
-    );
-    coreBlack.position.y = 1.65;
-    anchor.add(coreBlack);
-
-    const photonRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.84, 0.055, 10, 40),
-      new THREE.MeshBasicMaterial({
-        color: 0xfef08a,
-        transparent: true,
-        opacity: 0.9,
-        blending: THREE.AdditiveBlending,
-      })
-    );
-    photonRing.position.y = 1.65;
-    photonRing.rotation.x = Math.PI * 0.35;
-    anchor.add(photonRing);
-
-    // Hỗn Thiên Nghi 3 vòng vàng-tím xoay đa trục quanh Hố Đen
+    // 2 vòng quỹ đạo thiên văn mảnh phát sáng
     const armillarySpecs = [
-      { r: 1.55, col: 0xfde047, rx: 0.4, ry: 0.2, sx: 0.25, sy: 0.45, sz: 0.2 },
-      { r: 2.05, col: 0xe879f9, rx: 1.1, ry: -0.4, sx: -0.3, sy: 0.35, sz: -0.35 },
-      { r: 2.55, col: 0x38bdf8, rx: 0.75, ry: 0.6, sx: 0.2, sy: -0.28, sz: 0.3 },
+      { r: 1.75, col: 0xfde047, rx: 1.25, ry: 0.25, sx: 0.15, sy: 0.45, sz: 0.1 },
+      { r: 2.35, col: 0xe879f9, rx: 1.15, ry: -0.35, sx: -0.18, sy: -0.32, sz: 0.2 },
     ];
     armillarySpecs.forEach((sp) => {
       const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(sp.r, 0.04, 8, 56),
+        new THREE.TorusGeometry(sp.r, 0.032, 10, 56),
         new THREE.MeshBasicMaterial({
           color: sp.col,
           transparent: true,
-          opacity: 0.78,
+          opacity: 0.72,
           blending: THREE.AdditiveBlending,
         })
       );
-      ring.position.y = 1.65;
+      ring.position.y = 1.85;
       ring.rotation.set(sp.rx, sp.ry, 0);
       anchor.add(ring);
       this.armillaryRings.push({ mesh: ring, sx: sp.sx, sy: sp.sy, sz: sp.sz });
     });
 
-    // 1 hành tinh mini có vành đai xoay quanh hố đen
-    const miniPlanetGroup = new THREE.Group();
-    const mpBody = new THREE.Mesh(
-      new THREE.SphereGeometry(0.32, 16, 12),
-      new THREE.MeshStandardMaterial({
-        color: 0xc084fc,
-        emissive: 0x6b21a8,
-        emissiveIntensity: 0.6,
-        roughness: 0.35,
-      })
-    );
-    miniPlanetGroup.add(mpBody);
-    const mpRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.42, 0.66, 24),
-      new THREE.MeshBasicMaterial({
-        color: 0xfde047,
-        transparent: true,
-        opacity: 0.75,
-        side: THREE.DoubleSide,
-      })
-    );
-    mpRing.rotation.set(Math.PI * 0.4, 0.25, 0);
-    miniPlanetGroup.add(mpRing);
-    anchor.add(miniPlanetGroup);
-    this.miniPlanetOrbit = miniPlanetGroup;
-
-    // 10 tinh thể pha lê tinh vân bay trên quỹ đạo
+    // 6 tinh thể sao nhỏ xoay quanh hành tinh
     const rockMat = new THREE.MeshStandardMaterial({
-      color: 0xa855f7,
-      emissive: 0x581c87,
+      color: 0xc084fc,
+      emissive: 0x7e22ce,
       emissiveIntensity: 0.55,
-      roughness: 0.45,
-      metalness: 0.45,
+      roughness: 0.3,
+      metalness: 0.5,
     });
-    for (let i = 0; i < 10; i++) {
-      const asteroid = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.16 + (i % 3) * 0.07, 0),
-        rockMat
-      );
-      const radius = 1.4 + (i % 4) * 0.48;
-      const angle = (i / 10) * Math.PI * 2;
-      const baseY = 0.75 + (i % 3) * 0.85;
+    for (let i = 0; i < 6; i++) {
+      const asteroid = new THREE.Mesh(new THREE.OctahedronGeometry(0.14 + (i % 2) * 0.05, 0), rockMat);
+      const radius = 1.65 + (i % 3) * 0.42;
+      const angle = (i / 6) * Math.PI * 2;
+      const baseY = 1.4 + (i % 3) * 0.45;
       asteroid.position.set(Math.cos(angle) * radius, baseY, Math.sin(angle) * radius);
       anchor.add(asteroid);
       this.asteroidOrbiters.push({
@@ -1200,7 +931,7 @@ export class WorldEnvironments {
         radius,
         baseAngle: angle,
         baseY,
-        speed: 0.42 + (i % 3) * 0.22,
+        speed: 0.38 + (i % 3) * 0.18,
       });
     }
 
@@ -1419,7 +1150,7 @@ export class WorldEnvironments {
     if (this.volcanoMeteor) {
       this.volcanoMeteor.rotation.y = t * 0.55;
       this.volcanoMeteor.rotation.x = t * 0.35;
-      this.volcanoMeteor.position.y = 3.2 + Math.sin(t * 1.8) * 0.22;
+      this.volcanoMeteor.position.y = 3.65 + Math.sin(t * 1.8) * 0.2;
     }
     if (this.emberPoints && this.emberBasePositions) {
       const posAttr = this.emberPoints.geometry.getAttribute('position');

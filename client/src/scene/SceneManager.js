@@ -74,6 +74,7 @@ export class SceneManager {
       this.preset.particleScale ?? 0.7,
       this.preset.maxConcurrentVfx ?? 8
     );
+    this.rebuildParticles();
 
     this.bindEvents();
     this.animate();
@@ -108,7 +109,7 @@ export class SceneManager {
 
     this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     this.envRT = this.pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
-    this.scene.environment = this.envRT.texture;
+    this.scene.environment = this.preset.enableEnvMap ? this.envRT.texture : null;
     this.scene.environmentIntensity = this.preset.envMapIntensity;
   }
 
@@ -404,28 +405,51 @@ export class SceneManager {
     if (this.particles) {
       this.scene.remove(this.particles);
       this.particles.geometry.dispose();
+      this.particles.material.map?.dispose?.();
       this.particles.material.dispose();
       this.particles = null;
+      this.spiritParticleMeta = null;
     }
 
-    if (!this.preset.enableParticles || this.preset.particleCount <= 0) {
+    if (!this.preset.enableSpiritParticles || (this.preset.spiritParticleCount || 0) <= 0) {
       return;
     }
 
-    const count = this.preset.particleCount;
+    // Sinh texture hạt linh khí mềm tỏa sáng vàng / ngọc bích
+    const dotC = document.createElement('canvas');
+    dotC.width = 64;
+    dotC.height = 64;
+    const dCtx = dotC.getContext('2d');
+    const g = dCtx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    g.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    g.addColorStop(0.4, 'rgba(255, 255, 255, 0.78)');
+    g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    dCtx.fillStyle = g;
+    dCtx.fillRect(0, 0, 64, 64);
+    const dotTex = new THREE.CanvasTexture(dotC);
+    dotTex.colorSpace = THREE.SRGBColorSpace;
+
+    const count = this.preset.spiritParticleCount || 52;
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
-    const palette = FACTION_LIST.map((f) => new THREE.Color(f.accentColor));
+    const meta = [];
+    const jadeCol = new THREE.Color(0x5eead4);
+    const goldCol = new THREE.Color(0xfde047);
 
+    // Trải hạt linh khí xung quanh rìa ngoài bàn cờ (r = 9.8..15.2) để KHÔNG che mặt cờ
     for (let i = 0; i < count; i++) {
-      positions[i * 3] = (Math.random() - 0.5) * 24;
-      positions[i * 3 + 1] = 0.8 + Math.random() * 6.8;
-      positions[i * 3 + 2] = (Math.random() - 0.5) * 24;
+      const angle = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+      const radius = 9.8 + Math.random() * 5.4;
+      const y = 0.6 + Math.random() * 5.2;
+      positions[i * 3] = Math.cos(angle) * radius;
+      positions[i * 3 + 1] = y;
+      positions[i * 3 + 2] = Math.sin(angle) * radius;
 
-      const c = palette[i % palette.length];
+      const c = i % 2 === 0 ? jadeCol : goldCol;
       colors[i * 3] = c.r;
       colors[i * 3 + 1] = c.g;
       colors[i * 3 + 2] = c.b;
+      meta.push({ angle, radius, speed: 0.28 + Math.random() * 0.45, phase: Math.random() * Math.PI * 2 });
     }
 
     const geo = new THREE.BufferGeometry();
@@ -433,13 +457,16 @@ export class SceneManager {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
     const mat = new THREE.PointsMaterial({
-      size: 0.14,
+      map: dotTex,
+      size: 0.36,
       vertexColors: true,
       transparent: true,
-      opacity: 0.6,
+      opacity: 0.78,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
 
+    this.spiritParticleMeta = meta;
     this.particles = new THREE.Points(geo, mat);
     this.scene.add(this.particles);
   }
@@ -495,7 +522,9 @@ export class SceneManager {
     }
     this.renderer.shadowMap.needsUpdate = true;
 
+    this.scene.environment = preset.enableEnvMap ? this.envRT?.texture || null : null;
     this.scene.environmentIntensity = preset.envMapIntensity;
+    this.rebuildParticles();
     this.backgroundManager.applyGraphicsPreset(preset);
     this.boardBuilder.applyGraphicsPreset(preset);
     this.vfxManager.setParticleScale(preset.particleScale ?? 0.7, preset.maxConcurrentVfx ?? 8);
@@ -549,6 +578,24 @@ export class SceneManager {
     this.cameraController.update(dt);
     this.backgroundManager.update(dt, elapsed);
     this.boardBuilder.update(dt, elapsed);
+
+    // Trôi nhẹ lớp hạt linh khí vàng/ngọc quanh rìa ngoài bàn cờ (mức Cao)
+    if (this.particles && this.spiritParticleMeta) {
+      const posAttr = this.particles.geometry.attributes.position;
+      for (let i = 0; i < this.spiritParticleMeta.length; i++) {
+        const m = this.spiritParticleMeta[i];
+        let y = posAttr.getY(i) + m.speed * dt;
+        if (y > 6.0) y = 0.5;
+        const a = m.angle + elapsed * 0.06;
+        posAttr.setXYZ(
+          i,
+          Math.cos(a) * m.radius + Math.sin(elapsed * 0.9 + m.phase) * 0.18,
+          y,
+          Math.sin(a) * m.radius + Math.cos(elapsed * 0.9 + m.phase) * 0.18
+        );
+      }
+      posAttr.needsUpdate = true;
+    }
 
     if (this.hitStopLeft > 0) {
       this.hitStopLeft = Math.max(0, this.hitStopLeft - dt);

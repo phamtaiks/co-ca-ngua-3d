@@ -12925,3 +12925,248 @@ input,
     top: 56px;
   }
 }
+
+
+/* ============================================================================
+   AAA MATCH BOARD JADE & GOLD HUD OVERHAUL (Ngọc Bích – Vàng Kim)
+   Đồng bộ hoàn hảo với Sảnh Tu Tiên + Tối ưu Desktop 16:9 & Mobile 1 tay
+   ============================================================================ */
+
+.arena-hud.xianxia-match-hud {
+  font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+}
+
+/* 1. Góc trên trái: Huy hiệu Phòng XXXX • Vòng X (Ngọc tối bán trong suốt + chỉ vàng kim) */
+.arena-hud.xianxia-match-hud .hud-room-pill {
+  background: linear-gradient(135deg, rgba(10, 32, 30, 0.84), rgba(6, 22, 24, 0.88)) !important;
+  border: 1px solid rgba(234, 197, 108, 0.55) !important;
+  border-radius: 999px !important;
+  padding: 6px 14px !important;
+  box-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(254, 240, 138, 0.28) !important;
+  backdrop-filter: blur(8px);
+  color: #e2faf5;
+}
+
+.arena-hud.xianxia-match-hud .hud-room-pill strong {
+  color: #fde047 !important;
+  text-shadow: 0 0 8px rgba(253, 224, 71, 0.45);
+}
+
+.arena-hud.xianxia-match-hud #hud-round-label {
+  color: #5eead4 !important;
+}
+
+/* 2. 4 Thẻ Người Chơi trên cùng: Nền ngọc tối viền vàng tinh tế + Hào quang thở cho lượt đang đánh */
+.arena-hud.xianxia-match-hud .player-chip {
+  background: linear-gradient(145deg, rgba(10, 32, 30, 0.84), rgba(6, 20, 24, 0.88)) !important;
+  border: 1.2px solid rgba(234, 197, 108, 0.45) !important;
+  border-radius: 12px !important;
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(254, 240, 138, 0.22) !important;
+  backdrop-filter: blur(8px);
+  transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.25s ease;
+}
+
+.arena-hud.xianxia-match-hud .player-chip.active-turn {
+  border: 1.8px solid #fde047 !important;
+  background: linear-gradient(145deg, rgba(14, 52, 46, 0.92), rgba(8, 30, 30, 0.94)) !important;
+  animation: hudTurnBreathe 2s ease-in-out infinite;
+  transform: translateY(-2px);
+}
+
+@keyframes hudTurnBreathe {
+  0%, 100% {
+    box-shadow:
+      0 6px 20px rgba(0, 0, 0, 0.5),
+      0 0 14px rgba(253, 224, 71, 0.52),
+      inset 0 1px 0 rgba(254, 240, 138, 0.55);
+  }
+  50% {
+    box-shadow:
+      0 8px 24px rgba(0, 0, 0, 0.58),
+      0 0 24px rgba(253, 224, 71, 0.85),
+      inset 0 1px 0 rgba(254, 240, 138, 0.72);
+  }
+}
+
+/* 3. Dải thông báo lượt: Cuộn thư / thanh ngọc thon gọn viền vàng có đầu nhọn hai bên ngay trên khay xúc xắc */
+.arena-hud.xianxia-match-hud .hud-status-strip {
+  position: relative;
+  padding: 7px 26px !important;
+  border-radius: 999px !important;
+  background: linear-gradient(90deg, rgba(6, 26, 26, 0.86), rgba(13, 48, 44, 0.92), rgba(6, 26, 26, 0.86)) !important;
+  border: 1.4px solid rgba(234, 197, 108, 0.72) !important;
+  color: #fef9c3 !important;
+  box-shadow:
+    0 6px 22px rgba(0, 0, 0, 0.52),
+    0 0 16px rgba(45, 212, 191, 0.2),
+    inset 0 1px 0 rgba(254, 240, 138, 0.38) !important;
+  backdrop-filter: blur(8px);
+  clip-path: polygon(12px 0%, calc(100% - 12px) 0%, 100% 50%, calc(100% - 12px) 100%, 12px 100%, 0% 50%);
+}
+
+/* 4. 2 Thẻ Kỹ Năng góc dưới trái: Viền phát sáng hologram gọn gàng + thanh Nộ sắc nét */
+.arena-hud.xianxia-match-hud .skill-card-hud {
+  background: linear-gradient(165deg, rgba(8, 30, 32, 0.88), rgba(5, 16, 22, 0.94)) !important;
+  border: 1.5px solid rgba(234, 197, 108, 0.52) !important;
+  border-radius: 13px !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(254, 240, 138, 0.25) !important;
+  backdrop-filter: blur(8px);
+}
+
+.arena-hud.xianxia-match-hud .skill-card-hud.ready {
+  border-color: #fde047 !important;
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.65),
+    0 0 22px rgba(253, 224, 71, 0.68),
+    0 0 12px rgba(45, 212, 191, 0.5) !important;
+}
+
+/* 5. Nút Ấn Tín ĐỔ XÚC XẮC vàng hổ phách phát sáng + shimmer định kỳ khi tới lượt */
+.arena-hud.xianxia-match-hud .roll-btn-hero {
+  position: relative;
+  overflow: hidden;
+  min-width: 224px;
+  padding: 13px 26px;
+  border-radius: 999px !important;
+  border: 2px solid #fef08a !important;
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 48%, #b45309 100%) !important;
+  color: #fffbeb !important;
+  font-family: 'Cinzel', 'Be Vietnam Pro', serif;
+  letter-spacing: 0.9px;
+  text-shadow: 0 2px 6px rgba(69, 26, 3, 0.85);
+  box-shadow:
+    0 8px 26px rgba(0, 0, 0, 0.58),
+    0 0 22px rgba(245, 158, 11, 0.55),
+    0 0 0 3px rgba(234, 197, 108, 0.3),
+    inset 0 2px 0 rgba(255, 251, 235, 0.62) !important;
+  transition: transform 0.16s ease, filter 0.16s ease, box-shadow 0.2s ease;
+}
+
+.arena-hud.xianxia-match-hud .roll-btn-hero:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.03);
+  filter: brightness(1.1);
+}
+
+.arena-hud.xianxia-match-hud .roll-btn-hero:active:not(:disabled) {
+  transform: translateY(2px) scale(0.96);
+}
+
+.arena-hud.xianxia-match-hud .roll-btn-hero:disabled {
+  background: linear-gradient(135deg, rgba(10, 32, 32, 0.86), rgba(6, 20, 22, 0.9)) !important;
+  border-color: rgba(234, 197, 108, 0.34) !important;
+  color: #99c2bd !important;
+  text-shadow: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42) !important;
+}
+
+.arena-hud.xianxia-match-hud .roll-shimmer {
+  position: absolute;
+  top: -30%;
+  left: -65%;
+  width: 46%;
+  height: 165%;
+  background: linear-gradient(105deg, transparent 0%, rgba(255, 251, 210, 0.65) 50%, transparent 100%);
+  transform: skewX(-22deg);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.arena-hud.xianxia-match-hud .roll-btn-hero.pulse-ready .roll-shimmer {
+  animation: xxShimmerSweep 3.2s ease-in-out infinite;
+}
+
+/* 6. Thanh công cụ dọc bên phải: 1 thanh Ngọc Bích tối liền mạch viền vàng mảnh, icon ánh vàng đồng nhất */
+.arena-hud.xianxia-match-hud .hud-rail-unified {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 5px;
+  gap: 4px;
+  border-radius: 16px !important;
+  background: linear-gradient(180deg, rgba(10, 34, 32, 0.86), rgba(6, 22, 24, 0.9)) !important;
+  border: 1.2px solid rgba(234, 197, 108, 0.58) !important;
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(254, 240, 138, 0.3) !important;
+  backdrop-filter: blur(8px);
+}
+
+.arena-hud.xianxia-match-hud .hud-rail-part {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 0 !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+.arena-hud.xianxia-match-hud .hud-rail-divider {
+  width: 24px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(234, 197, 108, 0.65), transparent);
+  margin: 2px 0;
+}
+
+.arena-hud.xianxia-match-hud .rail-icon-btn {
+  background: rgba(13, 46, 44, 0.68) !important;
+  border: 1px solid rgba(234, 197, 108, 0.34) !important;
+  color: #fef3c7 !important;
+  border-radius: 10px !important;
+  transition: transform 0.15s ease, border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.arena-hud.xianxia-match-hud .rail-icon-btn:hover {
+  background: rgba(20, 74, 68, 0.88) !important;
+  border-color: #fde047 !important;
+  box-shadow: 0 0 12px rgba(253, 224, 71, 0.4);
+  transform: scale(1.06);
+}
+
+.arena-hud.xianxia-match-hud .settings-popover,
+.arena-hud.xianxia-match-hud .log-popover {
+  background: linear-gradient(160deg, rgba(8, 32, 32, 0.95), rgba(5, 18, 22, 0.97)) !important;
+  border: 1.4px solid rgba(234, 197, 108, 0.62) !important;
+}
+
+/* Chế độ đồ họa THẤP (low): tắt backdrop-filter nặng & shimmer để đạt 60 FPS tuyệt đối */
+.arena-hud.xianxia-match-hud.hud-gfx-low .hud-room-pill,
+.arena-hud.xianxia-match-hud.hud-gfx-low .player-chip,
+.arena-hud.xianxia-match-hud.hud-gfx-low .hud-status-strip,
+.arena-hud.xianxia-match-hud.hud-gfx-low .skill-card-hud,
+.arena-hud.xianxia-match-hud.hud-gfx-low .hud-rail-unified {
+  backdrop-filter: none !important;
+}
+
+.arena-hud.xianxia-match-hud.hud-gfx-low .roll-shimmer,
+.arena-hud.xianxia-match-hud.hud-gfx-low .player-chip.active-turn {
+  animation: none !important;
+}
+
+/* Mobile Responsive (dọc & ngang): đảm bảo 2 thẻ Kỹ Năng, Khay Xúc Xắc giữa & Nút Đổ Xúc Xắc không chồng lấn */
+@media (max-width: 768px) {
+  .arena-hud.xianxia-match-hud .hud-room-pill {
+    padding: 4px 10px !important;
+    font-size: 11px;
+  }
+  .arena-hud.xianxia-match-hud .hud-status-strip {
+    padding: 5px 16px !important;
+    font-size: 11px !important;
+    clip-path: none;
+  }
+  .arena-hud.xianxia-match-hud .roll-btn-hero {
+    min-width: 132px;
+    padding: 10px 14px;
+    font-size: 13px;
+  }
+  .arena-hud.xianxia-match-hud .hud-rail-unified {
+    padding: 4px 3px;
+    gap: 3px;
+  }
+}

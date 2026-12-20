@@ -27,32 +27,34 @@ const BG_FILL_TINTS = {
  * giúp nổi khối Chiến Mã 3D và giữ rõ từng đường vát PBR.
  */
 export function createThreePointLighting(scene, preset) {
-  const hemiLight = new THREE.HemisphereLight(0xcbd5e1, 0x1e293b, 0.46);
+  // Ánh sáng bầu trời ấm vàng nắng + hắt đáy ngọc bích trầm chuẩn Tu Tiên PBR
+  const hemiLight = new THREE.HemisphereLight(0xfff3d6, 0x1a3a3a, 0.95);
   scene.add(hemiLight);
 
-  // 1. Key Light (Đèn chính chiếu xiên tạo bóng đổ mềm vừa phải)
-  const dirLight = new THREE.DirectionalLight(0xfff5e4, 1.22);
+  // 1. Key Light chính nghiêng ấm áp bật bóng mềm PCFSoftShadowMap nổi rõ khối vát cạnh
+  const dirLight = new THREE.DirectionalLight(0xfff6e5, 1.85);
   dirLight.position.set(11, 22, 13);
   dirLight.castShadow = Boolean(preset.shadows);
   dirLight.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
   dirLight.shadow.camera.near = 2;
   dirLight.shadow.camera.far = 56;
-  const d = 13.8;
+  const d = 14.2;
   dirLight.shadow.camera.left = -d;
   dirLight.shadow.camera.right = d;
   dirLight.shadow.camera.top = d;
   dirLight.shadow.camera.bottom = -d;
-  dirLight.shadow.bias = -0.00045;
+  dirLight.shadow.bias = -0.0004;
+  dirLight.shadow.normalBias = 0.02;
   scene.add(dirLight);
 
-  // 2. Fill Light (Đèn phụ ấm/lạnh tự đổi sắc thái theo Background 3D hiện tại)
-  const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.34);
+  // 2. Fill Light (Đèn phụ ngọc/xanh dịu theo Background 3D hiện tại)
+  const fillLight = new THREE.DirectionalLight(0x5eead4, 0.42);
   fillLight.position.set(-14, 11, 10);
   scene.add(fillLight);
 
-  // 3. Rim Light (Đèn viền phía sau tách nổi khối Chiến Mã khỏi nền bàn cờ tối)
-  const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.52);
-  rimLight.position.set(-10, 12, -16);
+  // 3. Rim Light vàng ánh kim phía sau tách nổi khối Chiến Mã & Thánh Điện
+  const rimLight = new THREE.DirectionalLight(0xfde68a, 0.72);
+  rimLight.position.set(-10, 13, -16);
   scene.add(rimLight);
 
   return { hemiLight, dirLight, fillLight, rimLight };

@@ -1147,19 +1147,19 @@ export class BackgroundManager {
       this.scene.fog = new THREE.FogExp2(bg.fogColor, Math.min(0.0095, bg.fogDensity * 0.78));
     }
 
-    // 3. Cập nhật ánh sáng môi trường (cân bằng rõ nét không cháy sáng vùng trắng)
+    // 3. Cập nhật ánh sáng môi trường chuẩn PBR (giữ ấm áp vàng nắng & ngọc bích rõ khối)
     if (this.lights.hemiLight) {
-      this.lights.hemiLight.color.setHex(bg.hemiSkyColor);
-      this.lights.hemiLight.groundColor.setHex(bg.hemiGroundColor);
-      this.lights.hemiLight.intensity = Math.min(0.58, (bg.hemiIntensity || 0.7) * 0.65);
+      this.lights.hemiLight.color.setHex(bg.id === 'default_four_realms' ? 0xfff3d6 : bg.hemiSkyColor);
+      this.lights.hemiLight.groundColor.setHex(bg.id === 'default_four_realms' ? 0x1a3a3a : bg.hemiGroundColor);
+      this.lights.hemiLight.intensity = 0.95;
     }
     if (this.lights.dirLight) {
-      this.lights.dirLight.color.setHex(bg.dirColor);
-      this.lights.dirLight.intensity = Math.min(1.36, (bg.dirIntensity || 1.9) * 0.65);
+      this.lights.dirLight.color.setHex(bg.id === 'default_four_realms' ? 0xfff6e5 : bg.dirColor);
+      this.lights.dirLight.intensity = 1.85;
     }
     if (this.lights.rimLight) {
-      this.lights.rimLight.color.setHex(bg.rimColor);
-      this.lights.rimLight.intensity = Math.min(0.62, (bg.rimIntensity || 0.6) * 0.74);
+      this.lights.rimLight.color.setHex(bg.id === 'default_four_realms' ? 0xfde68a : bg.rimColor);
+      this.lights.rimLight.intensity = 0.72;
     }
 
     // 4. Cập nhật tông nền Sảnh chờ

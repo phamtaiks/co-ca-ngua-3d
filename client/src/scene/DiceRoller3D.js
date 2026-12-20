@@ -499,37 +499,99 @@ export class DiceRoller3D {
     const trayGroup = new THREE.Group();
     trayGroup.position.set(0, 0, TRAY_Z);
 
+    // Sinh mặt lót khay đá ngọc bích trầm có họa tiết cổ mây nhẹ ở 4 góc
+    const trayC = document.createElement('canvas');
+    trayC.width = 512;
+    trayC.height = 256;
+    const tCtx = trayC.getContext('2d');
+    const bgG = tCtx.createRadialGradient(256, 128, 22, 256, 128, 260);
+    bgG.addColorStop(0, '#174f47');
+    bgG.addColorStop(0.65, '#0d332e');
+    bgG.addColorStop(1, '#071f1d');
+    tCtx.fillStyle = bgG;
+    tCtx.fillRect(0, 0, 512, 256);
+
+    // Hoa văn đường chỉ vàng mảnh bên trong lòng khay ngọc
+    tCtx.strokeStyle = 'rgba(234, 197, 108, 0.52)';
+    tCtx.lineWidth = 4;
+    tCtx.strokeRect(16, 16, 480, 224);
+    tCtx.strokeStyle = 'rgba(94, 234, 212, 0.25)';
+    tCtx.lineWidth = 2;
+    tCtx.strokeRect(26, 26, 460, 204);
+    // Họa tiết mây góc
+    tCtx.fillStyle = 'rgba(234, 197, 108, 0.45)';
+    for (const [cx, cy] of [[24, 24], [488, 24], [24, 232], [488, 232]]) {
+      tCtx.beginPath();
+      tCtx.arc(cx, cy, 10, 0, Math.PI * 2);
+      tCtx.fill();
+    }
+    const trayFloorTex = new THREE.CanvasTexture(trayC);
+    trayFloorTex.colorSpace = THREE.SRGBColorSpace;
+
+    // Lòng khay đá ngọc bích trầm dịu mắt giúp 2 viên xúc xắc ngà nổi bật sắc nét
     const floor = new THREE.Mesh(
-      new THREE.BoxGeometry(3.5, 0.16, 1.85),
+      new THREE.BoxGeometry(3.65, 0.2, 1.95),
       new THREE.MeshStandardMaterial({
-        color: 0x0f172a,
-        roughness: 0.45,
-        metalness: 0.5,
+        map: trayFloorTex,
+        roughness: 0.42,
+        metalness: 0.22,
       })
     );
-    floor.position.y = TRAY_TOP_Y - 0.08;
+    floor.position.y = TRAY_TOP_Y - 0.1;
     floor.receiveShadow = true;
     trayGroup.add(floor);
 
+    // Tầng đế đá ngọc tối bên dưới tạo độ dày nổi khối 3D
+    const baseFoot = new THREE.Mesh(
+      new THREE.BoxGeometry(3.92, 0.16, 2.2),
+      new THREE.MeshStandardMaterial({
+        color: 0x092422,
+        roughness: 0.45,
+        metalness: 0.32,
+      })
+    );
+    baseFoot.position.y = TRAY_TOP_Y - 0.24;
+    trayGroup.add(baseFoot);
+
+    // Khung viền vàng đồng cổ chạm khắc bo vát 4 phía
     this.trayRimMat = new THREE.MeshStandardMaterial({
-      color: 0xd9a84e,
-      emissive: 0x38bdf8,
-      emissiveIntensity: 0.35,
-      roughness: 0.25,
-      metalness: 0.82,
+      color: 0xe6be63,
+      emissive: 0x6b4410,
+      emissiveIntensity: 0.18,
+      roughness: 0.28,
+      metalness: 0.78,
     });
 
-    const rimFront = new THREE.Mesh(new THREE.BoxGeometry(3.64, 0.22, 0.12), this.trayRimMat);
-    rimFront.position.set(0, TRAY_TOP_Y + 0.04, 0.92);
+    const rimFront = new THREE.Mesh(new THREE.BoxGeometry(3.86, 0.26, 0.16), this.trayRimMat);
+    rimFront.position.set(0, TRAY_TOP_Y + 0.05, 0.98);
+    rimFront.castShadow = true;
+    rimFront.receiveShadow = true;
     const rimBack = rimFront.clone();
-    rimBack.position.z = -0.92;
+    rimBack.position.z = -0.98;
 
-    const rimLeft = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 1.96), this.trayRimMat);
-    rimLeft.position.set(-1.76, TRAY_TOP_Y + 0.04, 0);
+    const rimLeft = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.26, 2.12), this.trayRimMat);
+    rimLeft.position.set(-1.86, TRAY_TOP_Y + 0.05, 0);
+    rimLeft.castShadow = true;
+    rimLeft.receiveShadow = true;
     const rimRight = rimLeft.clone();
-    rimRight.position.x = 1.76;
+    rimRight.position.x = 1.86;
 
     trayGroup.add(rimFront, rimBack, rimLeft, rimRight);
+
+    // 4 chốt hoa văn góc vàng nổi sắc nét
+    const cornerGeo = new THREE.OctahedronGeometry(0.16, 0);
+    for (const [cx, cz] of [
+      [-1.88, -1.0],
+      [1.88, -1.0],
+      [1.88, 1.0],
+      [-1.88, 1.0],
+    ]) {
+      const cap = new THREE.Mesh(cornerGeo, this.trayRimMat);
+      cap.scale.set(1.15, 0.72, 1.15);
+      cap.position.set(cx, TRAY_TOP_Y + 0.16, cz);
+      trayGroup.add(cap);
+    }
+
     this.root.add(trayGroup);
   }
 

@@ -12,6 +12,7 @@ export class HudUI {
     this.isMuted = Boolean(handlers.initialMuted);
     this.targetingSlot = null;
 
+    this.rootEl.classList.add('xianxia-match-hud');
     this.renderShell();
     this.bindEvents();
     this.syncGraphicsButtons(this.graphicsLevel);
@@ -42,24 +43,26 @@ export class HudUI {
         <div id="hud-event-banner" class="glass hud-event-banner hidden"></div>
       </div>
 
-      <!-- Góc phải: Chat nhanh/Emote + Âm thanh + Nhật ký + Cài đặt -->
+      <!-- Góc phải: Thanh công cụ dọc Ngọc Bích – Vàng Kim liền mạch -->
       <div class="hud-right-rail" id="hud-right-rail">
-        <div class="glass hud-rail-box" id="hud-emoji-rail">
-          <button id="hud-btn-match-emote" type="button" class="rail-icon-btn" title="Chat nhanh & Bộ Icon theo cấp">💬</button>
-          <button type="button" class="rail-icon-btn" data-emoji="😂" title="Cười lớn">😂</button>
-          <button type="button" class="rail-icon-btn" data-emoji="🔥" title="Cháy lên">🔥</button>
-          <button type="button" class="rail-icon-btn" data-emoji="👏" title="Vỗ tay">👏</button>
-          <button type="button" class="rail-icon-btn" data-emoji="😎" title="Quá ngầu">😎</button>
-        </div>
-
-        <div class="glass hud-rail-box">
-          <button id="hud-btn-cam-mode" type="button" class="rail-icon-btn cam-mode-btn" title="Chuyển góc nhìn 3D Điện Ảnh / 2.5D Chiến Thuật">
-            🎥 3D
-          </button>
-          <button id="hud-btn-voice" type="button" class="rail-icon-btn" title="Bật/Tắt Voice Chat trực tiếp trong trận">🎙️</button>
-          <button id="hud-btn-audio" type="button" class="rail-icon-btn" title="Bật / Tắt âm thanh">🔊</button>
-          <button id="hud-btn-log" type="button" class="rail-icon-btn" title="Nhật ký trận đấu">📜</button>
-          <button id="hud-btn-settings" type="button" class="rail-icon-btn" title="Cài đặt đồ họa & camera">⚙️</button>
+        <div class="glass hud-rail-unified">
+          <div class="hud-rail-box hud-rail-part" id="hud-emoji-rail">
+            <button id="hud-btn-match-emote" type="button" class="rail-icon-btn" title="Chat nhanh & Bộ Icon theo cấp">💬</button>
+            <button type="button" class="rail-icon-btn" data-emoji="😂" title="Cười lớn">😂</button>
+            <button type="button" class="rail-icon-btn" data-emoji="🔥" title="Cháy lên">🔥</button>
+            <button type="button" class="rail-icon-btn" data-emoji="👏" title="Vỗ tay">👏</button>
+            <button type="button" class="rail-icon-btn" data-emoji="😎" title="Quá ngầu">😎</button>
+          </div>
+          <div class="hud-rail-divider" aria-hidden="true"></div>
+          <div class="hud-rail-box hud-rail-part">
+            <button id="hud-btn-cam-mode" type="button" class="rail-icon-btn cam-mode-btn" title="Chuyển góc nhìn 3D Điện Ảnh / 2.5D Chiến Thuật">
+              🎥 3D
+            </button>
+            <button id="hud-btn-voice" type="button" class="rail-icon-btn" title="Bật/Tắt Voice Chat trực tiếp trong trận">🎙️</button>
+            <button id="hud-btn-audio" type="button" class="rail-icon-btn" title="Bật / Tắt âm thanh">🔊</button>
+            <button id="hud-btn-log" type="button" class="rail-icon-btn" title="Nhật ký trận đấu">📜</button>
+            <button id="hud-btn-settings" type="button" class="rail-icon-btn" title="Cài đặt đồ họa & camera">⚙️</button>
+          </div>
         </div>
 
         <div id="hud-log-popover" class="glass log-popover hidden">
@@ -138,7 +141,8 @@ export class HudUI {
 
         <div class="hud-bottom-dock" id="hud-bottom-dock">
           <button id="hud-btn-roll" type="button" class="roll-btn-hero">
-            <span>🎲 ĐỔ XÚC XẮC</span>
+            <span class="roll-shimmer" aria-hidden="true"></span>
+            <span class="roll-btn-title">🎲 ĐỔ XÚC XẮC</span>
             <small id="hud-roll-sub">Chờ tới lượt...</small>
           </button>
 
@@ -397,6 +401,8 @@ export class HudUI {
     this.graphicsSwitcher.querySelectorAll('.seg-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.level === level);
     });
+    this.rootEl.classList.toggle('hud-gfx-low', level === 'low');
+    this.rootEl.classList.toggle('hud-gfx-high', level === 'high');
   }
 
   syncAudioButton(muted, bgmVol = null, sfxVol = null) {
