@@ -194,6 +194,11 @@ class SocketClient {
     return this.emitWithAck('suthi:join', { displayName });
   }
 
+  moveSuthiPlayer(x, y) {
+    if (!this.socket.connected) return;
+    this.socket.emit('suthi:move', { x, y });
+  }
+
   leaveSuthiRaid() {
     return this.emitWithAck('suthi:leave', {});
   }

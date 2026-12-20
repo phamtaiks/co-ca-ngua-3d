@@ -16,6 +16,7 @@ import {
 import {
   addGoldToPlayer,
   devTriggerBossEnrage,
+  getActiveRaidPlayersList,
   getBossPublicState,
   getMemSuthiProfilesForLeaderboard,
   getOrCreateSuthiProfile,
@@ -23,6 +24,7 @@ import {
   loadWorldBossFromDb,
   performRaidAction,
   saveSuthiProfile,
+  setRaiderClassAndBroadcast,
 } from './suthiBossEngine.js';
 
 function requireAuth(req, res, next) {
@@ -90,6 +92,7 @@ export function createSuthiRouter(io) {
         milestones,
         combat,
         boss,
+        players: getActiveRaidPlayersList(Date.now()),
         multiverse: mvProfile,
       });
     } catch (err) {
@@ -108,11 +111,13 @@ export function createSuthiRouter(io) {
       const profile = await getOrCreateSuthiProfile(req.playerId);
       profile.selectedClass = classId;
       await saveSuthiProfile(req.playerId, profile);
+      setRaiderClassAndBroadcast(io, req.playerId, classId);
       const stats = calculateSuthiStats(profile);
       return res.json({
         ok: true,
         profile,
         stats,
+        players: getActiveRaidPlayersList(Date.now()),
         message: `Đã chuyển sang binh chủng ${SUTHI_CLASSES[classId].icon} ${SUTHI_CLASSES[classId].name}!`,
       });
     } catch (err) {

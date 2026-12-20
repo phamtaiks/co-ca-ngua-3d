@@ -163,19 +163,123 @@ export async function addGoldToPlayer(playerId, amount) {
   }
 }
 
+// Tọa độ mặc định xếp đội hình bán nguyệt phía trước Ma Vương Dung Nham (% trong sàn đấu)
+const SEMICIRCLE_SLOTS = [
+  { x: 50, y: 80 },
+  { x: 26, y: 74 },
+  { x: 74, y: 74 },
+  { x: 16, y: 66 },
+  { x: 84, y: 66 },
+  { x: 38, y: 83 },
+  { x: 62, y: 83 },
+  { x: 20, y: 82 },
+  { x: 80, y: 82 },
+  { x: 34, y: 68 },
+  { x: 66, y: 68 },
+  { x: 50, y: 67 },
+];
+
+function pickDefaultSlotPos(playerId) {
+  let hash = 0;
+  const s = String(playerId || 'guest');
+  for (let i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
+  // Ưu tiên chỗ chưa bị trùng nếu có ít người
+  const used = new Set();
+  for (const st of raiderCombatMap.values()) {
+    if (typeof st.slotIdx === 'number') used.add(st.slotIdx);
+  }
+  for (let i = 0; i < SEMICIRCLE_SLOTS.length; i++) {
+    if (!used.has(i)) return { ...SEMICIRCLE_SLOTS[i], slotIdx: i };
+  }
+  const idx = hash % SEMICIRCLE_SLOTS.length;
+  return { ...SEMICIRCLE_SLOTS[idx], slotIdx: idx };
+}
+
 function getOrCreateRaiderCombat(playerId, displayName = 'Chiến Binh') {
   if (!raiderCombatMap.has(playerId)) {
+    const pos = pickDefaultSlotPos(playerId);
     raiderCombatMap.set(playerId, {
       rage: 0,
+      hp: 100,
+      maxHp: 100,
       lastAttackAtMs: 0,
       stunUntilMs: 0,
       dodgedEnrageId: 0,
       displayName,
+      classId: memSuthiProfiles.get(playerId)?.selectedClass || 'cavalry',
+      x: pos.x,
+      y: pos.y,
+      slotIdx: pos.slotIdx,
     });
   }
   const st = raiderCombatMap.get(playerId);
   if (displayName) st.displayName = displayName;
+  const cachedProf = memSuthiProfiles.get(playerId);
+  if (cachedProf?.selectedClass) st.classId = cachedProf.selectedClass;
   return st;
+}
+
+export function setRaiderClassAndBroadcast(io, playerId, classId) {
+  const st = raiderCombatMap.get(playerId);
+  if (st && SUTHI_CLASSES[classId]) {
+    st.classId = classId;
+  }
+  if (io) {
+    io.to('suthi:raid').emit('suthi:players_update', getActiveRaidPlayersList(Date.now()));
+  }
+}
+
+export function moveRaiderPosition(io, playerId, rawX, rawY) {
+  if (!playerId) return null;
+  const st = getOrCreateRaiderCombat(playerId);
+  // Giới hạn vùng bán nguyệt tiền tuyến phía trước Boss (x: 10..90%, y: 58..88%)
+  const x = Math.max(10, Math.min(90, Number(rawX) || st.x || 50));
+  const y = Math.max(58, Math.min(88, Number(rawY) || st.y || 78));
+  st.x = Number(x.toFixed(1));
+  st.y = Number(y.toFixed(1));
+  const list = getActiveRaidPlayersList(Date.now());
+  if (io) {
+    io.to('suthi:raid').emit('suthi:players_update', list);
+  }
+  return list;
+}
+
+export function getActiveRaidPlayersList(nowMs = Date.now()) {
+  const seen = new Set();
+  const list = [];
+  for (const info of activeRaidSockets.values()) {
+    const pid = info.playerId || info.socketId;
+    if (seen.has(pid)) continue;
+    seen.add(pid);
+
+    const st = getOrCreateRaiderCombat(pid, info.displayName);
+    const prof = info.playerId ? memSuthiProfiles.get(info.playerId) : null;
+    const classId = SUTHI_CLASSES[prof?.selectedClass || st.classId]
+      ? prof?.selectedClass || st.classId
+      : 'cavalry';
+    const isStunned = (st.stunUntilMs || 0) > nowMs;
+    // Tự phục hồi dần HP khi hết choáng để thanh HP nhân vật sinh động
+    if (!isStunned && st.hp < 100) {
+      st.hp = Math.min(100, st.hp + 12);
+    }
+
+    const dmgEntry = info.playerId ? bossState.damageLog?.[info.playerId] : null;
+    list.push({
+      playerId: info.playerId || info.socketId,
+      displayName: st.displayName || info.displayName || 'Chiến Binh',
+      classId,
+      x: st.x ?? 50,
+      y: st.y ?? 78,
+      hp: Math.max(10, Math.min(100, Math.round(st.hp ?? 100))),
+      maxHp: 100,
+      rage: Math.max(0, Math.min(100, Math.floor(st.rage || 0))),
+      stunRemainingMs: Math.max(0, (st.stunUntilMs || 0) - nowMs),
+      dodgedCurrentEnrage: bossState.enrageId > 0 && st.dodgedEnrageId === bossState.enrageId,
+      damage: Number(dmgEntry?.damage) || 0,
+    });
+    if (list.length >= 16) break;
+  }
+  return list;
 }
 
 export function getRaiderCombatSnapshot(playerId, nowMs = Date.now()) {
@@ -540,6 +644,17 @@ export async function performRaidAction(io, playerId, displayName, actionType) {
     combat.rage = Math.min(100, combat.rage + stats.dodgeRageReward);
     const rageGained = combat.rage - prevRage;
 
+    if (io) {
+      io.to('suthi:raid').emit('suthi:dodge_event', {
+        playerId,
+        playerName: displayName || 'Chiến Binh',
+        classId: stats.classId,
+        rageGained: stats.dodgeRageReward,
+        timestamp: nowMs,
+      });
+      io.to('suthi:raid').emit('suthi:players_update', getActiveRaidPlayersList(nowMs));
+    }
+
     return {
       ok: true,
       action: 'dodge',
@@ -547,6 +662,7 @@ export async function performRaidAction(io, playerId, displayName, actionType) {
       message: `🛡️ Né chiêu hoàn hảo! Miễn nhiễm Choáng & +${stats.dodgeRageReward} Nộ!`,
       combat: getRaiderCombatSnapshot(playerId, nowMs),
       boss: getBossPublicState(nowMs),
+      players: getActiveRaidPlayersList(nowMs),
       profile,
       stats,
     };
@@ -661,6 +777,8 @@ export async function performRaidAction(io, playerId, displayName, actionType) {
     playerId,
     playerName: displayName || 'Chiến Binh',
     classId: stats.classId,
+    fromX: combat.x ?? 50,
+    fromY: combat.y ?? 78,
     actionType,
     skillName: isSkill ? stats.classDef.skillName : null,
     damage: hpDamage,
@@ -674,6 +792,7 @@ export async function performRaidAction(io, playerId, displayName, actionType) {
     bossMaxHp: bossState.maxHp,
     bossArmor: bossState.brokenUntilMs > nowMs ? 0 : bossState.currentArmor,
     bossMaxArmor: bossState.maxArmor,
+    topDamage: getTopBossDamageList(10),
     timestamp: nowMs,
   };
 
@@ -682,6 +801,7 @@ export async function performRaidAction(io, playerId, displayName, actionType) {
     if (justBrokeArmor || triggeredServerBuff) {
       io.to('suthi:raid').emit('suthi:boss_state', getBossPublicState(nowMs));
     }
+    io.to('suthi:raid').emit('suthi:players_update', getActiveRaidPlayersList(nowMs));
   }
 
   let bossDefeated = false;
@@ -779,6 +899,7 @@ export function startSuthiBossLoop(io) {
             const prof = memSuthiProfiles.get(pid) || formatSuthiProfileRow({});
             const stats = calculateSuthiStats(prof);
             combat.stunUntilMs = nowMs + stats.stunDurationMs;
+            combat.hp = Math.max(25, (combat.hp || 100) - 42);
             stunnedPlayers.push({ playerId: pid, stunMs: stats.stunDurationMs });
           }
         }
@@ -794,6 +915,7 @@ export function startSuthiBossLoop(io) {
             dodgedPlayers,
             timestamp: nowMs,
           });
+          io.to('suthi:raid').emit('suthi:players_update', getActiveRaidPlayersList(nowMs));
         }
       } else if (bossState.enrageTelegraphUntilMs === 0 && getActiveRaiderCount() > 0) {
         if (bossState.nextEnrageAtMs === 0) {

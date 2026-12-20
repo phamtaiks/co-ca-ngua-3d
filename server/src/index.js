@@ -55,8 +55,11 @@ import { createRobotRouter } from './robotRoutes.js';
 import { createSuthiRouter } from './suthiRoutes.js';
 import { createVutruRouter } from './vutruRoutes.js';
 import {
+  getActiveRaidPlayersList,
   getBossPublicState,
+  getOrCreateSuthiProfile,
   loadWorldBossFromDb,
+  moveRaiderPosition,
   registerRaiderSocket,
   startSuthiBossLoop,
   unregisterRaiderSocket,
@@ -2051,26 +2054,43 @@ io.on('connection', (socket) => {
   socket.on('suthi:join', async (payload = {}, callback) => {
     const reply = typeof callback === 'function' ? callback : () => {};
     await loadWorldBossFromDb();
+    if (socket.data.playerId) {
+      await getOrCreateSuthiProfile(socket.data.playerId);
+    }
     socket.join('suthi:raid');
     const name = String(payload?.displayName || socket.data.displayName || 'Chiến Binh').slice(0, 32);
     registerRaiderSocket(socket.id, socket.data.playerId || null, name);
-    const snapshot = getBossPublicState(Date.now());
+    const nowMs = Date.now();
+    const snapshot = getBossPublicState(nowMs);
+    const players = getActiveRaidPlayersList(nowMs);
     io.to('suthi:raid').emit('suthi:boss_state', snapshot);
-    return reply({ ok: true, boss: snapshot });
+    io.to('suthi:raid').emit('suthi:players_update', players);
+    return reply({ ok: true, boss: snapshot, players });
+  });
+
+  socket.on('suthi:move', (payload = {}, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    const pid = socket.data.playerId || socket.id;
+    const players = moveRaiderPosition(io, pid, payload?.x, payload?.y);
+    return reply({ ok: true, players });
   });
 
   socket.on('suthi:leave', (_payload = {}, callback) => {
     const reply = typeof callback === 'function' ? callback : () => {};
     socket.leave('suthi:raid');
     if (unregisterRaiderSocket(socket.id)) {
-      io.to('suthi:raid').emit('suthi:boss_state', getBossPublicState(Date.now()));
+      const nowMs = Date.now();
+      io.to('suthi:raid').emit('suthi:boss_state', getBossPublicState(nowMs));
+      io.to('suthi:raid').emit('suthi:players_update', getActiveRaidPlayersList(nowMs));
     }
     return reply({ ok: true });
   });
 
   socket.on('disconnect', () => {
     if (unregisterRaiderSocket(socket.id)) {
-      io.to('suthi:raid').emit('suthi:boss_state', getBossPublicState(Date.now()));
+      const nowMs = Date.now();
+      io.to('suthi:raid').emit('suthi:boss_state', getBossPublicState(nowMs));
+      io.to('suthi:raid').emit('suthi:players_update', getActiveRaidPlayersList(nowMs));
     }
     const voiceRoom = socket.data.roomCode ? rooms.get(socket.data.roomCode) : null;
     if (voiceRoom?.voicePeers?.has(socket.id)) {
