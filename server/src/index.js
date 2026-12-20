@@ -52,6 +52,14 @@ import {
 import { createMultiverseRouter } from './multiverseRoutes.js';
 import tutienRoutes from './tutienRoutes.js';
 import { createRobotRouter } from './robotRoutes.js';
+import { createSuthiRouter } from './suthiRoutes.js';
+import {
+  getBossPublicState,
+  loadWorldBossFromDb,
+  registerRaiderSocket,
+  startSuthiBossLoop,
+  unregisterRaiderSocket,
+} from './suthiBossEngine.js';
 import {
   extractClientIp,
   hashIp,
@@ -173,6 +181,7 @@ app.use('/api', createSocialRouter(io));
 app.use('/api', createMultiverseRouter(io));
 app.use('/api', tutienRoutes);
 app.use('/api', createRobotRouter(io));
+app.use('/api/suthi', createSuthiRouter(io));
 
 /** @type {Map<string, object>} */
 const rooms = new Map();
@@ -2037,7 +2046,30 @@ io.on('connection', (socket) => {
     });
   });
 
+  socket.on('suthi:join', async (payload = {}, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    await loadWorldBossFromDb();
+    socket.join('suthi:raid');
+    const name = String(payload?.displayName || socket.data.displayName || 'Chiến Binh').slice(0, 32);
+    registerRaiderSocket(socket.id, socket.data.playerId || null, name);
+    const snapshot = getBossPublicState(Date.now());
+    io.to('suthi:raid').emit('suthi:boss_state', snapshot);
+    return reply({ ok: true, boss: snapshot });
+  });
+
+  socket.on('suthi:leave', (_payload = {}, callback) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    socket.leave('suthi:raid');
+    if (unregisterRaiderSocket(socket.id)) {
+      io.to('suthi:raid').emit('suthi:boss_state', getBossPublicState(Date.now()));
+    }
+    return reply({ ok: true });
+  });
+
   socket.on('disconnect', () => {
+    if (unregisterRaiderSocket(socket.id)) {
+      io.to('suthi:raid').emit('suthi:boss_state', getBossPublicState(Date.now()));
+    }
     const voiceRoom = socket.data.roomCode ? rooms.get(socket.data.roomCode) : null;
     if (voiceRoom?.voicePeers?.has(socket.id)) {
       voiceRoom.voicePeers.delete(socket.id);
@@ -2220,4 +2252,5 @@ httpServer.listen(PORT, () => {
   checkAndSettleRankedSeason().catch(() => {});
   syncActiveTournamentCycle().catch(() => {});
   startWormholeScheduler(io);
+  startSuthiBossLoop(io);
 });

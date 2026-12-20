@@ -189,6 +189,14 @@ class SocketClient {
   spectateRoom({ roomCode, viewerName = '' }) {
     return this.emitWithAck('room:spectate', { roomCode, viewerName });
   }
+
+  joinSuthiRaid(displayName = '') {
+    return this.emitWithAck('suthi:join', { displayName });
+  }
+
+  leaveSuthiRaid() {
+    return this.emitWithAck('suthi:leave', {});
+  }
 }
 
 export const socketClient = new SocketClient();

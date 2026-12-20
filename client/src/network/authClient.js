@@ -608,6 +608,64 @@ class AuthClient {
       body: { amount },
     });
   }
+
+  // ===== PHASE 17 SỬ THI GIỚI — CO-OP WORLD BOSS RAID APIs =====
+  async fetchSuthiState() {
+    if (!this.getToken()) return { ok: false, unauthenticated: true };
+    return this.request('/api/suthi/state', { method: 'GET', auth: true });
+  }
+
+  async selectSuthiClass(classId) {
+    return this.request('/api/suthi/class', {
+      method: 'POST',
+      auth: true,
+      body: { classId },
+    });
+  }
+
+  async upgradeSuthiGear(upgradeKey) {
+    return this.request('/api/suthi/upgrade', {
+      method: 'POST',
+      auth: true,
+      body: { upgradeKey },
+    });
+  }
+
+  async performSuthiAction(type) {
+    return this.request('/api/suthi/action', {
+      method: 'POST',
+      auth: true,
+      body: { type },
+    });
+  }
+
+  async claimSuthiMilestone(milestoneId) {
+    return this.request('/api/suthi/claim-milestone', {
+      method: 'POST',
+      auth: true,
+      body: { milestoneId },
+    });
+  }
+
+  async fetchSuthiLeaderboard() {
+    return this.request('/api/suthi/leaderboard', { method: 'GET', auth: false });
+  }
+
+  async devAddSuthiSouls(amount = 500) {
+    return this.request('/api/suthi/dev/add-souls', {
+      method: 'POST',
+      auth: true,
+      body: { amount },
+    });
+  }
+
+  async devTriggerSuthiEnrage() {
+    return this.request('/api/suthi/dev/trigger-enrage', {
+      method: 'POST',
+      auth: true,
+      body: {},
+    });
+  }
 }
 
 export const authClient = new AuthClient();

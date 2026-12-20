@@ -8,6 +8,7 @@ import {
 import { audioManager } from '../core/audioManager.js';
 import { TuTienRealmUI } from './TuTienRealmUI.js';
 import { RobotRealmUI } from './RobotRealmUI.js';
+import { SuThiRealmUI } from './SuThiRealmUI.js';
 
 function formatMMSS(ms) {
   const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
@@ -83,6 +84,7 @@ export class RealmViewUI {
 
           <div id="rv-tutien-mount" class="rv-tutien-mount hidden"></div>
           <div id="rv-robot-mount" class="rv-tutien-mount hidden"></div>
+          <div id="rv-suthi-mount" class="rv-tutien-mount hidden"></div>
 
           <div id="rv-generic-grid" class="rv-interactive-grid">
             <section class="glass rv-action-card">
@@ -130,6 +132,7 @@ export class RealmViewUI {
     this.expiredBannerEl = root.querySelector('#rv-expired-banner');
     this.tutienMountEl = root.querySelector('#rv-tutien-mount');
     this.robotMountEl = root.querySelector('#rv-robot-mount');
+    this.suthiMountEl = root.querySelector('#rv-suthi-mount');
     this.genericGridEl = root.querySelector('#rv-generic-grid');
     this.actionBadgeEl = root.querySelector('#rv-action-badge');
     this.actionHeadingEl = root.querySelector('#rv-action-heading');
@@ -171,6 +174,19 @@ export class RealmViewUI {
       onDevAddCores: (amount) => this.handlers.onDevAddRobotCores?.(amount),
     });
 
+    this.suthiUI = new SuThiRealmUI(this.suthiMountEl, {
+      onRequireLogin: () => this.handlers.onRequireLogin?.(),
+      onQuickHarvest: () => this.handlers.onHarvest?.('suthi'),
+      onFetchState: () => this.handlers.onFetchSuthiState?.(),
+      onSelectClass: (classId) => this.handlers.onSelectSuthiClass?.(classId),
+      onUpgradeGear: (upgradeKey) => this.handlers.onUpgradeSuthiGear?.(upgradeKey),
+      onAction: (type) => this.handlers.onSuthiAction?.(type),
+      onClaimMilestone: (milestoneId) => this.handlers.onClaimSuthiMilestone?.(milestoneId),
+      onFetchLeaderboard: () => this.handlers.onFetchSuthiLeaderboard?.(),
+      onDevAddSouls: (amount) => this.handlers.onDevAddSuthiSouls?.(amount),
+      onDevTriggerEnrage: () => this.handlers.onDevTriggerSuthiEnrage?.(),
+    });
+
     this.btnHarvest.addEventListener('click', () => this.handleHarvestClick());
 
     // Hiệu ứng Parallax 3D nghiêng nhẹ theo vị trí chuột
@@ -206,6 +222,11 @@ export class RealmViewUI {
       myPlayerId: this.myPlayerId,
       mvProfile: this.mvProfile,
     });
+    this.suthiUI?.setContext({
+      isLoggedIn: this.isLoggedIn,
+      myPlayerId: this.myPlayerId,
+      mvProfile: this.mvProfile,
+    });
     if (this.isOpen()) {
       this.renderDynamic();
     }
@@ -213,6 +234,22 @@ export class RealmViewUI {
 
   applyRealtimeRobotMap(territories) {
     this.robotUI?.applyRealtimeTerritories(territories);
+  }
+
+  applyRealtimeSuthiBoss(boss) {
+    this.suthiUI?.applyRealtimeBossState(boss);
+  }
+
+  applyRealtimeSuthiHit(hitEvent) {
+    this.suthiUI?.applyRealtimeHitEvent(hitEvent);
+  }
+
+  applyRealtimeSuthiEnrageResolved(payload) {
+    this.suthiUI?.applyRealtimeEnrageResolved(payload);
+  }
+
+  applyRealtimeSuthiBossDefeated(report) {
+    this.suthiUI?.applyRealtimeBossDefeated(report);
   }
 
   enter(realmId) {
@@ -236,9 +273,11 @@ export class RealmViewUI {
 
     const isTuTien = realm.id === 'tutien';
     const isRobot = realm.id === 'robot';
+    const isSuThi = realm.id === 'suthi';
     this.tutienMountEl?.classList.toggle('hidden', !isTuTien);
     this.robotMountEl?.classList.toggle('hidden', !isRobot);
-    this.genericGridEl?.classList.toggle('hidden', isTuTien || isRobot);
+    this.suthiMountEl?.classList.toggle('hidden', !isSuThi);
+    this.genericGridEl?.classList.toggle('hidden', isTuTien || isRobot || isSuThi);
 
     this.rootEl.classList.remove('hidden');
     this.renderDynamic();
@@ -254,6 +293,14 @@ export class RealmViewUI {
         mvProfile: this.mvProfile,
       });
       this.robotUI?.openAndLoad();
+    } else if (isSuThi) {
+      this.suthiUI?.setContext({
+        isLoggedIn: this.isLoggedIn,
+        myPlayerId: this.myPlayerId,
+        mvProfile: this.mvProfile,
+      });
+      this.handlers.onEnterSuthiRaid?.();
+      this.suthiUI?.openAndLoad();
     }
 
     clearInterval(this.tickTimer);
@@ -261,9 +308,14 @@ export class RealmViewUI {
   }
 
   exit() {
+    const wasSuThi = this.activeRealmId === 'suthi';
     this.activeRealmId = null;
     this.tutienUI?.destroyActiveBattle();
     this.robotUI?.destroyActiveBattle();
+    this.suthiUI?.close();
+    if (wasSuThi) {
+      this.handlers.onLeaveSuthiRaid?.();
+    }
     this.rootEl.classList.add('hidden');
     clearInterval(this.tickTimer);
     this.stopParticles();

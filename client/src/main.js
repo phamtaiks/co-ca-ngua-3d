@@ -1098,6 +1098,61 @@ const realmViewUI = new RealmViewUI({
     }
     return res;
   },
+  onEnterSuthiRaid: () => {
+    socketClient.joinSuthiRaid(currentUserProfile?.displayName || '');
+  },
+  onLeaveSuthiRaid: () => {
+    socketClient.leaveSuthiRaid();
+  },
+  onFetchSuthiState: async () => {
+    const res = await authClient.fetchSuthiState();
+    if (res?.ok && res.multiverse) {
+      currentMvProfile = res.multiverse;
+      syncMultiverseViews();
+    }
+    return res;
+  },
+  onSelectSuthiClass: (classId) => authClient.selectSuthiClass(classId),
+  onUpgradeSuthiGear: async (upgradeKey) => {
+    const res = await authClient.upgradeSuthiGear(upgradeKey);
+    if (res?.ok && res.multiverse) {
+      currentMvProfile = res.multiverse;
+      syncMultiverseViews();
+    }
+    return res;
+  },
+  onSuthiAction: async (type) => {
+    const res = await authClient.performSuthiAction(type);
+    if (res?.ok && res.multiverse) {
+      currentMvProfile = res.multiverse;
+      syncMultiverseViews();
+    }
+    return res;
+  },
+  onClaimSuthiMilestone: async (milestoneId) => {
+    const res = await authClient.claimSuthiMilestone(milestoneId);
+    if (res?.ok) {
+      if (res.multiverse) {
+        currentMvProfile = res.multiverse;
+        syncMultiverseViews();
+      }
+      if (typeof res.gold === 'number' && currentUserProfile) {
+        currentUserProfile.gold = res.gold;
+        applyProfileState(currentUserProfile);
+      }
+    }
+    return res;
+  },
+  onFetchSuthiLeaderboard: () => authClient.fetchSuthiLeaderboard(),
+  onDevAddSuthiSouls: async (amount) => {
+    const res = await authClient.devAddSuthiSouls(amount);
+    if (res?.ok && res.multiverse) {
+      currentMvProfile = res.multiverse;
+      syncMultiverseViews();
+    }
+    return res;
+  },
+  onDevTriggerSuthiEnrage: () => authClient.devTriggerSuthiEnrage(),
 });
 
 const profileModalUI = new ProfileModalUI({
@@ -1729,6 +1784,23 @@ socketClient.on('robot:map_updated', (payload) => {
   if (payload?.territories) {
     realmViewUI.applyRealtimeRobotMap(payload.territories);
   }
+});
+
+// ===== PHASE 17 SỬ THI GIỚI REALTIME WORLD BOSS RAID =====
+socketClient.on('suthi:boss_state', (boss) => {
+  realmViewUI.applyRealtimeSuthiBoss(boss);
+});
+
+socketClient.on('suthi:hit_event', (hitEvent) => {
+  realmViewUI.applyRealtimeSuthiHit(hitEvent);
+});
+
+socketClient.on('suthi:enrage_resolved', (payload) => {
+  realmViewUI.applyRealtimeSuthiEnrageResolved(payload);
+});
+
+socketClient.on('suthi:boss_defeated', (report) => {
+  realmViewUI.applyRealtimeSuthiBossDefeated(report);
 });
 
 // ===== PHASE 16 RANKED SEASON & TOURNAMENT REALTIME EVENTS =====
