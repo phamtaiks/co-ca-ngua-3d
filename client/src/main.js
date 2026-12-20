@@ -1006,6 +1006,48 @@ const realmViewUI = new RealmViewUI({
     }
     return res;
   },
+  onFetchTuTienState: async () => {
+    const res = await authClient.fetchTuTienState();
+    if (res?.ok && res.mvProfile) {
+      currentMvProfile = res.mvProfile;
+      syncMultiverseViews();
+    }
+    return res;
+  },
+  onSummonTuTien: async (count) => {
+    const res = await authClient.summonTuTienHeroes(count);
+    if (res?.ok && res.mvProfile) {
+      currentMvProfile = res.mvProfile;
+      syncMultiverseViews();
+    }
+    return res;
+  },
+  onUpgradeTuTienHero: async (heroId, action) => {
+    const res = await authClient.upgradeTuTienHero(heroId, action);
+    if (res?.ok && res.mvProfile) {
+      currentMvProfile = res.mvProfile;
+      syncMultiverseViews();
+    }
+    return res;
+  },
+  onSaveTuTienFormation: (slots) => authClient.saveTuTienFormation(slots),
+  onStartTuTienBattle: async (mode, devBypass) => {
+    const res = await authClient.startTuTienBattle(mode, devBypass);
+    if (res?.ok && res.mvProfile) {
+      currentMvProfile = res.mvProfile;
+      syncMultiverseViews();
+    }
+    return res;
+  },
+  onFetchTuTienLeaderboard: (type) => authClient.fetchTuTienLeaderboard(type),
+  onDevAddTuTienStones: async (amount) => {
+    const res = await authClient.devAddTuTienStones(amount);
+    if (res?.ok && res.mvProfile) {
+      currentMvProfile = res.mvProfile;
+      syncMultiverseViews();
+    }
+    return res;
+  },
 });
 
 const profileModalUI = new ProfileModalUI({

@@ -6,6 +6,7 @@ import {
   PERSONAL_WORMHOLE_COST,
 } from '../../../shared/multiverse.js';
 import { audioManager } from '../core/audioManager.js';
+import { TuTienRealmUI } from './TuTienRealmUI.js';
 
 function formatMMSS(ms) {
   const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
@@ -79,7 +80,9 @@ export class RealmViewUI {
           <div id="rv-buff-banner" class="rv-buff-banner hidden"></div>
           <div id="rv-expired-banner" class="rv-expired-banner hidden"></div>
 
-          <div class="rv-interactive-grid">
+          <div id="rv-tutien-mount" class="rv-tutien-mount hidden"></div>
+
+          <div id="rv-generic-grid" class="rv-interactive-grid">
             <section class="glass rv-action-card">
               <div id="rv-action-badge" class="rv-action-badge"></div>
               <h3 id="rv-action-heading"></h3>
@@ -123,6 +126,8 @@ export class RealmViewUI {
     this.shardsPillEl = root.querySelector('#rv-shards-pill');
     this.buffBannerEl = root.querySelector('#rv-buff-banner');
     this.expiredBannerEl = root.querySelector('#rv-expired-banner');
+    this.tutienMountEl = root.querySelector('#rv-tutien-mount');
+    this.genericGridEl = root.querySelector('#rv-generic-grid');
     this.actionBadgeEl = root.querySelector('#rv-action-badge');
     this.actionHeadingEl = root.querySelector('#rv-action-heading');
     this.actionDescEl = root.querySelector('#rv-action-desc');
@@ -137,6 +142,18 @@ export class RealmViewUI {
 
     root.querySelector('#rv-btn-return').addEventListener('click', () => {
       this.handlers.onReturnToArena?.();
+    });
+
+    this.tutienUI = new TuTienRealmUI(this.tutienMountEl, {
+      onRequireLogin: () => this.handlers.onRequireLogin?.(),
+      onQuickHarvest: () => this.handlers.onHarvest?.('tutien'),
+      onFetchState: () => this.handlers.onFetchTuTienState?.(),
+      onSummon: (count) => this.handlers.onSummonTuTien?.(count),
+      onUpgradeHero: (heroId, action) => this.handlers.onUpgradeTuTienHero?.(heroId, action),
+      onSaveFormation: (slots) => this.handlers.onSaveTuTienFormation?.(slots),
+      onStartBattle: (mode, devBypass) => this.handlers.onStartTuTienBattle?.(mode, devBypass),
+      onFetchLeaderboard: (type) => this.handlers.onFetchTuTienLeaderboard?.(type),
+      onDevAddStones: (amount) => this.handlers.onDevAddTuTienStones?.(amount),
     });
 
     this.btnHarvest.addEventListener('click', () => this.handleHarvestClick());
@@ -167,6 +184,7 @@ export class RealmViewUI {
     if (mvProfile !== undefined) {
       this.mvProfile = mvProfile || createDefaultMultiverseProfile();
     }
+    this.tutienUI?.setContext({ isLoggedIn: this.isLoggedIn, mvProfile: this.mvProfile });
     if (this.isOpen()) {
       this.renderDynamic();
     }
@@ -191,9 +209,18 @@ export class RealmViewUI {
     this.roadmapTitleEl.textContent = realm.roadmapTitle;
     this.roadmapListEl.innerHTML = realm.roadmapBullets.map((b) => `<li>${b}</li>`).join('');
 
+    const isTuTien = realm.id === 'tutien';
+    this.tutienMountEl?.classList.toggle('hidden', !isTuTien);
+    this.genericGridEl?.classList.toggle('hidden', isTuTien);
+
     this.rootEl.classList.remove('hidden');
     this.renderDynamic();
     this.startParticles(realm.particleTheme);
+
+    if (isTuTien) {
+      this.tutienUI?.setContext({ isLoggedIn: this.isLoggedIn, mvProfile: this.mvProfile });
+      this.tutienUI?.openAndLoad();
+    }
 
     clearInterval(this.tickTimer);
     this.tickTimer = setInterval(() => this.renderDynamic(), 1000);
@@ -201,6 +228,7 @@ export class RealmViewUI {
 
   exit() {
     this.activeRealmId = null;
+    this.tutienUI?.destroyActiveBattle();
     this.rootEl.classList.add('hidden');
     clearInterval(this.tickTimer);
     this.stopParticles();

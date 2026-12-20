@@ -558,3 +558,37 @@ export async function devAddTimeShards(playerId, amount = 50) {
   const saved = await saveMultiverseProfile(playerId, cur);
   return { ok: true, added: add, profile: saved };
 }
+
+/**
+ * Cộng/trừ tài nguyên Đa Vũ Trụ (ví dụ Linh Thạch, Mảnh Thời Không) dùng chung cho Tu Tiên Giới & các Giới khác.
+ */
+export async function adjustMultiverseCurrencies(playerId, deltas = {}) {
+  const cur = await getOrCreateMultiverseProfile(playerId);
+  const keys = ['timeShards', 'spiritStones', 'energyCores', 'lavaSouls', 'voidCrystals'];
+  for (const k of keys) {
+    if (typeof deltas[k] === 'number' && deltas[k] !== 0) {
+      cur[k] = Math.max(0, (Number(cur[k]) || 0) + Math.round(deltas[k]));
+    }
+  }
+  return saveMultiverseProfile(playerId, cur);
+}
+
+/**
+ * Kiểm tra người chơi hiện có quyền truy cập vào `realmId` (qua Lỗ Giun Thế Giới hoặc Lỗ Giun Cá Nhân) không.
+ */
+export async function hasRealmAccess(playerId, realmId) {
+  const nowMs = Date.now();
+  const worldState = getWorldWormholeState(nowMs);
+  if (worldState.status === 'open' && worldState.realmId === realmId) {
+    return { allowed: true, source: 'world' };
+  }
+  const cur = await getOrCreateMultiverseProfile(playerId);
+  if (
+    cur.personalWormholeRealm === realmId &&
+    cur.personalWormholeUntil &&
+    new Date(cur.personalWormholeUntil).getTime() > nowMs
+  ) {
+    return { allowed: true, source: 'personal' };
+  }
+  return { allowed: false, source: null };
+}

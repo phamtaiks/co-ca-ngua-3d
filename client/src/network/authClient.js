@@ -505,6 +505,59 @@ class AuthClient {
       body: { amount },
     });
   }
+
+  // ===== PHASE 15 TU TIÊN GIỚI 3v3 CARD BATTLER APIs =====
+  async fetchTuTienState() {
+    if (!this.getToken()) return { ok: false, unauthenticated: true };
+    return this.request('/api/tutien/state', { method: 'GET', auth: true });
+  }
+
+  async summonTuTienHeroes(count = 1) {
+    return this.request('/api/tutien/summon', {
+      method: 'POST',
+      auth: true,
+      body: { count },
+    });
+  }
+
+  async upgradeTuTienHero(heroId, action) {
+    return this.request('/api/tutien/upgrade', {
+      method: 'POST',
+      auth: true,
+      body: { heroId, action },
+    });
+  }
+
+  async saveTuTienFormation(slots) {
+    return this.request('/api/tutien/formation', {
+      method: 'POST',
+      auth: true,
+      body: { slots },
+    });
+  }
+
+  async startTuTienBattle(mode = 'tower', devBypass = false) {
+    return this.request('/api/tutien/battle', {
+      method: 'POST',
+      auth: true,
+      body: { mode, devBypass },
+    });
+  }
+
+  async fetchTuTienLeaderboard(type = 'tower') {
+    return this.request(`/api/tutien/leaderboard?type=${encodeURIComponent(type)}`, {
+      method: 'GET',
+      auth: false,
+    });
+  }
+
+  async devAddTuTienStones(amount = 500) {
+    return this.request('/api/tutien/dev/add-stones', {
+      method: 'POST',
+      auth: true,
+      body: { amount },
+    });
+  }
 }
 
 export const authClient = new AuthClient();

@@ -50,6 +50,7 @@ import {
   startWormholeScheduler,
 } from './multiverseEngine.js';
 import { createMultiverseRouter } from './multiverseRoutes.js';
+import tutienRoutes from './tutienRoutes.js';
 import {
   extractClientIp,
   hashIp,
@@ -169,6 +170,7 @@ const io = new Server(httpServer, {
 
 app.use('/api', createSocialRouter(io));
 app.use('/api', createMultiverseRouter(io));
+app.use('/api', tutienRoutes);
 
 /** @type {Map<string, object>} */
 const rooms = new Map();
