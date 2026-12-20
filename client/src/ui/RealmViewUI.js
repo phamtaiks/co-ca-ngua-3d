@@ -9,6 +9,7 @@ import { audioManager } from '../core/audioManager.js';
 import { TuTienRealmUI } from './TuTienRealmUI.js';
 import { RobotRealmUI } from './RobotRealmUI.js';
 import { SuThiRealmUI } from './SuThiRealmUI.js';
+import { VuTruRealmUI } from './VuTruRealmUI.js';
 
 function formatMMSS(ms) {
   const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
@@ -85,6 +86,7 @@ export class RealmViewUI {
           <div id="rv-tutien-mount" class="rv-tutien-mount hidden"></div>
           <div id="rv-robot-mount" class="rv-tutien-mount hidden"></div>
           <div id="rv-suthi-mount" class="rv-tutien-mount hidden"></div>
+          <div id="rv-vutru-mount" class="rv-tutien-mount hidden"></div>
 
           <div id="rv-generic-grid" class="rv-interactive-grid">
             <section class="glass rv-action-card">
@@ -133,6 +135,7 @@ export class RealmViewUI {
     this.tutienMountEl = root.querySelector('#rv-tutien-mount');
     this.robotMountEl = root.querySelector('#rv-robot-mount');
     this.suthiMountEl = root.querySelector('#rv-suthi-mount');
+    this.vutruMountEl = root.querySelector('#rv-vutru-mount');
     this.genericGridEl = root.querySelector('#rv-generic-grid');
     this.actionBadgeEl = root.querySelector('#rv-action-badge');
     this.actionHeadingEl = root.querySelector('#rv-action-heading');
@@ -187,6 +190,18 @@ export class RealmViewUI {
       onDevTriggerEnrage: () => this.handlers.onDevTriggerSuthiEnrage?.(),
     });
 
+    this.vutruUI = new VuTruRealmUI(this.vutruMountEl, {
+      onRequireLogin: () => this.handlers.onRequireLogin?.(),
+      onQuickHarvest: () => this.handlers.onHarvest?.('vutru'),
+      onFetchState: () => this.handlers.onFetchVutruState?.(),
+      onManageShip: (payload) => this.handlers.onManageVutruShip?.(payload),
+      onStartExpedition: (devBypass) => this.handlers.onStartVutruExpedition?.(devBypass),
+      onChooseNode: (payload) => this.handlers.onChooseVutruNode?.(payload),
+      onExtract: () => this.handlers.onExtractVutruExpedition?.(),
+      onFetchLeaderboard: () => this.handlers.onFetchVutruLeaderboard?.(),
+      onDevAddCrystals: (amount) => this.handlers.onDevAddVutruCrystals?.(amount),
+    });
+
     this.btnHarvest.addEventListener('click', () => this.handleHarvestClick());
 
     // Hiệu ứng Parallax 3D nghiêng nhẹ theo vị trí chuột
@@ -223,6 +238,11 @@ export class RealmViewUI {
       mvProfile: this.mvProfile,
     });
     this.suthiUI?.setContext({
+      isLoggedIn: this.isLoggedIn,
+      myPlayerId: this.myPlayerId,
+      mvProfile: this.mvProfile,
+    });
+    this.vutruUI?.setContext({
       isLoggedIn: this.isLoggedIn,
       myPlayerId: this.myPlayerId,
       mvProfile: this.mvProfile,
@@ -274,10 +294,12 @@ export class RealmViewUI {
     const isTuTien = realm.id === 'tutien';
     const isRobot = realm.id === 'robot';
     const isSuThi = realm.id === 'suthi';
+    const isVuTru = realm.id === 'vutru';
     this.tutienMountEl?.classList.toggle('hidden', !isTuTien);
     this.robotMountEl?.classList.toggle('hidden', !isRobot);
     this.suthiMountEl?.classList.toggle('hidden', !isSuThi);
-    this.genericGridEl?.classList.toggle('hidden', isTuTien || isRobot || isSuThi);
+    this.vutruMountEl?.classList.toggle('hidden', !isVuTru);
+    this.genericGridEl?.classList.toggle('hidden', isTuTien || isRobot || isSuThi || isVuTru);
 
     this.rootEl.classList.remove('hidden');
     this.renderDynamic();
@@ -301,6 +323,13 @@ export class RealmViewUI {
       });
       this.handlers.onEnterSuthiRaid?.();
       this.suthiUI?.openAndLoad();
+    } else if (isVuTru) {
+      this.vutruUI?.setContext({
+        isLoggedIn: this.isLoggedIn,
+        myPlayerId: this.myPlayerId,
+        mvProfile: this.mvProfile,
+      });
+      this.vutruUI?.openAndLoad();
     }
 
     clearInterval(this.tickTimer);
@@ -313,6 +342,7 @@ export class RealmViewUI {
     this.tutienUI?.destroyActiveBattle();
     this.robotUI?.destroyActiveBattle();
     this.suthiUI?.close();
+    this.vutruUI?.close();
     if (wasSuThi) {
       this.handlers.onLeaveSuthiRaid?.();
     }

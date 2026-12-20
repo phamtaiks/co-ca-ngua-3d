@@ -53,6 +53,7 @@ import { createMultiverseRouter } from './multiverseRoutes.js';
 import tutienRoutes from './tutienRoutes.js';
 import { createRobotRouter } from './robotRoutes.js';
 import { createSuthiRouter } from './suthiRoutes.js';
+import { createVutruRouter } from './vutruRoutes.js';
 import {
   getBossPublicState,
   loadWorldBossFromDb,
@@ -182,6 +183,7 @@ app.use('/api', createMultiverseRouter(io));
 app.use('/api', tutienRoutes);
 app.use('/api', createRobotRouter(io));
 app.use('/api/suthi', createSuthiRouter(io));
+app.use('/api/vutru', createVutruRouter(io));
 
 /** @type {Map<string, object>} */
 const rooms = new Map();

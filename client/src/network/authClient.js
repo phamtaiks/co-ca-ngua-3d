@@ -666,6 +666,56 @@ class AuthClient {
       body: {},
     });
   }
+
+  // ===== PHASE 18 VŨ TRỤ GIỚI — BLACK HOLE ROGUELIKE EXTRACTION APIs =====
+  async fetchVutruState() {
+    if (!this.getToken()) return { ok: false, unauthenticated: true };
+    return this.request('/api/vutru/state', { method: 'GET', auth: true });
+  }
+
+  async manageVutruShip(payload) {
+    return this.request('/api/vutru/ship', {
+      method: 'POST',
+      auth: true,
+      body: payload,
+    });
+  }
+
+  async startVutruExpedition(devBypass = false) {
+    return this.request('/api/vutru/expedition/start', {
+      method: 'POST',
+      auth: true,
+      body: { devBypass },
+    });
+  }
+
+  async chooseVutruNode({ choiceIndex, decision } = {}) {
+    return this.request('/api/vutru/expedition/choose', {
+      method: 'POST',
+      auth: true,
+      body: { choiceIndex, decision },
+    });
+  }
+
+  async extractVutruExpedition() {
+    return this.request('/api/vutru/expedition/extract', {
+      method: 'POST',
+      auth: true,
+      body: {},
+    });
+  }
+
+  async fetchVutruLeaderboard() {
+    return this.request('/api/vutru/leaderboard', { method: 'GET', auth: false });
+  }
+
+  async devAddVutruCrystals(amount = 500) {
+    return this.request('/api/vutru/dev/add-crystals', {
+      method: 'POST',
+      auth: true,
+      body: { amount },
+    });
+  }
 }
 
 export const authClient = new AuthClient();

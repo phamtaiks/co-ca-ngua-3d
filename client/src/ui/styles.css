@@ -8963,3 +8963,801 @@ input,
     font-size: 52px;
   }
 }
+
+
+/* =========================================================================
+   PHASE 18: VŨ TRỤ GIỚI — BLACK HOLE ROGUELIKE EXTRACTION (GALAXY PURPLE & GOLD)
+   ========================================================================= */
+
+.vt-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vt-login-box {
+  padding: 24px 20px;
+  border-radius: 16px;
+  text-align: center;
+  border: 1.5px solid rgba(168, 85, 247, 0.58);
+  background: rgba(15, 7, 32, 0.88);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.vt-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vt-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vt-tab {
+  padding: 9px 14px;
+  border-radius: 11px;
+  background: rgba(19, 10, 40, 0.84);
+  border: 1.5px solid rgba(168, 85, 247, 0.42);
+  color: #e9d5ff;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: transform 0.16s ease, box-shadow 0.2s ease;
+}
+
+.vt-tab:hover {
+  transform: translateY(-1px);
+  border-color: #c084fc;
+}
+
+.vt-tab.active {
+  background: linear-gradient(135deg, #7e22ce, #9333ea 55%, #db2777);
+  border-color: #fde047;
+  color: #fff;
+  box-shadow: 0 4px 20px rgba(168, 85, 247, 0.5);
+}
+
+.vt-live-dot {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fde047;
+  color: #1e1b4b;
+  font-size: 9.5px;
+  font-weight: 900;
+}
+
+.vt-summary-pills {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.vt-pill {
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: rgba(19, 10, 40, 0.86);
+  border: 1px solid rgba(192, 132, 252, 0.45);
+  font-size: 12px;
+  color: #f3e8ff;
+}
+
+.vt-pill.crystal {
+  border-color: rgba(250, 204, 21, 0.55);
+  color: #fef08a;
+}
+
+.vt-dev-btn {
+  padding: 5px 9px !important;
+  font-size: 11px !important;
+  border-color: rgba(250, 204, 21, 0.55) !important;
+  color: #fde047 !important;
+}
+
+/* Result Banners */
+.vt-result-banner {
+  padding: 13px 16px;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.vt-result-banner.success {
+  background: linear-gradient(135deg, rgba(88, 28, 135, 0.85), rgba(6, 78, 59, 0.82));
+  border: 1.5px solid #fde047;
+  color: #fef9c3;
+}
+
+.vt-result-banner.destroyed {
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.9), rgba(49, 10, 38, 0.92));
+  border: 1.5px solid #f87171;
+  color: #fecaca;
+}
+
+.vt-result-pills {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vt-result-pills span {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #fde047;
+}
+
+/* Launch Pad */
+.vt-launch-card {
+  padding: 18px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(22, 10, 48, 0.92), rgba(10, 6, 26, 0.95));
+  border: 1.5px solid rgba(168, 85, 247, 0.52);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.vt-ship-showcase {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px;
+  border-radius: 14px;
+  background: radial-gradient(circle at left center, rgba(168, 85, 247, 0.28), rgba(12, 6, 30, 0.85) 75%);
+  border: 1px solid rgba(192, 132, 252, 0.35);
+  overflow: hidden;
+}
+
+.vt-ship-orbit {
+  position: absolute;
+  right: -30px;
+  top: -30px;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(250, 204, 21, 0.35);
+  pointer-events: none;
+  animation: lwhSpin 22s linear infinite;
+}
+
+.vt-ship-big-icon {
+  font-size: 56px;
+  line-height: 1;
+  filter: drop-shadow(0 0 18px rgba(192, 132, 252, 0.8));
+}
+
+.vt-ship-tag {
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #fde047;
+  letter-spacing: 0.7px;
+}
+
+.vt-ship-showcase h3 {
+  font-size: 20px;
+  color: #fff;
+  margin-top: 2px;
+}
+
+.vt-ship-sub {
+  font-size: 12px;
+  color: #d8b4fe;
+}
+
+.vt-launch-stats {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.vt-stat-box {
+  padding: 8px 6px;
+  border-radius: 10px;
+  background: rgba(15, 8, 34, 0.82);
+  border: 1px solid rgba(168, 85, 247, 0.28);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vt-stat-box span {
+  font-size: 10.5px;
+  color: #c4b5fd;
+}
+
+.vt-stat-box strong {
+  font-size: 14px;
+  color: #fef08a;
+}
+
+.vt-launch-tips {
+  padding: 10px 13px;
+  border-radius: 11px;
+  background: rgba(88, 28, 135, 0.25);
+  border: 1px solid rgba(192, 132, 252, 0.35);
+  font-size: 12.5px;
+  color: #e9d5ff;
+  line-height: 1.48;
+}
+
+.vt-launch-actions {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  gap: 10px;
+}
+
+.vt-start-btn {
+  min-height: 54px;
+  font-size: 16px !important;
+  font-weight: 900 !important;
+  background: linear-gradient(135deg, #9333ea, #c026d3 55%, #f59e0b) !important;
+  border: 1.5px solid #fde047 !important;
+  color: #fff !important;
+  box-shadow: 0 0 26px rgba(192, 38, 211, 0.55);
+}
+
+.vt-harvest-btn {
+  min-height: 54px;
+  border-color: rgba(192, 132, 252, 0.5) !important;
+  color: #e9d5ff !important;
+}
+
+/* Active Run Cockpit */
+.vt-cockpit-layout {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.vt-cockpit-main {
+  padding: 15px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(20, 9, 44, 0.92), rgba(9, 5, 24, 0.96));
+  border: 1.5px solid rgba(168, 85, 247, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vt-cockpit-hit {
+  animation: stBossShakeHeavy 0.34s ease;
+  border-color: #ef4444 !important;
+}
+
+.vt-cockpit-laser {
+  box-shadow: 0 0 30px rgba(232, 121, 249, 0.65);
+}
+
+.vt-cockpit-warp {
+  box-shadow: 0 0 26px rgba(168, 85, 247, 0.55);
+}
+
+.vt-cockpit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vt-depth-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 16px;
+  color: #f3e8ff;
+}
+
+.vt-mult-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f59e0b, #eab308);
+  color: #1c1917;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.vt-ship-mini {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #d8b4fe;
+}
+
+.vt-hull-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.vt-hull-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: #e9d5ff;
+}
+
+.vt-hull-bar-wrap.danger .vt-hull-label {
+  color: #fca5a5;
+  font-weight: 900;
+}
+
+.vt-hull-track {
+  height: 15px;
+  border-radius: 999px;
+  background: rgba(6, 4, 18, 0.9);
+  border: 1px solid rgba(192, 132, 252, 0.4);
+  overflow: hidden;
+}
+
+.vt-hull-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #7c3aed, #c084fc, #38bdf8);
+  transition: width 0.28s ease;
+}
+
+.vt-hull-fill.danger {
+  background: linear-gradient(90deg, #991b1b, #ef4444, #f97316);
+  animation: stPulseGlow 0.75s ease-in-out infinite;
+}
+
+.vt-cargo-box {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(59, 7, 100, 0.35);
+  border: 1px dashed rgba(250, 204, 21, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.vt-cargo-title {
+  font-size: 11px;
+  font-weight: 900;
+  color: #fde047;
+  letter-spacing: 0.4px;
+}
+
+.vt-cargo-pills {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vt-cargo-item {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(12, 6, 30, 0.88);
+  border: 1px solid rgba(192, 132, 252, 0.38);
+  font-size: 12.5px;
+  color: #f3e8ff;
+}
+
+.vt-cargo-item.gold {
+  border-color: rgba(250, 204, 21, 0.45);
+  color: #fef08a;
+}
+
+.vt-cargo-item.shard {
+  border-color: rgba(56, 189, 248, 0.48);
+  color: #bae6fd;
+}
+
+/* Radar Cards */
+.vt-radar-heading {
+  font-size: 12px;
+  font-weight: 900;
+  color: #d8b4fe;
+  letter-spacing: 0.5px;
+}
+
+.vt-radar-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.vt-radar-card {
+  text-align: left;
+  padding: 12px;
+  border-radius: 13px;
+  background: rgba(16, 8, 36, 0.9);
+  border: 1.5px solid rgba(168, 85, 247, 0.4);
+  color: #f3e8ff;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: transform 0.16s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.vt-radar-card:hover:not(:disabled) {
+  transform: translateY(-3px);
+  border-color: #fde047;
+  box-shadow: 0 8px 24px rgba(168, 85, 247, 0.42);
+}
+
+.vt-radar-card.risk-pvp {
+  border-color: rgba(236, 72, 153, 0.65);
+}
+
+.vt-radar-card.risk-danger {
+  border-color: rgba(249, 115, 22, 0.62);
+}
+
+.vt-radar-card.risk-heal {
+  border-color: rgba(52, 211, 153, 0.6);
+}
+
+.vt-rc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.vt-rc-icon {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.vt-rc-risk {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.vt-rc-risk.risk-safe { background: rgba(16, 185, 129, 0.25); color: #6ee7b7; }
+.vt-rc-risk.risk-heal { background: rgba(6, 182, 212, 0.25); color: #67e8f9; }
+.vt-rc-risk.risk-risky { background: rgba(245, 158, 11, 0.25); color: #fcd34d; }
+.vt-rc-risk.risk-danger { background: rgba(239, 68, 68, 0.25); color: #fca5a5; }
+.vt-rc-risk.risk-pvp { background: rgba(236, 72, 153, 0.3); color: #f9a8d4; }
+
+.vt-rc-name {
+  font-size: 14px;
+  color: #fff;
+}
+
+.vt-rc-desc {
+  font-size: 11.5px;
+  color: #cbd5e1;
+  line-height: 1.4;
+  flex: 1;
+}
+
+.vt-rc-foot {
+  font-size: 11.5px;
+  color: #fde047;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* Tactical Encounter Box */
+.vt-encounter-box {
+  padding: 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(112, 26, 117, 0.55), rgba(30, 10, 56, 0.92));
+  border: 1.5px solid #f472b6;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vt-enc-head {
+  font-size: 16px;
+  font-weight: 900;
+  color: #fde047;
+}
+
+.vt-enc-desc {
+  font-size: 12.5px;
+  color: #f3e8ff;
+  line-height: 1.45;
+}
+
+.vt-rival-strip {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(10, 6, 24, 0.8);
+  font-size: 12px;
+  color: #f9a8d4;
+  font-weight: 800;
+}
+
+.vt-enc-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.vt-dec-btn {
+  display: flex !important;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 12px !important;
+  text-align: left;
+  border-radius: 12px !important;
+}
+
+.vt-dec-btn small {
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.9;
+  line-height: 1.35;
+}
+
+.vt-dec-btn.danger {
+  background: linear-gradient(135deg, #be185d, #dc2626) !important;
+  border: 1.5px solid #fda4af !important;
+  color: #fff !important;
+}
+
+.vt-dec-btn.gold {
+  background: linear-gradient(135deg, #d97706, #eab308) !important;
+  border: 1.5px solid #fef08a !important;
+  color: #1c1917 !important;
+}
+
+.vt-dec-btn.ghost {
+  background: rgba(15, 23, 42, 0.88) !important;
+  border: 1.5px solid rgba(192, 132, 252, 0.5) !important;
+  color: #e9d5ff !important;
+}
+
+/* Extraction Portal Button */
+.vt-extract-btn {
+  width: 100%;
+  min-height: 50px;
+  font-size: 14px !important;
+  font-weight: 900 !important;
+  background: linear-gradient(135deg, #ca8a04, #facc15 55%, #f59e0b) !important;
+  border: 1.5px solid #fef9c3 !important;
+  color: #1c1917 !important;
+  box-shadow: 0 0 22px rgba(250, 204, 21, 0.45);
+}
+
+/* Side Logs */
+.vt-cockpit-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vt-log-card {
+  padding: 13px;
+  border-radius: 14px;
+  background: rgba(16, 8, 36, 0.88);
+  border: 1px solid rgba(168, 85, 247, 0.4);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vt-log-card.combat {
+  border-color: rgba(236, 72, 153, 0.6);
+}
+
+.vt-log-card h4 {
+  font-size: 13.5px;
+  color: #fde047;
+}
+
+.vt-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 235px;
+  overflow-y: auto;
+}
+
+.vt-log-line {
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(9, 5, 22, 0.78);
+  border-left: 2.5px solid #a855f7;
+  font-size: 11.5px;
+  color: #e9d5ff;
+  line-height: 1.4;
+}
+
+/* Hangar Tab */
+.vt-hangar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vt-warn-strip {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(180, 83, 9, 0.35);
+  border: 1px solid #facc15;
+  color: #fef08a;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.vt-sec-title {
+  font-size: 14px;
+  font-weight: 900;
+  color: #fde047;
+}
+
+.vt-ships-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.vt-upgrades-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 11px;
+}
+
+.vt-ship-card,
+.vt-upg-card {
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(16, 8, 36, 0.9);
+  border: 1.5px solid rgba(168, 85, 247, 0.38);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vt-ship-card.active {
+  border-color: #fde047;
+  box-shadow: 0 0 22px rgba(168, 85, 247, 0.45);
+}
+
+.vt-sc-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vt-sc-icon,
+.vt-upg-icon {
+  font-size: 32px;
+  line-height: 1;
+}
+
+.vt-sc-badge {
+  font-size: 11px;
+  color: #fde047;
+  font-weight: 800;
+}
+
+.vt-sc-desc {
+  font-size: 12px;
+  color: #d8b4fe;
+  line-height: 1.45;
+  flex: 1;
+}
+
+.vt-sc-stats {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: #e9d5ff;
+}
+
+.vt-prog-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.vt-prog-bar > div {
+  height: 100%;
+  background: linear-gradient(90deg, #a855f7, #fde047);
+}
+
+/* Leaderboard Tab */
+.vt-lb-card {
+  padding: 15px;
+  border-radius: 14px;
+  background: rgba(16, 8, 36, 0.9);
+  border: 1px solid rgba(168, 85, 247, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vt-lb-card h4 {
+  font-size: 15px;
+  color: #fde047;
+}
+
+.vt-lb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.vt-lb-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(9, 5, 22, 0.78);
+  border: 1px solid rgba(168, 85, 247, 0.25);
+  font-size: 12.5px;
+}
+
+.vt-lb-row.me {
+  border-color: #fde047;
+  background: rgba(88, 28, 135, 0.55);
+}
+
+.vt-lb-rank {
+  width: 30px;
+  font-weight: 900;
+  color: #fde047;
+}
+
+.vt-lb-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  color: #f3e8ff;
+}
+
+.vt-lb-info small {
+  font-size: 11px;
+  color: #c4b5fd;
+}
+
+.vt-lb-val {
+  color: #fde047;
+  white-space: nowrap;
+}
+
+/* Responsive Mobile (<= 768px) */
+@media (max-width: 768px) {
+  .vt-cockpit-layout,
+  .vt-radar-grid,
+  .vt-enc-actions,
+  .vt-ships-grid,
+  .vt-launch-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .vt-upgrades-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vt-launch-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

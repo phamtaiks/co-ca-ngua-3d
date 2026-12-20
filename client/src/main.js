@@ -1153,6 +1153,47 @@ const realmViewUI = new RealmViewUI({
     return res;
   },
   onDevTriggerSuthiEnrage: () => authClient.devTriggerSuthiEnrage(),
+  onFetchVutruState: async () => {
+    const res = await authClient.fetchVutruState();
+    if (res?.ok && res.multiverse) {
+      currentMvProfile = res.multiverse;
+      syncMultiverseViews();
+    }
+    return res;
+  },
+  onManageVutruShip: async (payload) => {
+    const res = await authClient.manageVutruShip(payload);
+    if (res?.ok && res.multiverse) {
+      currentMvProfile = res.multiverse;
+      syncMultiverseViews();
+    }
+    return res;
+  },
+  onStartVutruExpedition: (devBypass) => authClient.startVutruExpedition(devBypass),
+  onChooseVutruNode: (payload) => authClient.chooseVutruNode(payload),
+  onExtractVutruExpedition: async () => {
+    const res = await authClient.extractVutruExpedition();
+    if (res?.ok) {
+      if (res.multiverse) {
+        currentMvProfile = res.multiverse;
+        syncMultiverseViews();
+      }
+      if (typeof res.gold === 'number' && currentUserProfile) {
+        currentUserProfile.gold = res.gold;
+        applyProfileState(currentUserProfile);
+      }
+    }
+    return res;
+  },
+  onFetchVutruLeaderboard: () => authClient.fetchVutruLeaderboard(),
+  onDevAddVutruCrystals: async (amount) => {
+    const res = await authClient.devAddVutruCrystals(amount);
+    if (res?.ok && res.multiverse) {
+      currentMvProfile = res.multiverse;
+      syncMultiverseViews();
+    }
+    return res;
+  },
 });
 
 const profileModalUI = new ProfileModalUI({
