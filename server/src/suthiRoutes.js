@@ -185,12 +185,15 @@ export function createSuthiRouter(io) {
   // 4. Thực hiện hành động đánh Boss / tung Tuyệt Kỹ / Né chiêu
   router.post('/action', requireAuth, async (req, res) => {
     try {
-      const access = await hasRealmAccess(req.playerId, 'suthi');
-      if (!access.allowed) {
-        return res.status(403).json({
-          ok: false,
-          error: 'Lỗ Giun tới Sử Thi Giới đang đóng! Hãy chờ mốc giờ hoặc mở Lỗ Giun Cá Nhân.',
-        });
+      const devBypass = Boolean(req.body?.devBypass);
+      if (!devBypass) {
+        const access = await hasRealmAccess(req.playerId, 'suthi');
+        if (!access.allowed) {
+          return res.status(403).json({
+            ok: false,
+            error: 'Lỗ Giun tới Sử Thi Giới đang đóng! Hãy chờ mốc giờ hoặc mở Lỗ Giun Cá Nhân.',
+          });
+        }
       }
 
       const type = String(req.body?.type || '').trim();

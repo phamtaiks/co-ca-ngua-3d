@@ -183,7 +183,7 @@ export class RealmViewUI {
       onFetchState: () => this.handlers.onFetchSuthiState?.(),
       onSelectClass: (classId) => this.handlers.onSelectSuthiClass?.(classId),
       onUpgradeGear: (upgradeKey) => this.handlers.onUpgradeSuthiGear?.(upgradeKey),
-      onAction: (type) => this.handlers.onSuthiAction?.(type),
+      onAction: (type, devBypass) => this.handlers.onSuthiAction?.(type, devBypass),
       onClaimMilestone: (milestoneId) => this.handlers.onClaimSuthiMilestone?.(milestoneId),
       onFetchLeaderboard: () => this.handlers.onFetchSuthiLeaderboard?.(),
       onDevAddSouls: (amount) => this.handlers.onDevAddSuthiSouls?.(amount),
@@ -225,9 +225,10 @@ export class RealmViewUI {
     return Boolean(this.activeRealmId && !this.rootEl.classList.contains('hidden'));
   }
 
-  setState({ isLoggedIn, myPlayerId, worldWormhole, mvProfile }) {
+  setState({ isLoggedIn, myPlayerId, myDisplayName, worldWormhole, mvProfile }) {
     if (typeof isLoggedIn === 'boolean') this.isLoggedIn = isLoggedIn;
     if (myPlayerId !== undefined) this.myPlayerId = myPlayerId;
+    if (myDisplayName !== undefined) this.myDisplayName = myDisplayName;
     if (worldWormhole) this.worldWormhole = worldWormhole;
     if (mvProfile !== undefined) {
       this.mvProfile = mvProfile || createDefaultMultiverseProfile();
@@ -241,6 +242,7 @@ export class RealmViewUI {
     this.suthiUI?.setContext({
       isLoggedIn: this.isLoggedIn,
       myPlayerId: this.myPlayerId,
+      myDisplayName: this.myDisplayName,
       mvProfile: this.mvProfile,
     });
     this.vutruUI?.setContext({
@@ -328,9 +330,14 @@ export class RealmViewUI {
       this.suthiUI?.setContext({
         isLoggedIn: this.isLoggedIn,
         myPlayerId: this.myPlayerId,
+        myDisplayName: this.myDisplayName,
         mvProfile: this.mvProfile,
       });
-      this.handlers.onEnterSuthiRaid?.();
+      try {
+        this.handlers.onEnterSuthiRaid?.();
+      } catch (err) {
+        console.warn('[RealmViewUI] onEnterSuthiRaid error:', err);
+      }
       this.suthiUI?.openAndLoad();
     } else if (isVuTru) {
       this.vutruUI?.setContext({

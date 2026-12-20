@@ -262,6 +262,7 @@ function syncMultiverseViews() {
   realmViewUI.setState({
     isLoggedIn,
     myPlayerId: currentProfile?.id || null,
+    myDisplayName: currentProfile?.displayName || 'Chiến Binh',
     worldWormhole: currentWorldWormhole,
     mvProfile: currentMvProfile,
   });
@@ -1099,7 +1100,7 @@ const realmViewUI = new RealmViewUI({
     return res;
   },
   onEnterSuthiRaid: () => {
-    socketClient.joinSuthiRaid(currentUserProfile?.displayName || '');
+    socketClient.joinSuthiRaid(currentProfile?.displayName || '');
   },
   onMoveSuthiPlayer: (x, y) => {
     socketClient.moveSuthiPlayer(x, y);
@@ -1124,8 +1125,8 @@ const realmViewUI = new RealmViewUI({
     }
     return res;
   },
-  onSuthiAction: async (type) => {
-    const res = await authClient.performSuthiAction(type);
+  onSuthiAction: async (type, devBypass = false) => {
+    const res = await authClient.performSuthiAction(type, devBypass);
     if (res?.ok && res.multiverse) {
       currentMvProfile = res.multiverse;
       syncMultiverseViews();
@@ -1139,9 +1140,9 @@ const realmViewUI = new RealmViewUI({
         currentMvProfile = res.multiverse;
         syncMultiverseViews();
       }
-      if (typeof res.gold === 'number' && currentUserProfile) {
-        currentUserProfile.gold = res.gold;
-        applyProfileState(currentUserProfile);
+      if (typeof res.gold === 'number' && currentProfile) {
+        currentProfile.gold = res.gold;
+        applyProfileState(currentProfile);
       }
     }
     return res;
@@ -1181,9 +1182,9 @@ const realmViewUI = new RealmViewUI({
         currentMvProfile = res.multiverse;
         syncMultiverseViews();
       }
-      if (typeof res.gold === 'number' && currentUserProfile) {
-        currentUserProfile.gold = res.gold;
-        applyProfileState(currentUserProfile);
+      if (typeof res.gold === 'number' && currentProfile) {
+        currentProfile.gold = res.gold;
+        applyProfileState(currentProfile);
       }
     }
     return res;

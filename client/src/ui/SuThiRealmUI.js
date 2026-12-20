@@ -203,9 +203,10 @@ export class SuThiRealmUI {
       new URLSearchParams(window.location.search).get('dev') === '1';
   }
 
-  setContext({ isLoggedIn, myPlayerId, mvProfile }) {
+  setContext({ isLoggedIn, myPlayerId, myDisplayName, mvProfile }) {
     if (typeof isLoggedIn === 'boolean') this.isLoggedIn = isLoggedIn;
     if (myPlayerId !== undefined) this.myPlayerId = myPlayerId;
+    if (myDisplayName !== undefined) this.myDisplayName = myDisplayName;
     if (mvProfile !== undefined) this.mvProfile = mvProfile;
     if (this.state && mvProfile) {
       this.state.multiverse = mvProfile;
@@ -248,6 +249,7 @@ export class SuThiRealmUI {
 
   async openAndLoad() {
     this.setMessage('');
+    this.loadError = '';
     this.victoryModalReport = null;
     this.startTickLoop();
     this.render();
@@ -255,12 +257,15 @@ export class SuThiRealmUI {
       const res = await this.handlers.onFetchState?.();
       if (res?.ok) {
         this.state = res;
+        this.loadError = '';
         this.players = Array.isArray(res.players) ? res.players : [];
         this.ensureSelfInPlayersList();
         this.syncBossTimersFromState(res.boss, res.combat);
         this.render();
-      } else if (res?.error) {
-        this.setMessage(res.error, true);
+      } else {
+        this.loadError = res?.error || 'Không thể kết nối tới Đấu Trường Hỏa Ngục.';
+        this.setMessage(this.loadError, true);
+        this.render();
       }
     }
   }
@@ -279,7 +284,7 @@ export class SuThiRealmUI {
     if (!exists) {
       this.players.unshift({
         playerId: this.myPlayerId,
-        displayName: 'Chiến Binh',
+        displayName: this.myDisplayName || 'Chiến Binh',
         classId: this.state.profile.selectedClass || 'cavalry',
         x: 50,
         y: 80,
@@ -1150,7 +1155,7 @@ export class SuThiRealmUI {
     this.busyAction = true;
     this.updateLiveRaidDom();
 
-    const res = await this.handlers.onAction?.(type);
+    const res = await this.handlers.onAction?.(type, this.isDevMode);
     this.busyAction = false;
 
     if (res?.ok) {
@@ -1288,9 +1293,19 @@ export class SuThiRealmUI {
     if (!this.state) {
       this.mountEl.innerHTML = `
         <div class="glass st-login-box">
-          <p>🌋 Đang triển khai Đấu Trường Hỏa Ngục...</p>
+          <p>${
+            this.loadError
+              ? `⚠️ ${escapeHtml(this.loadError)}`
+              : '🌋 Đang triển khai Đấu Trường Hỏa Ngục...'
+          }</p>
+          ${
+            this.loadError
+              ? '<button id="st-btn-retry" type="button" class="btn btn-gold">🔄 Thử tải lại</button>'
+              : ''
+          }
         </div>
       `;
+      this.mountEl.querySelector('#st-btn-retry')?.addEventListener('click', () => this.openAndLoad());
       return;
     }
 

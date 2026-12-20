@@ -631,11 +631,11 @@ class AuthClient {
     });
   }
 
-  async performSuthiAction(type) {
+  async performSuthiAction(type, devBypass = false) {
     return this.request('/api/suthi/action', {
       method: 'POST',
       auth: true,
-      body: { type },
+      body: { type, devBypass },
     });
   }
 

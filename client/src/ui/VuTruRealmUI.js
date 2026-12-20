@@ -66,15 +66,18 @@ export class VuTruRealmUI {
 
   async openAndLoad() {
     this.setMessage('');
+    this.loadError = '';
     this.startHarvestTick();
     this.render();
     if (this.isLoggedIn) {
       const res = await this.handlers.onFetchState?.();
       if (res?.ok) {
         this.state = res;
+        this.loadError = '';
         this.render();
-      } else if (res?.error) {
-        this.setMessage(res.error, true);
+      } else {
+        this.loadError = res?.error || 'Không thể kết nối tới Vũ Trụ Giới.';
+        this.setMessage(this.loadError, true);
         this.render();
       }
     }
@@ -287,9 +290,19 @@ export class VuTruRealmUI {
     if (!this.state) {
       this.mountEl.innerHTML = `
         <div class="glass vt-login-box">
-          <p>🌌 Đang hiệu chỉnh Radar Lượng Tử & kết nối Hố Đen...</p>
+          <p>${
+            this.loadError
+              ? `⚠️ ${escapeHtml(this.loadError)}`
+              : '🌌 Đang hiệu chỉnh Radar Lượng Tử & kết nối Hố Đen...'
+          }</p>
+          ${
+            this.loadError
+              ? '<button id="vt-btn-retry" type="button" class="btn btn-gold">🔄 Thử tải lại</button>'
+              : ''
+          }
         </div>
       `;
+      this.mountEl.querySelector('#vt-btn-retry')?.addEventListener('click', () => this.openAndLoad());
       return;
     }
 
