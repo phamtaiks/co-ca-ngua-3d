@@ -7,6 +7,7 @@ import {
 } from '../../../shared/multiverse.js';
 import { audioManager } from '../core/audioManager.js';
 import { TuTienRealmUI } from './TuTienRealmUI.js';
+import { RobotRealmUI } from './RobotRealmUI.js';
 
 function formatMMSS(ms) {
   const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
@@ -81,6 +82,7 @@ export class RealmViewUI {
           <div id="rv-expired-banner" class="rv-expired-banner hidden"></div>
 
           <div id="rv-tutien-mount" class="rv-tutien-mount hidden"></div>
+          <div id="rv-robot-mount" class="rv-tutien-mount hidden"></div>
 
           <div id="rv-generic-grid" class="rv-interactive-grid">
             <section class="glass rv-action-card">
@@ -127,6 +129,7 @@ export class RealmViewUI {
     this.buffBannerEl = root.querySelector('#rv-buff-banner');
     this.expiredBannerEl = root.querySelector('#rv-expired-banner');
     this.tutienMountEl = root.querySelector('#rv-tutien-mount');
+    this.robotMountEl = root.querySelector('#rv-robot-mount');
     this.genericGridEl = root.querySelector('#rv-generic-grid');
     this.actionBadgeEl = root.querySelector('#rv-action-badge');
     this.actionHeadingEl = root.querySelector('#rv-action-heading');
@@ -156,6 +159,18 @@ export class RealmViewUI {
       onDevAddStones: (amount) => this.handlers.onDevAddTuTienStones?.(amount),
     });
 
+    this.robotUI = new RobotRealmUI(this.robotMountEl, {
+      onRequireLogin: () => this.handlers.onRequireLogin?.(),
+      onQuickHarvest: () => this.handlers.onHarvest?.('robot'),
+      onFetchState: () => this.handlers.onFetchRobotState?.(),
+      onResearchTech: (techId) => this.handlers.onResearchRobotTech?.(techId),
+      onManageMecha: (payload) => this.handlers.onManageRobotMecha?.(payload),
+      onAttackTerritory: (tid, devBypass) => this.handlers.onAttackRobotTerritory?.(tid, devBypass),
+      onClaimIncome: () => this.handlers.onClaimRobotIncome?.(),
+      onFetchLeaderboard: () => this.handlers.onFetchRobotLeaderboard?.(),
+      onDevAddCores: (amount) => this.handlers.onDevAddRobotCores?.(amount),
+    });
+
     this.btnHarvest.addEventListener('click', () => this.handleHarvestClick());
 
     // Hiệu ứng Parallax 3D nghiêng nhẹ theo vị trí chuột
@@ -178,16 +193,26 @@ export class RealmViewUI {
     return Boolean(this.activeRealmId && !this.rootEl.classList.contains('hidden'));
   }
 
-  setState({ isLoggedIn, worldWormhole, mvProfile }) {
+  setState({ isLoggedIn, myPlayerId, worldWormhole, mvProfile }) {
     if (typeof isLoggedIn === 'boolean') this.isLoggedIn = isLoggedIn;
+    if (myPlayerId !== undefined) this.myPlayerId = myPlayerId;
     if (worldWormhole) this.worldWormhole = worldWormhole;
     if (mvProfile !== undefined) {
       this.mvProfile = mvProfile || createDefaultMultiverseProfile();
     }
     this.tutienUI?.setContext({ isLoggedIn: this.isLoggedIn, mvProfile: this.mvProfile });
+    this.robotUI?.setContext({
+      isLoggedIn: this.isLoggedIn,
+      myPlayerId: this.myPlayerId,
+      mvProfile: this.mvProfile,
+    });
     if (this.isOpen()) {
       this.renderDynamic();
     }
+  }
+
+  applyRealtimeRobotMap(territories) {
+    this.robotUI?.applyRealtimeTerritories(territories);
   }
 
   enter(realmId) {
@@ -210,8 +235,10 @@ export class RealmViewUI {
     this.roadmapListEl.innerHTML = realm.roadmapBullets.map((b) => `<li>${b}</li>`).join('');
 
     const isTuTien = realm.id === 'tutien';
+    const isRobot = realm.id === 'robot';
     this.tutienMountEl?.classList.toggle('hidden', !isTuTien);
-    this.genericGridEl?.classList.toggle('hidden', isTuTien);
+    this.robotMountEl?.classList.toggle('hidden', !isRobot);
+    this.genericGridEl?.classList.toggle('hidden', isTuTien || isRobot);
 
     this.rootEl.classList.remove('hidden');
     this.renderDynamic();
@@ -220,6 +247,13 @@ export class RealmViewUI {
     if (isTuTien) {
       this.tutienUI?.setContext({ isLoggedIn: this.isLoggedIn, mvProfile: this.mvProfile });
       this.tutienUI?.openAndLoad();
+    } else if (isRobot) {
+      this.robotUI?.setContext({
+        isLoggedIn: this.isLoggedIn,
+        myPlayerId: this.myPlayerId,
+        mvProfile: this.mvProfile,
+      });
+      this.robotUI?.openAndLoad();
     }
 
     clearInterval(this.tickTimer);
@@ -229,6 +263,7 @@ export class RealmViewUI {
   exit() {
     this.activeRealmId = null;
     this.tutienUI?.destroyActiveBattle();
+    this.robotUI?.destroyActiveBattle();
     this.rootEl.classList.add('hidden');
     clearInterval(this.tickTimer);
     this.stopParticles();

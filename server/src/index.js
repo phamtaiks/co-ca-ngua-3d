@@ -51,6 +51,7 @@ import {
 } from './multiverseEngine.js';
 import { createMultiverseRouter } from './multiverseRoutes.js';
 import tutienRoutes from './tutienRoutes.js';
+import { createRobotRouter } from './robotRoutes.js';
 import {
   extractClientIp,
   hashIp,
@@ -171,6 +172,7 @@ const io = new Server(httpServer, {
 app.use('/api', createSocialRouter(io));
 app.use('/api', createMultiverseRouter(io));
 app.use('/api', tutienRoutes);
+app.use('/api', createRobotRouter(io));
 
 /** @type {Map<string, object>} */
 const rooms = new Map();

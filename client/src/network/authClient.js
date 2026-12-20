@@ -558,6 +558,56 @@ class AuthClient {
       body: { amount },
     });
   }
+
+  // ===== PHASE 16 ROBOT GIỚI — TECH TREE, MECHA HANGAR & GLOBAL WAR APIs =====
+  async fetchRobotState() {
+    if (!this.getToken()) return { ok: false, unauthenticated: true };
+    return this.request('/api/robot/state', { method: 'GET', auth: true });
+  }
+
+  async researchRobotTech(techId) {
+    return this.request('/api/robot/research', {
+      method: 'POST',
+      auth: true,
+      body: { techId },
+    });
+  }
+
+  async manageRobotMecha(payload) {
+    return this.request('/api/robot/mecha', {
+      method: 'POST',
+      auth: true,
+      body: payload,
+    });
+  }
+
+  async attackRobotTerritory(territoryId, devBypass = false) {
+    return this.request('/api/robot/attack', {
+      method: 'POST',
+      auth: true,
+      body: { territoryId, devBypass },
+    });
+  }
+
+  async claimRobotIncome() {
+    return this.request('/api/robot/claim-income', {
+      method: 'POST',
+      auth: true,
+      body: {},
+    });
+  }
+
+  async fetchRobotLeaderboard() {
+    return this.request('/api/robot/leaderboard', { method: 'GET', auth: false });
+  }
+
+  async devAddRobotCores(amount = 500) {
+    return this.request('/api/robot/dev/add-cores', {
+      method: 'POST',
+      auth: true,
+      body: { amount },
+    });
+  }
 }
 
 export const authClient = new AuthClient();

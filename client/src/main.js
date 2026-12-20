@@ -261,6 +261,7 @@ function syncMultiverseViews() {
   });
   realmViewUI.setState({
     isLoggedIn,
+    myPlayerId: currentProfile?.id || null,
     worldWormhole: currentWorldWormhole,
     mvProfile: currentMvProfile,
   });
@@ -1048,6 +1049,55 @@ const realmViewUI = new RealmViewUI({
     }
     return res;
   },
+  onFetchRobotState: async () => {
+    const res = await authClient.fetchRobotState();
+    if (res?.ok && res.mvProfile) {
+      currentMvProfile = res.mvProfile;
+      syncMultiverseViews();
+    }
+    return res;
+  },
+  onResearchRobotTech: async (techId) => {
+    const res = await authClient.researchRobotTech(techId);
+    if (res?.ok && res.mvProfile) {
+      currentMvProfile = res.mvProfile;
+      syncMultiverseViews();
+    }
+    return res;
+  },
+  onManageRobotMecha: async (payload) => {
+    const res = await authClient.manageRobotMecha(payload);
+    if (res?.ok && res.mvProfile) {
+      currentMvProfile = res.mvProfile;
+      syncMultiverseViews();
+    }
+    return res;
+  },
+  onAttackRobotTerritory: async (tid, devBypass) => {
+    const res = await authClient.attackRobotTerritory(tid, devBypass);
+    if (res?.ok && res.mvProfile) {
+      currentMvProfile = res.mvProfile;
+      syncMultiverseViews();
+    }
+    return res;
+  },
+  onClaimRobotIncome: async () => {
+    const res = await authClient.claimRobotIncome();
+    if (res?.ok && res.mvProfile) {
+      currentMvProfile = res.mvProfile;
+      syncMultiverseViews();
+    }
+    return res;
+  },
+  onFetchRobotLeaderboard: () => authClient.fetchRobotLeaderboard(),
+  onDevAddRobotCores: async (amount) => {
+    const res = await authClient.devAddRobotCores(amount);
+    if (res?.ok && res.mvProfile) {
+      currentMvProfile = res.mvProfile;
+      syncMultiverseViews();
+    }
+    return res;
+  },
 });
 
 const profileModalUI = new ProfileModalUI({
@@ -1671,6 +1721,13 @@ socketClient.on('wormhole:state', (whState) => {
     const r = getRealmById(whState.realmId);
     audioManager.play('notify');
     hudUI.showFloatingToast(`⚡ Dị tượng thời không! Lỗ Giun tới ${r?.name || whState.realmId} sắp mở sau 5 phút!`);
+  }
+});
+
+// ===== PHASE 16 ROBOT GLOBAL WAR REALTIME MAP SYNC =====
+socketClient.on('robot:map_updated', (payload) => {
+  if (payload?.territories) {
+    realmViewUI.applyRealtimeRobotMap(payload.territories);
   }
 });
 
