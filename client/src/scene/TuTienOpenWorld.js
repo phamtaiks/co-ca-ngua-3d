@@ -196,6 +196,8 @@ export class TuTienOpenWorld {
         vz: 0,
         facing: def.x >= 0 ? -1 : 1,
         animPhase: idx * 1.37,
+        frameTime: idx * 0.7,
+        spriteFrame: 0,
         state: 'idle',
         scaleX: 1,
         scaleY: 1,
@@ -329,20 +331,36 @@ export class TuTienOpenWorld {
       });
     }
 
-    // 4. Nạp 6 NPC PNG thật
+    // 4. Nạp bộ 4 khung hình AAA cho 6 NPC (24 PNG foot-aligned 256×256)
     for (const npc of WORLD_NPCS) {
-      if (npc.image) {
+      this.images.npcs[npc.id] = [null, null, null, null];
+      const prefix = npc.animPrefix;
+      if (prefix) {
+        for (let f = 0; f < 4; f++) {
+          loadImg(`${prefix}_${f}.png`).then((img) => {
+            if (img) this.images.npcs[npc.id][f] = img;
+          });
+        }
+      } else if (npc.image) {
         loadImg(npc.image).then((img) => {
-          if (img) this.images.npcs[npc.id] = img;
+          if (img) this.images.npcs[npc.id][0] = img;
         });
       }
     }
 
-    // 5. Nạp 12 Quái & 4 Đại Boss PNG thật
+    // 5. Nạp bộ 4 khung hình AAA cho 12 Quái (48 PNG 256×256) & 4 Đại Boss (16 PNG 320×320)
     for (const def of Object.values(WORLD_MOB_TYPES)) {
-      if (def.image) {
+      this.images.mobs[def.id] = [null, null, null, null];
+      const prefix = def.animPrefix;
+      if (prefix) {
+        for (let f = 0; f < 4; f++) {
+          loadImg(`${prefix}_${f}.png`).then((img) => {
+            if (img) this.images.mobs[def.id][f] = img;
+          });
+        }
+      } else if (def.image) {
         loadImg(def.image).then((img) => {
-          if (img) this.images.mobs[def.id] = img;
+          if (img) this.images.mobs[def.id][0] = img;
         });
       }
     }
@@ -912,6 +930,8 @@ export class TuTienOpenWorld {
           aggro: false,
           facing: -1,
           animPhase: Math.random() * 6,
+          frameTime: Math.random() * 4,
+          spriteFrame: 0,
           state: 'patrol',
           scaleX: 1,
           scaleY: 1,
@@ -998,6 +1018,8 @@ export class TuTienOpenWorld {
         aggro: false,
         facing: Math.random() > 0.5 ? 1 : -1,
         animPhase: Math.random() * Math.PI * 2,
+        frameTime: Math.random() * 4,
+        spriteFrame: 0,
         state: 'patrol',
         scaleX: 1,
         scaleY: 1,
@@ -1333,6 +1355,7 @@ export class TuTienOpenWorld {
         npc.vx = 0;
         npc.vy = 0;
         npc.state = 'idle';
+        npc.spriteFrame = 0;
         npc.facing = p.x >= npc.x ? 1 : -1;
         npc.tiltAngle += (0 - npc.tiltAngle) * Math.min(1, dt * 10);
         npc.animPhase += dt * 2.5;
@@ -1343,6 +1366,17 @@ export class TuTienOpenWorld {
         }
         npc.scaleY = 1 + Math.sin(npc.animPhase) * 0.016;
         continue;
+      }
+
+      // Phát hoạt ảnh 4 khung hình NPC ~6.5 FPS khi đang di chuyển / bay / rèn khí
+      const npcIsAnimating =
+        npc.state === 'patrol' || prof.style === 'float' || prof.style === 'glide' || prof.style === 'forge';
+      if (npcIsAnimating) {
+        const npcFps = prof.style === 'hop' ? 7.0 : prof.style === 'forge' ? 6.0 : 6.5;
+        npc.frameTime = (npc.frameTime || 0) + dt * npcFps;
+        npc.spriteFrame = Math.floor(npc.frameTime) % 4;
+      } else {
+        npc.spriteFrame = 0;
       }
 
       // Chuyển động đặc trưng cho từng NPC
@@ -1595,8 +1629,21 @@ export class TuTienOpenWorld {
       m.scaleY += (1 - m.scaleY) * Math.min(1, dt * 9);
 
       if (m.isBoss) {
+        // Boss bay/dậm bước ~8.5 FPS (tăng 10 FPS khi tung tuyệt kỹ!)
+        const bossFps = m.skillType ? 10.0 : m.aggro ? 9.0 : 8.2;
+        m.frameTime = (m.frameTime || 0) + dt * bossFps;
+        m.spriteFrame = Math.floor(m.frameTime) % 4;
         this.updateBossAI(m, dt, inSafeZone);
       } else {
+        // Quái chạy săn mồi ~9.5 FPS, tuần tra ~6.8 FPS, đứng yên giữ khung 0
+        const mobMoving = m.aggro || m.state === 'patrol' || m.state === 'leap' || m.locoGroup === 'fly';
+        if (mobMoving) {
+          const mobFps = m.aggro || m.state === 'leap' ? 9.5 : 6.8;
+          m.frameTime = (m.frameTime || 0) + dt * mobFps;
+          m.spriteFrame = Math.floor(m.frameTime) % 4;
+        } else {
+          m.spriteFrame = 0;
+        }
         this.updateSingleMob(m, dt, inSafeZone);
       }
     }
@@ -2846,12 +2893,13 @@ export class TuTienOpenWorld {
   }
 
   /**
-   * VẼ 6 NPC BẰNG ẢNH PNG TRONG SUỐT + BÓNG ĐỔ ĐỘNG THEO TRỤC Z + NGHIÊNG/QUAY MẶT TỰ NHIÊN!
+   * VẼ 6 NPC BẰNG BỘ 4 KHUNG HÌNH AAA CHUYỂN ĐỘNG 6–7 FPS + BÓNG ĐỔ ĐỘNG TRỤC Z + QUAY MẶT TỰ NHIÊN!
    */
   drawNpc(ctx, npc) {
-    const img = this.images.npcs[npc.id];
-    const drawH = 148;
-    const drawW = img ? (img.width / Math.max(1, img.height)) * drawH : 92;
+    const frames = this.images.npcs[npc.id];
+    const img = Array.isArray(frames) ? frames[npc.spriteFrame || 0] || frames[0] : frames;
+    const drawH = 152;
+    const drawW = img ? (img.width / Math.max(1, img.height)) * drawH : 152;
     const z = npc.z || 0;
     const spriteY = npc.y - z;
 
@@ -2939,28 +2987,60 @@ export class TuTienOpenWorld {
   }
 
   /**
-   * VẼ 12 LOÀI QUÁI & 4 ĐẠI BOSS DÃ NGOẠI VỚI TRỤC Z, BÓNG ĐỔ ĐỘNG, TÀN ẢNH, HÀO QUANG KIẾM & CHỚP SÁNG 80MS!
+   * VẼ 12 LOÀI QUÁI & 4 ĐẠI BOSS DÃ NGOẠI BẰNG BỘ 4 KHUNG HÌNH AAA + HÀO QUANG BOSS UY PHONG + CHỚP SÁNG 80MS!
    */
   drawMob(ctx, m) {
-    const img = this.images.mobs[m.typeId];
-    const drawH = m.drawH || (m.isBoss ? 225 : 124);
+    const frames = this.images.mobs[m.typeId];
+    const img = Array.isArray(frames) ? frames[m.spriteFrame || 0] || frames[0] : frames;
+    const drawH = m.drawH || (m.isBoss ? 276 : 132);
     const drawW = img ? (img.width / Math.max(1, img.height)) * drawH : drawH;
     const z = m.z || 0;
     const spriteY = m.y - z;
 
     ctx.save();
     // 1. Contact shadow động tại mặt đất (x, y) — thu nhỏ & mờ khi bay/nhảy cao!
-    this.drawEntityShadow(ctx, m.x, m.y, m.radius * 0.98, m.radius * 0.4, z);
+    this.drawEntityShadow(ctx, m.x, m.y, m.radius * (m.isBoss ? 1.15 : 0.98), m.radius * (m.isBoss ? 0.46 : 0.4), z);
 
+    // Hào quang uy phong đa tầng xoay dưới chân 4 Đại Boss Dã Ngoại!
     if (m.isBoss) {
-      const ringScale = clamp(1 - z / 280, 0.55, 1.0);
-      ctx.strokeStyle = m.color;
-      ctx.globalAlpha = 0.72 * ringScale;
-      ctx.lineWidth = 3;
+      const ringScale = clamp(1 - z / 320, 0.58, 1.0);
+      const rx = m.radius * 1.58 * ringScale;
+      const ry = rx * 0.42;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      // Đĩa sáng tỏa dưới chân Boss
+      const auraGrad = ctx.createRadialGradient(m.x, m.y + 2, 8, m.x, m.y + 2, rx * 1.15);
+      auraGrad.addColorStop(0, `${m.color}55`);
+      auraGrad.addColorStop(0.65, `${m.color}22`);
+      auraGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = auraGrad;
       ctx.beginPath();
-      ctx.ellipse(m.x, m.y + 2, m.radius * 1.42 * ringScale, m.radius * 0.58 * ringScale, 0, 0, Math.PI * 2);
+      ctx.ellipse(m.x, m.y + 2, rx * 1.15, ry * 1.15, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Vòng pháp trận ngoài xoay thuận
+      ctx.translate(m.x, m.y + 2);
+      ctx.scale(1, 0.42);
+      ctx.rotate(this.elapsed * 0.95);
+      ctx.strokeStyle = m.color;
+      ctx.globalAlpha = 0.85 * ringScale;
+      ctx.lineWidth = 4;
+      ctx.setLineDash([18, 10]);
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.globalAlpha = 1;
+
+      // Vòng cổ ngữ trong xoay ngược
+      ctx.rotate(-this.elapsed * 2.1);
+      ctx.strokeStyle = '#fde047';
+      ctx.globalAlpha = 0.72 * ringScale;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([8, 8]);
+      ctx.beginPath();
+      ctx.arc(0, 0, rx * 0.72, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
     }
 
     // 2. Tàn ảnh Boss (Lướt Trảm Tàn Ảnh / Bổ Nhào Sấm Sét)

@@ -11372,7 +11372,9 @@ input,
   padding: 0;
   margin: 0;
   display: block;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
   background: #061817;
   font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
   --xx-jade: #2dd4bf;
@@ -11420,20 +11422,22 @@ input,
   pointer-events: none;
 }
 
-/* Khung bố cục Full-Viewport HUD (không còn hộp card đen bóp giữa màn hình) */
+/* Khung bố cục Full-Viewport HUD (chống cắt mép trên/dưới trên mọi tỷ lệ màn hình) */
 .xx-lobby-viewport {
   position: relative;
   z-index: 4;
-  width: 100vw;
-  height: 100vh;
-  height: 100dvh;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  height: auto;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
-    max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  gap: clamp(6px, 1vh, 12px);
+  padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
   box-sizing: border-box;
-  overflow: hidden;
+  overflow: visible;
 }
 
 /* ==================== TOP HUD BAR ==================== */
@@ -11443,7 +11447,7 @@ input,
   display: grid;
   grid-template-columns: minmax(280px, 1fr) auto auto auto;
   align-items: start;
-  gap: 10px;
+  gap: 8px 10px;
   width: 100%;
   flex-shrink: 0;
 }
@@ -11456,10 +11460,11 @@ input,
 /* Cột 1 (Trái): Avatar Bát Giác + Tên + Thanh EXP Ngọc Bích + Tài Nguyên + Lượt QC */
 .xx-hud-left {
   grid-column: 1;
+  grid-row: 1;
   justify-self: start;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   max-width: 440px;
 }
 
@@ -11665,6 +11670,7 @@ input,
 /* Cột 2 (Giữa): Tiêu Đề Thư Pháp Vàng Kim Phát Sáng + Viền Mây/Rồng SVG */
 .xx-title-emblem {
   grid-column: 2;
+  grid-row: 1;
   justify-self: center;
   display: flex;
   align-items: center;
@@ -11723,6 +11729,7 @@ input,
 /* Cột 3 & 4 (Phải): Dãy nút Icon vuông bo tròn Ngọc-Vàng + Cài Đặt Popover */
 .xx-hud-right-icons {
   grid-column: 3;
+  grid-row: 1;
   justify-self: end;
   display: flex;
   align-items: center;
@@ -11731,6 +11738,7 @@ input,
 
 .xx-settings-wrap {
   grid-column: 4;
+  grid-row: 1;
   justify-self: end;
   position: relative;
 }
@@ -11960,19 +11968,22 @@ input,
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55), 0 0 14px rgba(253, 224, 71, 0.4);
 }
 
-/* Thông báo nổi gọn (Wakeup / Reconnect / Error) */
+/* Thông báo nổi gọn (Wakeup / Reconnect / Error) — luồng inline gọn gàng, tuyệt đối không che Tiêu Đề hay Avatar */
 .xx-floating-alerts {
-  position: fixed;
-  top: 84px;
-  left: 50%;
-  transform: translateX(-50%);
+  position: relative;
   z-index: 15;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   pointer-events: none;
-  max-width: min(640px, calc(100vw - 24px));
+  width: min(640px, calc(100% - 24px));
+  margin: 0 auto;
+  flex-shrink: 0;
+}
+
+.xx-floating-alerts:empty {
+  display: none;
 }
 
 .xx-floating-alerts > * {
@@ -12766,11 +12777,11 @@ input,
   animation: none !important;
 }
 
-/* ==================== RESPONSIVE TABLET & MOBILE ==================== */
-@media (max-width: 1260px) {
+/* ==================== RESPONSIVE LAPTOP, TABLET & MOBILE ==================== */
+@media (max-width: 1520px) {
   .xx-top-hud {
-    grid-template-columns: 1fr auto auto;
-    row-gap: 6px;
+    grid-template-columns: minmax(260px, 1fr) auto auto;
+    row-gap: 4px;
   }
   .xx-hud-left {
     grid-column: 1;
@@ -12787,14 +12798,79 @@ input,
   .xx-title-emblem {
     grid-column: 1 / -1;
     grid-row: 2;
+    justify-self: center;
+    padding: 0 8px;
   }
   .xx-title-flank {
-    width: 44px;
+    width: 48px;
     height: 28px;
   }
   .xx-bottom-dock {
-    width: calc(100vw - 24px);
-    padding: 8px 12px;
+    width: min(820px, calc(100vw - 440px));
+    min-width: min(740px, calc(100vw - 260px));
+    padding: 7px 14px;
+    gap: 10px;
+  }
+}
+
+/* Tối ưu chiều cao màn hình Laptop 720p / 768p để toàn bộ Sảnh vừa khít 1 màn hình không bị che */
+@media (max-height: 840px) and (min-width: 961px) {
+  .xx-lobby-viewport {
+    padding-top: 8px;
+    padding-bottom: 8px;
+    gap: 4px;
+  }
+  .xx-title-top {
+    font-size: 11px;
+  }
+  .xx-title-main {
+    font-size: clamp(19px, 1.9vw, 24px);
+  }
+  .xx-title-sub {
+    font-size: 10px;
+  }
+  .xx-center-stage {
+    gap: 6px;
+    padding: 0 84px;
+  }
+  .xx-portal-plaque-row {
+    gap: 12px;
+  }
+  .xx-wormhole-plaque {
+    padding: 5px 14px !important;
+  }
+  .xx-outer-portal-btn {
+    width: 116px;
+    padding: 5px 8px;
+  }
+  .xx-faction-stage {
+    padding: 6px 4px 2px;
+    gap: 14px !important;
+  }
+  .xx-faction-card {
+    max-width: 164px;
+  }
+  .xx-formation-wrap {
+    height: 30px;
+    margin-top: -10px;
+  }
+  .xx-formation-plane {
+    width: 118px;
+    height: 118px;
+  }
+  .xx-pedestal-glow {
+    height: 12px;
+    margin-top: -10px;
+  }
+  .xx-bottom-dock {
+    width: min(800px, calc(100vw - 450px));
+    min-width: min(730px, calc(100vw - 260px));
+    padding: 6px 12px;
+    gap: 8px;
+  }
+  .xx-seal-create-btn {
+    padding: 9px 18px;
+    font-size: 14px;
   }
 }
 
@@ -12807,8 +12883,9 @@ input,
     height: auto;
     min-height: 100dvh;
     overflow: visible;
-    gap: 12px;
-    padding-bottom: max(76px, calc(env(safe-area-inset-bottom) + 68px));
+    gap: 10px;
+    padding: max(12px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+      max(86px, calc(env(safe-area-inset-bottom) + 76px)) max(10px, env(safe-area-inset-left));
   }
   .xx-top-hud {
     display: flex;
@@ -12823,19 +12900,38 @@ input,
   .xx-title-emblem {
     order: 1;
     justify-content: center;
+    width: calc(100% - 62px);
+    align-self: flex-start;
+    padding: 2px 6px 0 4px;
+  }
+  .xx-title-main {
+    font-size: clamp(17px, 4.6vw, 22px);
+    white-space: normal;
+  }
+  .xx-title-flank {
+    display: none;
   }
   .xx-hud-right-icons {
     order: 3;
-    justify-content: flex-start;
-    overflow-x: auto;
-    padding-bottom: 2px;
-    -webkit-overflow-scrolling: touch;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+  }
+  .xx-hud-right-icons .xx-icon-btn {
+    min-width: 0;
+    width: 100%;
+    padding: 6px 4px;
   }
   .xx-settings-wrap {
     position: fixed;
-    top: max(8px, env(safe-area-inset-top));
-    right: 10px;
+    top: max(10px, env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
     z-index: 32;
+  }
+  .xx-settings-trigger {
+    min-width: 50px !important;
+    padding: 5px 6px !important;
   }
   .xx-side-ribbon {
     position: static;
@@ -12853,8 +12949,28 @@ input,
     font-size: 11px;
   }
   .xx-center-stage {
-    padding: 0 4px;
+    padding: 0 2px;
     justify-content: flex-start;
+    gap: 10px;
+  }
+  .xx-portal-plaque-row {
+    width: 100%;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+  .xx-portal-plaque-row .xx-wormhole-plaque {
+    flex: 0 0 auto !important;
+    height: auto !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  .xx-outer-portal-btn {
+    width: 100%;
+    max-width: 240px;
+    flex-direction: row;
+    gap: 12px;
+    padding: 8px 14px;
   }
   .xx-wormhole-plaque {
     grid-template-columns: 1fr;
@@ -12927,7 +13043,8 @@ input,
     min-width: 120px;
   }
   .xx-floating-alerts {
-    top: 56px;
+    width: 100%;
+    margin: 0 auto;
   }
 }
 
