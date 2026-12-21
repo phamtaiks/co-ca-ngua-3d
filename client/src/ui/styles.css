@@ -17970,3 +17970,400 @@ input,
   }
   .rc-boss-hp-wrap { order: 3; min-width: 100%; }
 }
+
+
+/* ============================================================================
+   NÂNG CẤP 60 ẢI ROBOT, PIN/AFK 12H, 4 MODULE, BXH & VIỀN LĂNG KÍNH UR SIÊU VIỆT
+   ============================================================================ */
+.rc-pill.energy { border-color: rgba(52, 211, 153, 0.72); color: #6ee7b7; }
+.rc-pill.energy small { color: #94a3b8; font-weight: 700; }
+.rc-pill.chips { border-color: rgba(96, 165, 250, 0.72); color: #bfdbfe; }
+.rc-hl-green { color: #6ee7b7; font-weight: 900; }
+.rc-hl-purple { color: #e879f9; font-weight: 900; }
+
+/* Kho AFK trần 12:00 */
+.rc-afk-bar.is-capped {
+  border-color: #f59e0b;
+  box-shadow: 0 0 22px rgba(245, 158, 11, 0.35);
+}
+.rc-afk-clock {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  font-size: 11px;
+  color: #bae6fd;
+}
+.rc-afk-clock.full {
+  background: rgba(180, 83, 9, 0.45);
+  border-color: #fde047;
+  color: #fef08a;
+}
+.rc-afk-cap-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(2, 6, 23, 0.85);
+  overflow: hidden;
+  margin: 5px 0 4px;
+  max-width: 420px;
+}
+.rc-afk-cap-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #06b6d4, #34d399, #fde047);
+  transition: width 0.3s ease;
+}
+
+/* Bảng chọn 10 ải (1 -> 10) */
+.rc-stage-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.rc-stage-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 7px 4px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1.4px solid rgba(71, 85, 105, 0.55);
+  color: #cbd5e1;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.rc-stage-cell.cleared {
+  border-color: rgba(52, 211, 153, 0.65);
+  background: rgba(6, 78, 59, 0.35);
+}
+.rc-stage-cell.unlocked {
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #fff;
+}
+.rc-stage-cell.locked {
+  opacity: 0.45;
+}
+.rc-stage-cell.is-mini {
+  border-color: rgba(192, 132, 252, 0.75);
+}
+.rc-stage-cell.is-boss {
+  border-color: rgba(249, 115, 22, 0.85);
+  background: linear-gradient(145deg, rgba(124, 45, 18, 0.5), rgba(15, 23, 42, 0.92));
+}
+.rc-stage-cell.selected {
+  transform: translateY(-2px);
+  border-color: #fde047 !important;
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.55);
+  color: #fef08a;
+}
+.rc-st-num { font-size: 12px; font-weight: 900; }
+.rc-st-stars { font-size: 10px; color: #fde047; line-height: 1; }
+
+.rc-mech-note {
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.76);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  font-size: 11.5px;
+  color: #cbd5e1;
+  line-height: 1.4;
+}
+.rc-mech-tip {
+  margin-top: 4px;
+  color: #fde047;
+  font-weight: 800;
+}
+.rc-boss-limit-line {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: #fca5a5;
+}
+
+/* Hangar: Tuyệt kỹ riêng & 3 mốc Nội tại Lv.10/25/50 */
+.rc-personal-skill-box {
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(6, 20, 38, 0.8);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  font-size: 11px;
+  color: #bae6fd;
+  line-height: 1.35;
+}
+.rc-passives-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(56, 189, 248, 0.2);
+}
+.rc-passive-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 10.5px;
+  line-height: 1.3;
+  padding: 4px 7px;
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.6);
+}
+.rc-passive-row.unlocked { color: #a7f3d0; border: 1px solid rgba(52, 211, 153, 0.35); }
+.rc-passive-row.locked { color: #64748b; border: 1px solid rgba(71, 85, 105, 0.25); }
+.rc-pas-lv {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(56, 189, 248, 0.18);
+  color: #38bdf8;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+/* Lò Thăng Hoa UR: Morph Preview */
+.rc-ur-morph-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.rc-morph-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.rc-morph-box img {
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+.rc-morph-box.ssr img { border: 2px solid #f59e0b; box-shadow: 0 0 14px rgba(245, 158, 11, 0.5); }
+.rc-morph-box.ur img {
+  border: 2px solid #22d3ee;
+  box-shadow: 0 0 22px rgba(34, 211, 238, 0.8), 0 0 14px rgba(250, 204, 21, 0.7);
+}
+.rc-morph-box span { font-size: 10px; font-weight: 900; color: #fde047; }
+.rc-morph-arrow { font-size: 18px; color: #22d3ee; font-weight: 900; }
+
+/* 5 Kỹ Năng Chiến Thuật & Thanh Giáp Năng Lượng Boss */
+.rc-skills-row.five-cols {
+  grid-template-columns: repeat(5, minmax(76px, 1fr));
+}
+.rc-boss-shield-track {
+  position: relative;
+  margin-top: 4px;
+  height: 11px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.6);
+  overflow: hidden;
+}
+.rc-boss-shield-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #0284c7, #22d3ee, #bae6fd);
+  transition: width 0.12s linear;
+}
+#rc-boss-shield-txt {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+}
+.rc-res-stars {
+  font-size: 28px;
+  color: #fde047;
+  letter-spacing: 6px;
+  text-shadow: 0 0 16px rgba(250, 204, 21, 0.85);
+  margin: 4px 0 6px;
+}
+
+/* TAB 4: BẢNG XẾP HẠNG CHẾ ĐỘ ROBOT */
+.rc-lb-wrap {
+  max-width: 1160px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.rc-lb-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.rc-lb-header h3 { margin: 0; font-size: 19px; color: #fde047; }
+.rc-lb-header p { margin: 3px 0 0; font-size: 12.5px; color: #94a3b8; }
+.rc-lb-switch { display: flex; gap: 8px; flex-wrap: wrap; }
+.rc-lb-tab-btn {
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.rc-lb-tab-btn.active {
+  background: linear-gradient(135deg, #0284c7, #7c3aed);
+  border-color: #fde047;
+  color: #fff;
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.4);
+}
+.rc-lb-empty {
+  text-align: center;
+  padding: 36px 16px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #cbd5e1;
+  font-weight: 700;
+}
+.rc-lb-table {
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1.5px solid rgba(56, 189, 248, 0.42);
+  background: rgba(6, 16, 34, 0.92);
+}
+.rc-lb-row {
+  display: grid;
+  grid-template-columns: 78px minmax(140px, 1.3fr) minmax(150px, 1.3fr) 140px 115px;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 16px;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.14);
+  font-size: 13px;
+}
+.rc-lb-row.rc-lb-head {
+  background: rgba(14, 116, 144, 0.28);
+  font-size: 11px;
+  font-weight: 900;
+  color: #7dd3fc;
+  letter-spacing: 0.7px;
+}
+.rc-lb-row.top-1 {
+  background: linear-gradient(90deg, rgba(234, 179, 8, 0.25), rgba(15, 23, 42, 0.6));
+  border-left: 4px solid #fde047;
+}
+.rc-lb-row.top-2 {
+  background: linear-gradient(90deg, rgba(148, 163, 184, 0.22), rgba(15, 23, 42, 0.6));
+  border-left: 4px solid #e2e8f0;
+}
+.rc-lb-row.top-3 {
+  background: linear-gradient(90deg, rgba(234, 88, 12, 0.22), rgba(15, 23, 42, 0.6));
+  border-left: 4px solid #fb923c;
+}
+.rc-lb-row.is-me {
+  box-shadow: inset 0 0 0 1.5px #22d3ee;
+}
+.rc-lb-rank { font-weight: 900; font-size: 15px; }
+.rc-lb-name { font-weight: 800; color: #fff; }
+.rc-lb-name em { color: #38bdf8; font-style: normal; font-size: 11px; }
+.rc-lb-pow { font-weight: 900; color: #fde047; }
+.rc-ur-badge-mini {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.35), rgba(168, 85, 247, 0.35));
+  border: 1px solid #22d3ee;
+  color: #a5f3fc;
+  font-size: 11px;
+  font-weight: 900;
+}
+.rc-lb-my-sticky {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+  border-radius: 14px;
+  background: linear-gradient(90deg, rgba(14, 116, 144, 0.45), rgba(88, 28, 135, 0.42));
+  border: 1.5px solid #22d3ee;
+  font-size: 13px;
+  color: #e0f2fe;
+}
+.rc-lb-my-sticky strong { color: #fde047; }
+
+/* ============================================================================
+   HIỆU ỨNG VIỀN KIM CƯƠNG LĂNG KÍNH UR SIÊU VIỆT (VƯỢT TRỘI HẲN SSR!)
+   ============================================================================ */
+.brpg-glow-ring.ur,
+.brpg-modal-card.rarity-UR {
+  position: relative;
+  border-color: #22d3ee !important;
+  box-shadow:
+    0 0 18px rgba(34, 211, 238, 0.85),
+    0 0 32px rgba(250, 204, 21, 0.65),
+    0 0 46px rgba(168, 85, 247, 0.55) !important;
+}
+
+.brpg-glow-ring.ur::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  padding: 3px;
+  background: conic-gradient(from 0deg, #22d3ee, #fde047, #c084fc, #38bdf8, #facc15, #22d3ee);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: urPrismSpin 2.6s linear infinite;
+}
+
+.brpg-glow-ring.ur::after {
+  content: '✦';
+  position: absolute;
+  top: -5px;
+  right: -4px;
+  font-size: 12px;
+  color: #fef08a;
+  text-shadow: 0 0 8px #22d3ee, 0 0 14px #fde047;
+  pointer-events: none;
+  animation: urSparkBlink 1.3s ease-in-out infinite;
+}
+
+@keyframes urPrismSpin {
+  to { filter: hue-rotate(360deg); }
+}
+
+@keyframes urSparkBlink {
+  0%, 100% { transform: scale(0.85) rotate(0deg); opacity: 0.7; }
+  50% { transform: scale(1.25) rotate(45deg); opacity: 1; }
+}
+
+.brpg-tt-ur-passive {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px dashed rgba(34, 211, 238, 0.4);
+  color: #a5f3fc;
+  font-size: 12px;
+}
+
+.brpg-awake-row.ur-awake.unlocked {
+  color: #67e8f9;
+  font-weight: 900;
+  text-shadow: 0 0 10px rgba(34, 211, 238, 0.65);
+}
+
+@media (max-width: 780px) {
+  .rc-lb-row {
+    grid-template-columns: 52px 1fr 1fr;
+    font-size: 12px;
+  }
+  .rc-lb-row > :nth-child(4),
+  .rc-lb-row > :nth-child(5) {
+    display: none;
+  }
+  .rc-skills-row.five-cols {
+    grid-template-columns: repeat(5, minmax(54px, 1fr));
+  }
+}

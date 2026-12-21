@@ -33,6 +33,8 @@ import {
   buildCyberClientBundle,
   completeCyberZoneBattle,
   devGrantCyberResources,
+  getOrCreateCyberProfile,
+  getRobotCyberLeaderboard,
   harvestCyberAfk,
   upgradeCyberMecha,
 } from './robotCyberEngine.js';
@@ -735,6 +737,7 @@ export function createRobotRouter(io) {
   // ===== CYBER-MECHA 2.5D & LÒ THĂNG HOA LƯỢNG TỬ (SSR -> UR) ROUTES =====
   router.get('/robot/cyber/state', requireAuth, async (req, res) => {
     try {
+      await getOrCreateCyberProfile(req.auth.playerId, req.auth.displayName || req.auth.username);
       const [bundle, mvProfile, access] = await Promise.all([
         buildCyberClientBundle(req.auth.playerId),
         getOrCreateMultiverseProfile(req.auth.playerId),
@@ -750,6 +753,20 @@ export function createRobotRouter(io) {
     } catch (err) {
       console.error('[RobotCyber] GET /state error:', err);
       return res.status(500).json({ ok: false, error: 'Lỗi tải dữ liệu Cơ Giới 2.5D.' });
+    }
+  });
+
+  router.get('/robot/cyber/leaderboard', async (req, res) => {
+    try {
+      const header = req.headers.authorization || '';
+      const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+      const auth = token ? verifyAuthToken(token) : null;
+      const type = req.query?.type === 'power' ? 'power' : 'conquest';
+      const lb = await getRobotCyberLeaderboard(auth?.playerId || null, type);
+      return res.json(lb);
+    } catch (err) {
+      console.error('[RobotCyber] leaderboard error:', err);
+      return res.status(500).json({ ok: false, error: 'Lỗi tải Bảng Xếp Hạng Robot.' });
     }
   });
 
@@ -778,11 +795,14 @@ export function createRobotRouter(io) {
 
   router.post('/robot/cyber/battle-result', requireAuth, async (req, res) => {
     try {
-      const { zoneId, victory, isSkip, usedSkip } = req.body || {};
+      const { mapId, zoneId, stage, victory, isSkip, usedSkip, stars } = req.body || {};
       const result = await completeCyberZoneBattle(req.auth.playerId, {
-        zoneId: String(zoneId || '').trim(),
+        mapId: String(mapId || zoneId || '').trim(),
+        zoneId: String(zoneId || mapId || '').trim(),
+        stage: Number(stage) || 1,
         victory: Boolean(victory),
         isSkip: Boolean(isSkip || usedSkip),
+        stars: Number(stars) || 3,
       });
       if (!result.ok) return res.status(400).json(result);
       return res.json(result);
@@ -807,8 +827,10 @@ export function createRobotRouter(io) {
   router.post('/robot/cyber/dev-grant', requireAuth, async (req, res) => {
     try {
       const result = await devGrantCyberResources(req.auth.playerId, {
-        titanAlloy: Number(req.body?.titanAlloy) || 1500,
+        titanAlloy: Number(req.body?.titanAlloy) || 3500,
+        dataChips: Number(req.body?.dataChips) || 500,
         quantumCores: Number(req.body?.quantumCores) || 300,
+        fillEnergy: true,
       });
       return res.json(result);
     } catch {

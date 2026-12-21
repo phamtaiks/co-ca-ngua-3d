@@ -23,37 +23,42 @@ export function computeHeroVisualLoadout(rpgProfile = null, computedStats = null
 
   let srCount = computedStats?.srCount ?? 0;
   let ssrCount = computedStats?.ssrCount ?? 0;
+  let urCount = computedStats?.urCount ?? 0;
   if (!computedStats) {
     for (const item of Object.values(eq)) {
       if (!item) continue;
       if (item.rarity === 'SR') srCount += 1;
       if (item.rarity === 'SSR' || item.rarity === 'UR') ssrCount += 1;
+      if (item.rarity === 'UR') urCount += 1;
     }
   }
   const srPlus = srCount + ssrCount;
 
   // Bậc Trận Pháp dưới chân:
-  // 0: Xanh lam / bạc nhẹ (chưa có SR/SSR)
+  // 0: Xanh lam / bạc nhẹ
   // 1: Tím huyền ảo (1-2 món SR)
-  // 2: Vàng cam rực lửa 2 tầng (>=3 món SR hoặc có >=1 món SSR/UR)
-  // 3: Thần Thánh Hoàng Kim - Đỏ (Full 6/6 SSR/UR)
+  // 2: Vàng cam rực lửa 2 tầng (>=3 món SR hoặc >=1 SSR)
+  // 3: Thần Thánh Hoàng Kim - Đỏ (Full 6/6 SSR)
+  // 4: TRẬN PHÁP LƯỢNG TỬ 3 TẦNG XANH ĐIỆN - HOÀNG KIM (>=1 món UR!)
   let runeTier = 0;
-  if (ssrCount >= 6) runeTier = 3;
+  if (urCount >= 1) runeTier = 4;
+  else if (ssrCount >= 6) runeTier = 3;
   else if (ssrCount >= 1 || srCount >= 3) runeTier = 2;
   else if (srCount >= 1) runeTier = 1;
 
-  // Lớp sau lưng (Cánh năng lượng / Pháp luân / Vòng Thái Cực):
+  // Lớp sau lưng (Cánh năng lượng / Pháp luân / Vòng Thái Cực / Cánh Hoàng Kim-Lượng Tử UR):
   let backTier = 0;
-  if (ssrCount >= 6) backTier = 3;
-  else if (armor?.rarity === 'SSR' || armor?.rarity === 'UR' || ssrCount >= 2) backTier = 2;
+  if (urCount >= 1) backTier = 4;
+  else if (ssrCount >= 6) backTier = 3;
+  else if (armor?.rarity === 'SSR' || ssrCount >= 2) backTier = 2;
   else if (armor?.rarity === 'SR' || srPlus >= 3) backTier = 1;
 
-  // Pháp Bảo bay quỹ đạo 2.5D (kích hoạt khi đeo Pháp Bảo bậc R / SR / SSR / UR)
   const orbitArtifact =
     artifact && (artifact.rarity === 'R' || artifact.rarity === 'SR' || artifact.rarity === 'SSR' || artifact.rarity === 'UR')
       ? {
           icon: artifact.icon,
           rarity: artifact.rarity === 'UR' ? 'SSR' : artifact.rarity,
+          isUr: artifact.rarity === 'UR',
           enhanceLevel: artifact.enhanceLevel || 0,
           name: artifact.name,
         }
@@ -63,10 +68,12 @@ export function computeHeroVisualLoadout(rpgProfile = null, computedStats = null
     classId: BOSS_CLASSES[rpgProfile?.classId] ? rpgProfile.classId : 'knight',
     srCount,
     ssrCount,
+    urCount,
     runeTier,
     backTier,
     weaponRarity: weapon?.rarity === 'UR' ? 'SSR' : weapon?.rarity || null,
-    weaponEnhance: weapon?.rarity === 'UR' ? Math.max(15, weapon?.enhanceLevel || 0) : weapon?.enhanceLevel || 0,
+    weaponIsUr: weapon?.rarity === 'UR',
+    weaponEnhance: weapon?.rarity === 'UR' ? Math.max(20, (weapon?.enhanceLevel || 0) + 6) : weapon?.enhanceLevel || 0,
     orbitArtifact,
   };
 }
@@ -109,6 +116,15 @@ export function drawMagicRuneCircle25D(ctx, x, y, rx, t, runeTier = 0, accentCol
       beam: 'rgba(253, 224, 71, 0.36)',
       particle: '#fde047',
     },
+    4: {
+      primary: '#22d3ee',
+      secondary: '#fde047',
+      tertiary: '#c084fc',
+      core: 'rgba(34, 211, 238, 0.84)',
+      mid: 'rgba(250, 204, 21, 0.42)',
+      beam: 'rgba(56, 189, 248, 0.42)',
+      particle: '#a5f3fc',
+    },
   };
   const pal = palettes[runeTier] || palettes[0];
 
@@ -147,20 +163,34 @@ export function drawMagicRuneCircle25D(ctx, x, y, rx, t, runeTier = 0, accentCol
   ctx.arc(0, 0, rx * 1.35, 0, Math.PI * 2);
   ctx.fill();
 
-  // Sóng xung kích lan nhẹ dưới chân (Tier 2 & 3)
+  // Sóng xung kích lan nhẹ dưới chân (Tier 2, 3 & 4 UR)
   if (runeTier >= 2) {
-    const waveCount = runeTier === 3 ? 2 : 1;
+    const waveCount = runeTier >= 3 ? 2 : 1;
     for (let w = 0; w < waveCount; w++) {
       const p = (t * 0.46 + w * 0.5) % 1;
-      const wr = rx * (0.55 + p * 0.95);
+      const wr = rx * (0.55 + p * 1.05);
       ctx.strokeStyle = w === 0 ? pal.primary : pal.secondary;
-      ctx.globalAlpha = (1 - p) * 0.65;
-      ctx.lineWidth = 3.5 * (1 - p * 0.5);
+      ctx.globalAlpha = (1 - p) * 0.72;
+      ctx.lineWidth = 3.8 * (1 - p * 0.5);
       ctx.beginPath();
       ctx.arc(0, 0, wr, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
+  }
+
+  // Vòng Tầng 3 Độc Quyền cho bậc UR (vòng Lượng Tử Xanh-Tím ngoài cùng xoay nhanh!)
+  if (runeTier === 4) {
+    ctx.save();
+    ctx.rotate(t * 1.15);
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([16, 10]);
+    ctx.beginPath();
+    ctx.arc(0, 0, rx * 1.18, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
   }
 
   // Vòng ngoài xoay thuận chiều kim đồng hồ: 2 vành liền + 8 đỉnh bát giác + vạch cổ ngữ
@@ -284,17 +314,18 @@ export function drawHeroBackWingsAndHalo(ctx, x, y, drawW, drawH, t, backTier = 
 
   const cx = x;
   const cy = y - drawH * 0.56;
-  const wingSpan = drawW * (backTier >= 2 ? 0.98 : 0.76);
-  const flap = Math.sin(t * 3.1) * 0.11;
+  const isUrWings = backTier >= 4;
+  const wingSpan = drawW * (isUrWings ? 1.24 : backTier >= 2 ? 0.98 : 0.76);
+  const flap = Math.sin(t * 3.1) * (isUrWings ? 0.13 : 0.11);
 
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
 
-  // A. Vòng Pháp Luân Tím (Tier 1) hoặc Vòng Thái Cực / Long Hồn Lớn (Tier 3 Full 6/6 SSR)
-  if (backTier === 1 || backTier === 3) {
-    const haloR = drawH * (backTier === 3 ? 0.44 : 0.33);
-    const colA = backTier === 3 ? '#fef08a' : '#d8b4fe';
-    const colB = backTier === 3 ? '#f97316' : '#9333ea';
+  // A. Vòng Pháp Luân Tím (Tier 1), Vòng Thái Cực (Tier 3) hoặc Vòng Lượng Tử Hoàng Kim UR (Tier 4!)
+  if (backTier === 1 || backTier >= 3) {
+    const haloR = drawH * (isUrWings ? 0.52 : backTier === 3 ? 0.44 : 0.33);
+    const colA = isUrWings ? '#22d3ee' : backTier === 3 ? '#fef08a' : '#d8b4fe';
+    const colB = isUrWings ? '#fde047' : backTier === 3 ? '#f97316' : '#9333ea';
 
     ctx.save();
     ctx.translate(cx, cy - drawH * 0.04);
@@ -370,13 +401,17 @@ export function drawHeroBackWingsAndHalo(ctx, x, y, drawW, drawH, t, backTier = 
     ctx.restore();
   }
 
-  // B. Đôi Cánh Năng Lượng (Tím mờ ở Tier 1, Hoàng Kim Rực Lửa nhiều lớp lông ở Tier 2 & 3!)
+  // B. Đôi Cánh Năng Lượng (Tím mờ Tier 1, Hoàng Kim Tier 2-3, Cánh Hoàng Kim-Lượng Tử UR Khổng Lồ Tier 4!)
   const isGoldWings = backTier >= 2;
-  const feathers = isGoldWings ? 6 : 4;
+  const feathers = isUrWings ? 8 : isGoldWings ? 6 : 4;
 
-  // Quầng sáng thần lực tỏa phía sau ngực/vai
-  const coreGlow = ctx.createRadialGradient(cx, cy, 8, cx, cy, wingSpan * 0.85);
-  if (isGoldWings) {
+  const coreGlow = ctx.createRadialGradient(cx, cy, 8, cx, cy, wingSpan * 0.9);
+  if (isUrWings) {
+    coreGlow.addColorStop(0, 'rgba(165, 243, 252, 0.52)');
+    coreGlow.addColorStop(0.45, 'rgba(250, 204, 21, 0.28)');
+    coreGlow.addColorStop(0.78, 'rgba(168, 85, 247, 0.16)');
+    coreGlow.addColorStop(1, 'rgba(0,0,0,0)');
+  } else if (isGoldWings) {
     coreGlow.addColorStop(0, 'rgba(254, 240, 138, 0.34)');
     coreGlow.addColorStop(0.5, 'rgba(249, 115, 22, 0.16)');
     coreGlow.addColorStop(1, 'rgba(0,0,0,0)');
@@ -387,7 +422,7 @@ export function drawHeroBackWingsAndHalo(ctx, x, y, drawW, drawH, t, backTier = 
   }
   ctx.fillStyle = coreGlow;
   ctx.beginPath();
-  ctx.arc(cx, cy, wingSpan * 0.85, 0, Math.PI * 2);
+  ctx.arc(cx, cy, wingSpan * 0.9, 0, Math.PI * 2);
   ctx.fill();
 
   for (const dir of [-1, 1]) {
@@ -398,17 +433,22 @@ export function drawHeroBackWingsAndHalo(ctx, x, y, drawW, drawH, t, backTier = 
 
     for (let f = 0; f < feathers; f++) {
       const ratio = f / Math.max(1, feathers - 1);
-      const featherLen = wingSpan * (1.02 - ratio * 0.36);
-      const baseAngle = -0.68 + ratio * 1.05 + Math.sin(t * 3.1 - f * 0.35) * 0.04;
+      const featherLen = wingSpan * (1.06 - ratio * 0.34);
+      const baseAngle = -0.74 + ratio * 1.15 + Math.sin(t * 3.1 - f * 0.35) * 0.04;
       const tipX = Math.cos(baseAngle) * featherLen;
-      const tipY = Math.sin(baseAngle) * featherLen - (1 - ratio) * drawH * 0.14;
+      const tipY = Math.sin(baseAngle) * featherLen - (1 - ratio) * drawH * 0.16;
       const cp1X = tipX * 0.45;
       const cp1Y = tipY * 0.45 - featherLen * 0.22;
       const cp2X = tipX * 0.52;
       const cp2Y = tipY * 0.52 + featherLen * 0.1;
 
       const grad = ctx.createLinearGradient(0, 0, tipX, tipY);
-      if (isGoldWings) {
+      if (isUrWings) {
+        grad.addColorStop(0, 'rgba(255, 255, 255, 0.94)');
+        grad.addColorStop(0.28, f % 2 === 0 ? 'rgba(34, 211, 238, 0.85)' : 'rgba(253, 224, 71, 0.85)');
+        grad.addColorStop(0.68, f % 2 === 0 ? 'rgba(168, 85, 247, 0.55)' : 'rgba(249, 115, 22, 0.55)');
+        grad.addColorStop(1, 'rgba(56, 189, 248, 0.04)');
+      } else if (isGoldWings) {
         grad.addColorStop(0, 'rgba(255, 251, 235, 0.85)');
         grad.addColorStop(0.35, 'rgba(253, 224, 71, 0.68)');
         grad.addColorStop(0.75, 'rgba(249, 115, 22, 0.45)');

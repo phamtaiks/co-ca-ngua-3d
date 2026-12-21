@@ -600,9 +600,21 @@ export class SuThiArena25D {
       return;
     }
 
-    // 3. ĐÁNH THƯỜNG (BASIC)
+    // 3. ĐÁNH THƯỜNG (BASIC) + KÍCH HOẠT VFX LƯỢNG TỬ KHI MẶC ĐỒ UR!
     this.startHeroClassAnim(unit, cid, 'basic');
     const heroPos = unit ? this.getUnitWorldPos(unit) : this.getSquadCenterPos();
+    if (isMine && (this.localVisualLoadout?.urCount || 0) >= 1) {
+      this._urHitCounter = (this._urHitCounter || 0) + 1;
+      if (this._urHitCounter % 4 === 0) {
+        // Phóng Chùm Laser Lượng Tử Xanh Điện - Vàng Kim nổ thật vào Boss Sử Thi!
+        this.spawnExplosion(bossPos.x, bossPos.y - 24, '#22d3ee', 120, 26);
+        this.spawnExplosion(bossPos.x, bossPos.y - 24, '#fde047', 85, 16);
+        this.screenFlashColor = '#22d3ee';
+        this.screenFlashAlpha = 0.2;
+        this.triggerShake(9, 0.22);
+        this.addFloatingText(bossPos.x, bossPos.y - 96, '⚛️ CHÙM LASER LƯỢNG TỬ [UR]!', 'supercrit');
+      }
+    }
     this.skillVfx.castSkill({
       classId: cid,
       slot: 'basic',

@@ -2,35 +2,26 @@ import {
   CYBER_MECHAS,
   CYBER_MODULE_LIST,
   CYBER_TACTICAL_SKILLS,
-  CYBER_ZONES,
+  DAILY_BOSS_SWEEP_LIMIT,
   getCyberMechaUpgradeCost,
   getCyberModuleUpgradeCost,
-  MAX_CYBER_MECHA_LEVEL,
-  MAX_CYBER_MODULE_LEVEL,
+  getRobotStageConfig,
+  MAX_ROBOT_ENERGY,
+  MAX_ROBOT_MECHA_LEVEL,
+  MAX_ROBOT_MODULE_LEVEL,
+  ROBOT_MAPS,
+  STAGES_PER_MAP,
+  SWEEP_ENERGY_COST,
   UR_ASCENSION_COST,
-} from '../../../shared/robotCyber.js';
-import { EQUIP_SLOTS } from '../../../shared/bossItems.js';
+} from '../../../shared/robotCampaign.js';
+import {
+  EQUIP_SLOTS,
+  getUrIconForItem,
+  getUrQuantumPassiveForSlot,
+} from '../../../shared/bossItems.js';
 import { authClient } from '../network/authClient.js';
 import { audioManager } from '../core/audioManager.js';
 import { RobotArena25D } from '../scene/RobotArena25D.js';
-
-const STAT_LABELS = {
-  atk: { label: 'Tấn Công', pct: false },
-  hp: { label: 'Sinh Lực', pct: false },
-  def: { label: 'Phòng Thủ', pct: false },
-  critRate: { label: 'Bạo Kích', pct: true },
-  critDmg: { label: 'ST Bạo Kích', pct: true },
-  aspdPct: { label: 'Tốc Đánh', pct: true },
-  armorPen: { label: 'Xuyên Giáp', pct: true },
-  bossDmg: { label: 'ST Lên Boss', pct: true },
-  cdr: { label: 'Giảm Hồi Chiêu', pct: true },
-};
-
-function formatStatLine(key, val) {
-  const meta = STAT_LABELS[key] || { label: key, pct: false };
-  const num = Number(val) || 0;
-  return `${meta.label} +${meta.pct ? `${num}%` : Math.round(num).toLocaleString('vi-VN')}`;
-}
 
 function isDevMode() {
   try {
@@ -44,14 +35,37 @@ function fmtNum(n) {
   return Math.max(0, Math.round(Number(n) || 0)).toLocaleString('vi-VN');
 }
 
+function fmtSecMMSS(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = String(Math.floor(s / 60)).padStart(2, '0');
+  const r = String(s % 60).padStart(2, '0');
+  return `${m}:${r}`;
+}
+
+const STAT_LABELS = {
+  atk: { label: 'Tấn Công', pct: false },
+  hp: { label: 'Sinh Lực', pct: false },
+  def: { label: 'Phòng Thủ', pct: false },
+  critRate: { label: 'Bạo Kích', pct: true },
+  critDmg: { label: 'ST Bạo Kích', pct: true },
+  aspdPct: { label: 'Tốc Đánh', pct: true },
+  armorPen: { label: 'Xuyên Giáp', pct: true },
+  bossDmgPct: { label: 'ST Lên Boss', pct: true },
+  cdr: { label: 'Giảm Hồi Chiêu', pct: true },
+};
+
+function formatStatLine(key, val) {
+  const meta = STAT_LABELS[key] || { label: key, pct: false };
+  const num = Number(val) || 0;
+  return `${meta.label} +${meta.pct ? `${num}%` : Math.round(num).toLocaleString('vi-VN')}`;
+}
+
 /**
- * Giao diện Cơ Giới Giới (Robot 2.5D Cyber-Mecha Hub & Lò Thăng Hoa UR):
- * - 3 Tab chính gọn gàng:
- *   1) Chiến Dịch Đánh Chiếm (6 khu vực + Sản xuất AFK + Xuất kích 2.5D / Càn quét Bỏ Qua)
- *   2) Xưởng Chiến Cơ (3 Mecha Aegis-01, Valkyrie-X, Striker-09 trên bệ Hologram + 3 Module)
- *   3) Lò Thăng Hoa Cơ Giới (Đưa đồ SSR Sử Thi vào lò laser -> Thăng Hoa lên UR Siêu Việt)
- * - Bảo toàn vị trí thanh cuộn (scrollTop) 100% khi bấm nâng cấp / thu hoạch / thăng hoa.
- * - Floating Fixed Toast góc trên phải không đẩy layout.
+ * Giao diện Cơ Giới Giới (Robot 2.5D Hub 4 Tab):
+ * 1) Chiến Dịch 60 Ải (6 Map × 10 Ải + 6 Đại Boss + Kho AFK trần 12h + Pin 20/20 + Giới hạn 3 lượt Boss/ngày)
+ * 2) Xưởng Chiến Cơ (Lv.1..100 + 4 Khe Module dùng Chip Dữ Liệu + Nội tại Lv.10/25/50)
+ * 3) Lò Thăng Hoa UR (30 Trang Bị UR Siêu Việt +45% chỉ số, max +20 & Nội tại Lượng Tử)
+ * 4) Bảng Xếp Hạng (Top 50 Chinh Phạt & Top 50 Lực Chiến Cơ Giới + Huy hiệu UR)
  */
 export class RobotRealmUI {
   constructor(mountEl, handlers = {}) {
@@ -63,30 +77,38 @@ export class RobotRealmUI {
     this.mvProfile = null;
 
     this.mode = 'hub'; // 'hub' | 'battle'
-    this.activeTab = 'campaign'; // 'campaign' | 'hangar' | 'forge'
+    this.activeTab = 'campaign'; // 'campaign' | 'hangar' | 'forge' | 'leaderboard'
     this.busy = false;
 
     this.cyberProfile = null;
     this.squad = null;
     this.afk = null;
+    this.energy = { current: MAX_ROBOT_ENERGY, max: MAX_ROBOT_ENERGY, nextRegenSec: 0 };
+    this.progress = { totalCleared: 0, maxStages: 60, label: 'Chưa vượt ải' };
+    this.bossSweeps = {};
     this.forge = { ssrList: [], urList: [] };
-    this.zones = CYBER_ZONES;
+    this.maps = ROBOT_MAPS;
 
-    this.selectedZoneId = CYBER_ZONES[0].id;
+    this.selectedMapId = ROBOT_MAPS[0].id;
+    this.selectedStage = 1;
     this.selectedForgeUid = null;
     this.forgeAnimating = false;
     this.lastAscendedResult = null;
 
-    // Trạng thái trận đánh 2.5D
+    // Bảng xếp hạng
+    this.lbType = 'conquest'; // 'conquest' | 'power'
+    this.lbData = null;
+    this.lbLoading = false;
+
+    // Trận đánh 2.5D
     this.arena = null;
-    this.activeBattleZone = null;
+    this.activeBattleStage = null;
     this.battleSpeed = 1;
     this.battleAuto = true;
     this.battleResultModal = null;
 
     this.toastTimer = null;
     this._onKeyDown = (e) => this.handleBattleHotkey(e);
-
     this.ensureToastElement();
   }
 
@@ -109,7 +131,7 @@ export class RobotRealmUI {
     clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => {
       this.toastEl?.classList.remove('show');
-    }, 3400);
+    }, 3600);
   }
 
   setContext({ isLoggedIn, myPlayerId, mvProfile } = {}) {
@@ -118,7 +140,6 @@ export class RobotRealmUI {
     if (mvProfile !== undefined) this.mvProfile = mvProfile;
   }
 
-  // Giữ tương thích với RealmViewUI.applyRealtimeRobotMap
   applyRealtimeTerritories() {}
 
   async openAndLoad() {
@@ -138,10 +159,29 @@ export class RobotRealmUI {
     const res = await authClient.fetchRobotCyberState();
     if (res?.ok) {
       this.applyBundle(res);
+      // Tự chọn ải tiếp theo đang cần vượt ở map hiện tại nếu lần đầu mở
+      if (resetScroll) {
+        const nextStage = Math.min(STAGES_PER_MAP, (this.cyberProfile?.clearedStages?.[this.selectedMapId] || 0) + 1);
+        this.selectedStage = nextStage;
+      }
     } else if (res?.error) {
       this.showToast(res.error, true);
     }
     this.render({ preserveScroll: !resetScroll });
+  }
+
+  async loadLeaderboard(type = this.lbType) {
+    this.lbType = type === 'power' ? 'power' : 'conquest';
+    this.lbLoading = true;
+    this.render({ preserveScroll: true });
+    const res = await authClient.fetchRobotCyberLeaderboard(this.lbType);
+    this.lbLoading = false;
+    if (res?.ok) {
+      this.lbData = res;
+    } else {
+      this.showToast(res?.error || 'Không tải được Bảng Xếp Hạng.', true);
+    }
+    this.render({ preserveScroll: true });
   }
 
   applyBundle(data) {
@@ -149,14 +189,15 @@ export class RobotRealmUI {
     if (data.cyberProfile) this.cyberProfile = data.cyberProfile;
     if (data.squad) this.squad = data.squad;
     if (data.afk) this.afk = data.afk;
+    if (data.energy) this.energy = data.energy;
+    if (data.progress) this.progress = data.progress;
+    if (data.bossSweeps) this.bossSweeps = data.bossSweeps;
     if (data.forge) this.forge = data.forge;
-    if (Array.isArray(data.zones) && data.zones.length > 0) this.zones = data.zones;
+    if (Array.isArray(data.maps) && data.maps.length > 0) this.maps = data.maps;
 
-    // Tự chọn món SSR đầu tiên nếu chưa chọn hoặc món cũ đã lên UR
     const ssrList = this.forge?.ssrList || [];
     if (ssrList.length > 0) {
-      const stillExists = ssrList.some((x) => x.item?.uid === this.selectedForgeUid);
-      if (!stillExists) {
+      if (!ssrList.some((x) => x.item?.uid === this.selectedForgeUid)) {
         this.selectedForgeUid = ssrList[0].item?.uid || null;
       }
     } else {
@@ -172,21 +213,26 @@ export class RobotRealmUI {
     }
   }
 
-  isZoneUnlocked(zone) {
-    if (!zone) return false;
-    if (zone.order <= 1) return true;
-    const cleared = new Set(this.cyberProfile?.clearedZones || []);
-    const prev = this.zones.find((z) => z.order === zone.order - 1);
-    return prev ? cleared.has(prev.id) : true;
+  isMapUnlocked(map) {
+    if (!map || map.order <= 1) return true;
+    const prev = this.maps.find((m) => m.order === map.order - 1);
+    return prev ? (this.cyberProfile?.clearedStages?.[prev.id] || 0) >= STAGES_PER_MAP : true;
   }
 
-  isZoneCleared(zoneId) {
-    return (this.cyberProfile?.clearedZones || []).includes(zoneId);
+  getClearedCount(mapId) {
+    return Math.max(0, Math.min(STAGES_PER_MAP, Number(this.cyberProfile?.clearedStages?.[mapId]) || 0));
   }
 
-  /**
-   * Lưu & khôi phục vị trí thanh cuộn 100% chống nhảy đầu trang!
-   */
+  isStageUnlocked(mapId, stageNum) {
+    const map = this.maps.find((m) => m.id === mapId);
+    if (!map || !this.isMapUnlocked(map)) return false;
+    return stageNum <= this.getClearedCount(mapId) + 1;
+  }
+
+  isStageCleared(mapId, stageNum) {
+    return stageNum <= this.getClearedCount(mapId);
+  }
+
   captureScroll() {
     const bodyEl = this.mountEl?.querySelector('.rc-hub-body');
     const screenEl = this.mountEl?.querySelector('.rc-screen');
@@ -219,8 +265,8 @@ export class RobotRealmUI {
         <div class="rc-screen rc-login-gate">
           <div class="rc-gate-card">
             <div class="rc-gate-icon">🤖</div>
-            <h2>CƠ GIỚI GIỚI — CYBER MECHA 2.5D</h2>
-            <p>Đăng nhập tài khoản để chỉ huy 3 Chiến Cơ Mecha đánh chiếm bản đồ, thu hoạch Hợp Kim Titan AFK và Thăng Hoa trang bị SSR lên UR!</p>
+            <h2>CƠ GIỚI GIỚI — 60 ẢI CYBER MECHA 2.5D</h2>
+            <p>Đăng nhập để chỉ huy 3 Chiến Cơ chinh phục 6 Đại Boss khu vực, đua BXH Lực Chiến và Thăng Hoa trọn bộ 30 Thần Trang UR Siêu Việt!</p>
             <button type="button" id="rc-btn-login" class="rc-btn rc-btn-cyan">🔐 Đăng Nhập Ngay</button>
           </div>
         </div>
@@ -236,16 +282,17 @@ export class RobotRealmUI {
       return;
     }
 
-    const prof = this.cyberProfile || { titanAlloy: 0, quantumCores: 0, clearedZones: [], urAscendedCount: 0 };
+    const prof = this.cyberProfile || { titanAlloy: 0, dataChips: 0, quantumCores: 0 };
     const totalPower = this.squad?.totalPower || 0;
+    const en = this.energy || { current: 20, max: 20, nextRegenSec: 0 };
 
     this.mountEl.innerHTML = `
       <div class="rc-screen">
-        <!-- THANH ĐIỀU HƯỚNG CYBER-MECHA -->
+        <!-- TOP NAV 4 TAB + TÀI NGUYÊN & PIN NĂNG LƯỢNG -->
         <div class="rc-top-bar">
           <div class="rc-tabs">
             <button type="button" class="rc-tab ${this.activeTab === 'campaign' ? 'active' : ''}" data-rc-tab="campaign">
-              🗺️ Chiến Dịch Đánh Chiếm
+              🗺️ Chiến Dịch (${this.progress?.totalCleared || 0}/60)
             </button>
             <button type="button" class="rc-tab ${this.activeTab === 'hangar' ? 'active' : ''}" data-rc-tab="hangar">
               🤖 Xưởng Chiến Cơ
@@ -254,25 +301,32 @@ export class RobotRealmUI {
               ⚛️ Lò Thăng Hoa UR
               ${(this.forge?.ssrList?.length || 0) > 0 ? `<span class="rc-tab-dot">${this.forge.ssrList.length}</span>` : ''}
             </button>
+            <button type="button" class="rc-tab ${this.activeTab === 'leaderboard' ? 'active' : ''}" data-rc-tab="leaderboard">
+              🏆 Bảng Xếp Hạng
+            </button>
           </div>
 
           <div class="rc-wallets">
-            <div class="rc-pill power" title="Tổng Lực Chiến 3 Chiến Cơ">⚡ LC: <strong>${fmtNum(totalPower)}</strong></div>
-            <div class="rc-pill titan" title="Hợp Kim Titan — Dùng nâng cấp Mecha & Thăng Hoa UR">🔩 <strong>${fmtNum(prof.titanAlloy)}</strong> Titan</div>
-            <div class="rc-pill core" title="Lõi Lượng Tử — Dùng Thăng Hoa SSR → UR">⚛️ <strong>${fmtNum(prof.quantumCores)}</strong> Lõi</div>
+            <div class="rc-pill energy" title="Pin Càn Quét (+1 mỗi 30 phút, hồi đầy 20/20 lúc 00:00). Đánh ải mới & thua KHÔNG tốn Pin!">
+              🔋 <strong>${en.current}/${en.max}</strong>${en.nextRegenSec > 0 ? ` <small>(+${fmtSecMMSS(en.nextRegenSec)})</small>` : ''}
+            </div>
+            <div class="rc-pill power" title="Tổng Lực Chiến 3 Chiến Cơ">⚡ <strong>${fmtNum(totalPower)}</strong></div>
+            <div class="rc-pill titan" title="Hợp Kim Titan — Nâng Level Chiến Cơ & Thăng Hoa UR">🔩 <strong>${fmtNum(prof.titanAlloy)}</strong></div>
+            <div class="rc-pill chips" title="Chip Dữ Liệu — Nâng 4 Khe Module Chiến Cơ">💾 <strong>${fmtNum(prof.dataChips)}</strong></div>
+            <div class="rc-pill core" title="Lõi Lượng Tử — Rơi từ Ải 5 & Đại Boss Ải 10 -> Thăng Hoa UR">⚛️ <strong>${fmtNum(prof.quantumCores)}</strong></div>
             ${
               isDevMode()
-                ? `<button type="button" id="rc-btn-dev-grant" class="rc-btn rc-btn-dev" title="Test cộng nhanh tài nguyên Robot">⚡ +1500🔩 +300⚛️</button>`
+                ? `<button type="button" id="rc-btn-dev-grant" class="rc-btn rc-btn-dev" title="Test cộng nhanh tài nguyên + Đầy Pin">⚡ DEV +TN</button>`
                 : ''
             }
           </div>
         </div>
 
-        <!-- NỘI DUNG TAB CHÍNH -->
         <div class="rc-hub-body">
           ${this.activeTab === 'campaign' ? this.renderCampaignTabHtml() : ''}
           ${this.activeTab === 'hangar' ? this.renderHangarTabHtml() : ''}
           ${this.activeTab === 'forge' ? this.renderForgeTabHtml() : ''}
+          ${this.activeTab === 'leaderboard' ? this.renderLeaderboardTabHtml() : ''}
         </div>
       </div>
     `;
@@ -282,66 +336,88 @@ export class RobotRealmUI {
   }
 
   renderCampaignTabHtml() {
-    const clearedSet = new Set(this.cyberProfile?.clearedZones || []);
-    const selectedZone = this.zones.find((z) => z.id === this.selectedZoneId) || this.zones[0];
-    const unlocked = this.isZoneUnlocked(selectedZone);
-    const cleared = clearedSet.has(selectedZone.id);
-    const afk = this.afk || { titanPerHour: 0, coresPerHour: 0, pendingTitan: 0, pendingCores: 0, elapsedMinutes: 0 };
+    const selectedMap = this.maps.find((m) => m.id === this.selectedMapId) || this.maps[0];
+    const mapUnlocked = this.isMapUnlocked(selectedMap);
+    const clearedInMap = this.getClearedCount(selectedMap.id);
+    const stageCfg = getRobotStageConfig(selectedMap.id, this.selectedStage);
+    const stageUnlocked = this.isStageUnlocked(selectedMap.id, this.selectedStage);
+    const stageCleared = this.isStageCleared(selectedMap.id, this.selectedStage);
+    const starsMap = this.cyberProfile?.stageStars || {};
+
+    const afk = this.afk || {
+      titanPerHour: 0,
+      chipsPerHour: 0,
+      pendingTitan: 0,
+      pendingChips: 0,
+      clockText: '00:00 / 12:00',
+      fillPct: 0,
+      isCapped: false,
+    };
+
     const totalPower = this.squad?.totalPower || 0;
-    const powerOk = totalPower >= selectedZone.recommendedPower * 0.82;
+    const powerOk = totalPower >= stageCfg.recommendedPower * 0.85;
+    const sweepInfo = this.bossSweeps?.[selectedMap.id] || { used: 0, limit: DAILY_BOSS_SWEEP_LIMIT, remaining: DAILY_BOSS_SWEEP_LIMIT };
+    const isBoss10 = stageCfg.isGrandBoss;
+    const canSweep =
+      stageCleared &&
+      (this.energy?.current || 0) >= SWEEP_ENERGY_COST &&
+      (!isBoss10 || sweepInfo.remaining > 0);
 
     return `
       <div class="rc-campaign-layout">
-        <!-- CỘT TRÁI: BẢN ĐỒ CHIẾN DỊCH SCI-FI 6 KHU VỰC + AFK -->
+        <!-- CỘT TRÁI: KHO AFK TRẦN 12 GIỜ + BẢN ĐỒ 6 KHU VỰC -->
         <div class="rc-map-panel">
-          <div class="rc-afk-bar">
+          <div class="rc-afk-bar ${afk.isCapped ? 'is-capped' : ''}">
             <div class="rc-afk-info">
-              <div class="rc-afk-title">⚡ SẢN XUẤT TÀI NGUYÊN AFK (${clearedSet.size}/${this.zones.length} Khu Đã Chiếm)</div>
+              <div class="rc-afk-title">
+                🏭 KHO THU HOẠCH AFK (${this.progress?.totalCleared || 0}/60 Ải)
+                <span class="rc-afk-clock ${afk.isCapped ? 'full' : ''}">
+                  ⏱️ ${afk.clockText}${afk.isCapped ? ' • ⚠️ ĐẦY KHO!' : ''}
+                </span>
+              </div>
+              <div class="rc-afk-cap-track"><div class="rc-afk-cap-fill" style="width:${afk.fillPct}%"></div></div>
               <div class="rc-afk-rates">
-                Sản lượng: <strong>+${fmtNum(afk.titanPerHour)} 🔩/giờ</strong> &nbsp;•&nbsp; <strong>+${fmtNum(afk.coresPerHour)} ⚛️/giờ</strong>
-                &nbsp;|&nbsp; Đang tích trữ: <span class="rc-hl-cyan">+${fmtNum(afk.pendingTitan)} 🔩</span> &amp; <span class="rc-hl-amber">+${fmtNum(afk.pendingCores)} ⚛️</span>
+                Sản lượng: <strong>+${fmtNum(afk.titanPerHour)} 🔩/h</strong> &amp; <strong>+${fmtNum(afk.chipsPerHour)} 💾/h</strong>
+                &nbsp;|&nbsp; Đang tích: <span class="rc-hl-cyan">+${fmtNum(afk.pendingTitan)} 🔩</span> &amp; <span class="rc-hl-green">+${fmtNum(afk.pendingChips)} 💾</span>
               </div>
             </div>
-            <button type="button" id="rc-btn-harvest" class="rc-btn rc-btn-amber" ${afk.pendingTitan <= 0 && afk.pendingCores <= 0 ? 'disabled' : ''}>
-              ⚡ Thu Hoạch Toàn Bộ
+            <button type="button" id="rc-btn-harvest" class="rc-btn rc-btn-amber" ${afk.pendingTitan <= 0 && afk.pendingChips <= 0 ? 'disabled' : ''}>
+              ⚡ Thu Hoạch
             </button>
           </div>
 
           <div class="rc-tactical-map">
-            <img src="/realms/robot_world_map.png" alt="Bản Đồ Chiến Dịch Cyber-Mecha" class="rc-map-img" />
+            <img src="/realms/robot_world_map.png" alt="Bản Đồ 6 Khu Vực Robot" class="rc-map-img" />
             <div class="rc-map-scanline" aria-hidden="true"></div>
-
-            <!-- Đường nối chiến thuật giữa 6 khu vực -->
             <svg class="rc-map-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-              ${this.zones
+              ${this.maps
                 .slice(0, -1)
-                .map((z, idx) => {
-                  const nz = this.zones[idx + 1];
-                  const activeLine = clearedSet.has(z.id);
-                  return `<line x1="${z.x}" y1="${z.y}" x2="${nz.x}" y2="${nz.y}" stroke="${
+                .map((m, idx) => {
+                  const nm = this.maps[idx + 1];
+                  const activeLine = this.getClearedCount(m.id) >= STAGES_PER_MAP;
+                  return `<line x1="${m.x}" y1="${m.y}" x2="${nm.x}" y2="${nm.y}" stroke="${
                     activeLine ? '#22d3ee' : 'rgba(148,163,184,0.35)'
                   }" stroke-width="0.65" stroke-dasharray="${activeLine ? 'none' : '1.5 1.5'}" />`;
                 })
                 .join('')}
             </svg>
 
-            <!-- 6 Cứ Điểm Chiến Dịch -->
-            ${this.zones
-              .map((z) => {
-                const isClr = clearedSet.has(z.id);
-                const isUnl = this.isZoneUnlocked(z);
-                const isSel = z.id === selectedZone.id;
+            ${this.maps
+              .map((m) => {
+                const cnt = this.getClearedCount(m.id);
+                const isDone = cnt >= STAGES_PER_MAP;
+                const isUnl = this.isMapUnlocked(m);
+                const isSel = m.id === selectedMap.id;
                 return `
                   <button
                     type="button"
-                    class="rc-zone-node ${isSel ? 'selected' : ''} ${isClr ? 'cleared' : isUnl ? 'unlocked' : 'locked'}"
-                    style="left:${z.x}%; top:${z.y}%; --zone-accent:${z.accent};"
-                    data-zone-id="${z.id}"
-                    title="${z.name} — ${z.subtitle}"
+                    class="rc-zone-node ${isSel ? 'selected' : ''} ${isDone ? 'cleared' : isUnl ? 'unlocked' : 'locked'}"
+                    style="left:${m.x}%; top:${m.y}%; --zone-accent:${m.accent};"
+                    data-map-id="${m.id}"
                   >
                     <span class="rc-zone-pulse"></span>
-                    <span class="rc-zone-core">${isClr ? '✓' : isUnl ? z.order : '🔒'}</span>
-                    <span class="rc-zone-tag">${z.name}</span>
+                    <span class="rc-zone-core">${isDone ? '👑' : isUnl ? `${cnt}/10` : '🔒'}</span>
+                    <span class="rc-zone-tag">${m.name}</span>
                   </button>
                 `;
               })
@@ -349,66 +425,114 @@ export class RobotRealmUI {
           </div>
         </div>
 
-        <!-- CỘT PHẢI: HỒ SƠ MỤC TIÊU & XUẤT KÍCH 2.5D -->
+        <!-- CỘT PHẢI: BẢNG CHỌN 10 ẢI (1 -> 10) + HỒ SƠ ĐẠI BOSS -->
         <aside class="rc-dossier-panel">
           <div class="rc-dossier-head">
-            <span class="rc-zone-order-badge">KHU VỰC #${selectedZone.order}</span>
-            <span class="rc-zone-state-pill ${cleared ? 'is-clr' : unlocked ? 'is-open' : 'is-lock'}">
-              ${cleared ? '✅ ĐÃ CHIẾM ĐÓNG' : unlocked ? '⚔️ SẴN SÀNG TẤN CÔNG' : '🔒 CHƯA MỞ KHÓA'}
+            <span class="rc-zone-order-badge">MAP ${selectedMap.order}/6 • ${selectedMap.name.toUpperCase()}</span>
+            <span class="rc-zone-state-pill ${clearedInMap >= 10 ? 'is-clr' : mapUnlocked ? 'is-open' : 'is-lock'}">
+              ${clearedInMap}/10 ẢI
             </span>
           </div>
 
-          <h3 class="rc-dossier-title">${selectedZone.name}</h3>
-          <div class="rc-dossier-sub">${selectedZone.subtitle}</div>
+          <!-- BẢNG 10 ẢI (1 -> 10) -->
+          <div class="rc-stage-grid">
+            ${Array.from({ length: STAGES_PER_MAP }, (_, i) => i + 1)
+              .map((st) => {
+                const stClr = this.isStageCleared(selectedMap.id, st);
+                const stUnl = this.isStageUnlocked(selectedMap.id, st);
+                const stSel = this.selectedStage === st;
+                const stars = starsMap[`${selectedMap.id}:${st}`] || 0;
+                const tag = st === 10 ? '👑' : st === 5 ? '🛡️' : '';
+                return `
+                  <button
+                    type="button"
+                    class="rc-stage-cell ${stSel ? 'selected' : ''} ${stClr ? 'cleared' : stUnl ? 'unlocked' : 'locked'} ${st === 10 ? 'is-boss' : st === 5 ? 'is-mini' : ''}"
+                    data-stage-num="${st}"
+                    title="Ải ${st}${st === 10 ? ' — Đại Boss 2 Pha' : st === 5 ? ' — Mini-Boss' : ''}"
+                  >
+                    <span class="rc-st-num">${tag ? `${tag} ` : ''}${st}</span>
+                    <span class="rc-st-stars">${stClr ? '★'.repeat(stars) : stUnl ? '⚔️' : '🔒'}</span>
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
 
+          <!-- HỒ SƠ ẢI & BOSS ĐANG CHỌN -->
           <div class="rc-boss-preview-box">
-            <img src="/images/robot_mode/mecha_boss.png" alt="${selectedZone.bossName}" class="rc-boss-preview-img" />
+            <img src="${stageCfg.bossImage}" alt="${stageCfg.bossName}" class="rc-boss-preview-img" />
             <div class="rc-boss-preview-meta">
-              <div class="rc-boss-preview-lbl">BOSS TRẤN GIỮ</div>
-              <div class="rc-boss-preview-name">${selectedZone.bossName}</div>
+              <div class="rc-boss-preview-lbl">ẢI ${stageCfg.stage}/10 • ${stageCfg.tierLabel}</div>
+              <div class="rc-boss-preview-name">${stageCfg.bossName}</div>
               <div class="rc-boss-preview-stats">
-                <span>❤️ HP: <strong>${fmtNum(selectedZone.bossHp)}</strong></span>
-                <span>⚔️ ATK: <strong>${fmtNum(selectedZone.bossAtk)}</strong></span>
+                <span>❤️ HP: <strong>${fmtNum(stageCfg.bossHp)}</strong></span>
+                <span>⚔️ ATK: <strong>${fmtNum(stageCfg.bossAtk)}</strong></span>
               </div>
             </div>
+          </div>
+
+          <div class="rc-mech-note">
+            <div>⚙️ <strong>Cơ chế:</strong> ${stageCfg.mechanics}</div>
+            ${stageCfg.signatureHint ? `<div class="rc-mech-tip">💡 ${stageCfg.signatureHint}</div>` : ''}
           </div>
 
           <div class="rc-power-compare ${powerOk ? 'ok' : 'warn'}">
             <div>
               <span>Lực Chiến Đề Xuất</span>
-              <strong>${fmtNum(selectedZone.recommendedPower)}</strong>
+              <strong>${fmtNum(stageCfg.recommendedPower)}</strong>
             </div>
             <div>
-              <span>Đội Hình Của Bạn</span>
+              <span>Biệt Đội Của Bạn</span>
               <strong>${fmtNum(totalPower)}</strong>
             </div>
           </div>
 
           <div class="rc-reward-box">
             <div class="rc-reward-title">
-              PHẦN THƯỞNG CHIẾN THẮNG ${!cleared ? '<span class="rc-first-tag">x1.5 LẦN ĐẦU</span>' : ''}
+              PHẦN THƯỞNG ẢI ${stageCfg.stage} ${!stageCleared ? '<span class="rc-first-tag">x1.5 LẦN ĐẦU • 0 PIN</span>' : ''}
             </div>
             <div class="rc-reward-row">
-              <span>🔩 +${fmtNum(Math.round(selectedZone.rewardTitan * (cleared ? 1 : 1.5)))} Hợp Kim Titan</span>
-              <span>⚛️ +${fmtNum(Math.round(selectedZone.rewardCores * (cleared ? 1 : 1.5)))} Lõi Lượng Tử</span>
+              <span>🔩 +${fmtNum(Math.round(stageCfg.rewardTitan * (stageCleared ? 1 : 1.5)))} Titan</span>
+              <span>💾 +${fmtNum(Math.round(stageCfg.rewardChips * (stageCleared ? 1 : 1.5)))} Chip</span>
+              ${
+                stageCfg.rewardCores > 0
+                  ? `<span class="rc-hl-purple">⚛️ +${fmtNum(Math.round(stageCfg.rewardCores * (stageCleared ? 1 : 1.5)))} Lõi Lượng Tử</span>`
+                  : ''
+              }
             </div>
-            <div class="rc-reward-afk">
-              🏭 Sản lượng AFK khu này: +${selectedZone.afkTitanPerHour} 🔩/giờ &amp; +${selectedZone.afkCoresPerHour} ⚛️/giờ
-            </div>
+            ${
+              isBoss10
+                ? `<div class="rc-boss-limit-line">
+                    🔒 Lượt càn quét Đại Boss ${selectedMap.name} hôm nay: <strong>${sweepInfo.used}/${sweepInfo.limit}</strong> (Reset 00:00)
+                  </div>`
+                : ''
+            }
           </div>
 
           <div class="rc-dossier-actions">
-            <button type="button" id="rc-btn-launch-battle" class="rc-btn rc-btn-launch" ${!unlocked ? 'disabled' : ''}>
-              ⚔️ XUẤT KÍCH 2.5D
+            <button type="button" id="rc-btn-launch-battle" class="rc-btn rc-btn-launch" ${!stageUnlocked ? 'disabled' : ''}>
+              ⚔️ XUẤT KÍCH 2.5D ${!stageCleared ? '(0 PIN)' : ''}
             </button>
             <button
               type="button"
               id="rc-btn-skip-zone"
               class="rc-btn rc-btn-skip"
-              ${!cleared ? 'disabled' : ''}
-              title="${cleared ? 'Càn quét nhanh nhận ngay phần thưởng không cần đánh lại' : 'Cần thắng khu vực này ít nhất 1 lần để mở khóa Càn Quét / Bỏ Qua'}"
+              ${!canSweep || this.busy ? 'disabled' : ''}
+              title="${
+                !stageCleared
+                  ? 'Cần tự đánh thắng ải này 1 lần để mở Càn Quét'
+                  : isBoss10 && sweepInfo.remaining <= 0
+                  ? 'Đã hết 3 lượt càn quét Đại Boss hôm nay'
+                  : `Tốn ${SWEEP_ENERGY_COST} Pin để Càn Quét nhanh`
+              }"
             >
-              ${cleared ? '⏭️ CÀN QUÉT (BỎ QUA)' : '🔒 BỎ QUA (THẮNG 1 LẦN)'}
+              ${
+                !stageCleared
+                  ? '🔒 BỎ QUA (THẮNG 1 LẦN)'
+                  : isBoss10 && sweepInfo.remaining <= 0
+                  ? `🔒 HẾT LƯỢT (${sweepInfo.used}/${sweepInfo.limit})`
+                  : `⏭️ CÀN QUÉT (-${SWEEP_ENERGY_COST} 🔋)`
+              }
             </button>
           </div>
         </aside>
@@ -419,12 +543,13 @@ export class RobotRealmUI {
   renderHangarTabHtml() {
     const units = this.squad?.units || [];
     const titan = this.cyberProfile?.titanAlloy || 0;
+    const chips = this.cyberProfile?.dataChips || 0;
 
     return `
       <div class="rc-hangar-head">
         <div>
-          <h3>🤖 XƯỞNG CHIẾN CƠ MECHA</h3>
-          <p>Nâng cấp Cấp Độ &amp; 3 Mô-đun tác chiến bằng <strong>🔩 Hợp Kim Titan</strong> để chinh phục các khu vực cấp cao và Lõi Titan-Omega.</p>
+          <h3>🤖 XƯỞNG CHIẾN CƠ — NÂNG CẤP LV.1→100 &amp; 4 KHE MODULE</h3>
+          <p>Dùng <strong>🔩 Hợp Kim Titan</strong> nâng Cấp Độ mở khóa 3 Nội Tại (<strong>Lv.10 / Lv.25 / Lv.50</strong>) &amp; dùng <strong>💾 Chip Dữ Liệu</strong> nâng 4 Khe Module khắc chế từng Đại Boss!</p>
         </div>
       </div>
 
@@ -432,7 +557,7 @@ export class RobotRealmUI {
         ${units
           .map((u) => {
             const def = CYBER_MECHAS[u.id] || {};
-            const lvMax = u.level >= MAX_CYBER_MECHA_LEVEL;
+            const lvMax = u.level >= MAX_ROBOT_MECHA_LEVEL;
             const lvCost = getCyberMechaUpgradeCost(u.level);
             const canLv = !lvMax && titan >= lvCost;
 
@@ -441,7 +566,7 @@ export class RobotRealmUI {
                 <div class="rc-mecha-stage">
                   <div class="rc-holo-ring"></div>
                   <img src="${u.image}" alt="${u.name}" class="rc-mecha-img" />
-                  <span class="rc-mecha-lv-badge">Lv.${u.level}</span>
+                  <span class="rc-mecha-lv-badge">Lv.${u.level}/${MAX_ROBOT_MECHA_LEVEL}</span>
                   <span class="rc-mecha-pow-badge">⚡ ${fmtNum(u.power)}</span>
                 </div>
 
@@ -449,11 +574,16 @@ export class RobotRealmUI {
                   <div class="rc-mecha-name">${u.name}</div>
                   <div class="rc-mecha-role">${def.role || u.role}</div>
 
+                  <div class="rc-personal-skill-box">
+                    <strong>⚡ Tuyệt Kỹ Riêng:</strong> ${def.personalSkill?.name || ''}
+                    <div>${def.personalSkill?.desc || ''}</div>
+                  </div>
+
                   <div class="rc-mecha-stats">
                     <div><span>❤️ HP</span><strong>${fmtNum(u.hp)}</strong></div>
                     <div><span>⚔️ ATK</span><strong>${fmtNum(u.atk)}</strong></div>
                     <div><span>🛡️ DEF</span><strong>${fmtNum(u.def)}</strong></div>
-                    <div><span>💥 Bạo</span><strong>${u.critRate}%</strong></div>
+                    <div><span>🔱 Xuyên</span><strong>${u.armorPen || 0}%</strong></div>
                   </div>
 
                   <button
@@ -463,15 +593,16 @@ export class RobotRealmUI {
                     data-up-action="level"
                     ${lvMax || !canLv || this.busy ? 'disabled' : ''}
                   >
-                    ${lvMax ? '✅ ĐÃ MAX CẤP' : `⬆️ Nâng Cấp Lv.${u.level + 1} (${fmtNum(lvCost)} 🔩)`}
+                    ${lvMax ? '✅ ĐÃ MAX LV.100' : `⬆️ Nâng Cấp Lv.${u.level + 1} (${fmtNum(lvCost)} 🔩)`}
                   </button>
 
+                  <!-- 4 KHE MODULE (NÂNG BẰNG CHIP DỮ LIỆU) -->
                   <div class="rc-modules-list">
                     ${CYBER_MODULE_LIST.map((mod) => {
                       const mLv = u.modules?.[mod.id] || 1;
-                      const mMax = mLv >= MAX_CYBER_MODULE_LEVEL;
+                      const mMax = mLv >= MAX_ROBOT_MODULE_LEVEL;
                       const mCost = getCyberModuleUpgradeCost(mLv);
-                      const canMod = !mMax && titan >= mCost;
+                      const canMod = !mMax && chips >= mCost;
                       return `
                         <div class="rc-mod-row" title="${mod.desc}">
                           <div class="rc-mod-left">
@@ -489,11 +620,28 @@ export class RobotRealmUI {
                             data-up-module="${mod.id}"
                             ${mMax || !canMod || this.busy ? 'disabled' : ''}
                           >
-                            ${mMax ? 'MAX' : `${fmtNum(mCost)} 🔩`}
+                            ${mMax ? 'MAX' : `${fmtNum(mCost)} 💾`}
                           </button>
                         </div>
                       `;
                     }).join('')}
+                  </div>
+
+                  <!-- 3 MỐC NỘI TẠI LV.10 / LV.25 / LV.50 -->
+                  <div class="rc-passives-list">
+                    ${(def.passives || [])
+                      .map((p) => {
+                        const unlocked = u.level >= p.unlockLevel;
+                        return `
+                          <div class="rc-passive-row ${unlocked ? 'unlocked' : 'locked'}">
+                            <span class="rc-pas-lv">Lv.${p.unlockLevel}</span>
+                            <div class="rc-pas-txt">
+                              <strong>${unlocked ? '✅' : '🔒'} ${p.name}:</strong> ${p.desc}
+                            </div>
+                          </div>
+                        `;
+                      })
+                      .join('')}
                   </div>
                 </div>
               </div>
@@ -514,27 +662,28 @@ export class RobotRealmUI {
     const canAscend = Boolean(selectedEntry) && enoughTitan && enoughCores && !this.forgeAnimating && !this.busy;
 
     const previewItem = selectedEntry?.item || null;
+    const previewUrIcon = previewItem ? getUrIconForItem(previewItem.slot, previewItem.col || 1) : null;
+    const previewUrPassive = previewItem ? getUrQuantumPassiveForSlot(previewItem.slot) : null;
     const previewMainAfter = previewItem
       ? previewItem.mainStat === 'critRate' || previewItem.mainStat === 'cdr'
-        ? Number((previewItem.mainValue * 1.4).toFixed(1))
-        : Math.round(previewItem.mainValue * 1.4)
+        ? Number((previewItem.mainValue * 1.45).toFixed(1))
+        : Math.round(previewItem.mainValue * 1.45)
       : 0;
 
     return `
       <div class="rc-forge-layout">
-        <!-- CỘT TRÁI: DANH SÁCH TRANG BỊ SSR TỪ SỬ THI -->
         <div class="rc-forge-list-panel">
           <div class="rc-forge-list-head">
-            <h4>🔥 TRANG BỊ SSR SẴN SÀNG THĂNG HOA (${ssrList.length})</h4>
-            <p>Trang bị <strong>SSR</strong> đang mặc hoặc trong túi đồ bên <strong>Sử Thi Giới</strong> được liên thông trực tiếp vào Lò Lượng Tử.</p>
+            <h4>🔥 TRANG BỊ SSR SỬ THI SẴN SÀNG THĂNG HOA UR (${ssrList.length})</h4>
+            <p>30 món <strong>SSR</strong> liên thông 1-1 sang trọn bộ <strong>30 Thần Trang UR Siêu Việt</strong> (giữ nguyên Bộ Set 2/4/6 với đồ SSR!).</p>
           </div>
 
           <div class="rc-forge-items">
             ${
               ssrList.length === 0
                 ? `<div class="rc-forge-empty">
-                    <div>📦 Chưa có trang bị <strong>SSR</strong> nào trong Sử Thi Giới.</div>
-                    <span>Hãy vào Sử Thi Giới đánh Boss hoặc mua Rương/Đồ SSR rồi quay lại đây Thăng Hoa lên bậc <strong>UR Siêu Việt</strong>!</span>
+                    <div>📦 Chưa có trang bị <strong>SSR</strong> nào từ Sử Thi Giới.</div>
+                    <span>Hãy vào Sử Thi Giới mua hoặc mặc trang bị SSR rồi quay lại đây Thăng Hoa lên <strong>UR (+20)</strong>!</span>
                   </div>`
                 : ssrList
                     .map((entry) => {
@@ -550,7 +699,7 @@ export class RobotRealmUI {
                           <div class="rc-fi-icon-wrap">
                             <img src="${it.icon}" alt="${it.name}" />
                             <span class="rc-fi-rar">SSR</span>
-                            ${it.enhance > 0 ? `<span class="rc-fi-enh">+${it.enhance}</span>` : ''}
+                            ${it.enhanceLevel > 0 ? `<span class="rc-fi-enh">+${it.enhanceLevel}</span>` : ''}
                           </div>
                           <div class="rc-fi-meta">
                             <div class="rc-fi-name">${it.name}</div>
@@ -568,16 +717,16 @@ export class RobotRealmUI {
             urList.length > 0
               ? `
             <div class="rc-ur-hall">
-              <h5>⚛️ KHO THẦN TRANG UR ĐÃ THĂNG HOA (${urList.length})</h5>
+              <h5>💎 KHO THẦN TRANG UR SIÊU VIỆT ĐÃ SỞ HỮU (${urList.length})</h5>
               <div class="rc-ur-chips">
                 ${urList
                   .map(
                     (e) => `
                   <div class="rc-ur-chip">
-                    <img src="${e.item.icon}" alt="" />
+                    <img src="${e.item.icon}" alt="${e.item.name}" />
                     <div>
-                      <strong>${e.item.name}</strong>
-                      <span>${e.item.urQuantumMod?.label || 'UR Siêu Việt Cơ Giới'}</span>
+                      <strong>${e.item.name} ${e.item.enhanceLevel > 0 ? `+${e.item.enhanceLevel}` : ''}</strong>
+                      <span>⚛️ ${e.item.urQuantumPassive?.name || e.item.urQuantumMod?.label || 'UR Siêu Việt'}</span>
                     </div>
                   </div>
                 `
@@ -590,7 +739,7 @@ export class RobotRealmUI {
           }
         </div>
 
-        <!-- CỘT PHẢI: BUỒNG LÒ THĂNG HOA LƯỢNG TỬ -->
+        <!-- BUỒNG LÒ THĂNG HOA LƯỢNG TỬ -->
         <div class="rc-forge-chamber-panel">
           <div class="rc-chamber-stage ${this.forgeAnimating ? 'is-firing' : ''}">
             <div class="rc-laser-beam b1"></div>
@@ -600,10 +749,10 @@ export class RobotRealmUI {
             <div class="rc-chamber-ring outer"></div>
             <div class="rc-chamber-ring inner"></div>
 
-            <div class="rc-chamber-core">
+            <div class="rc-chamber-core ${this.forgeAnimating ? 'is-ur-prism' : ''}">
               ${
                 previewItem
-                  ? `<img src="${previewItem.icon}" alt="${previewItem.name}" class="rc-chamber-item-img" />
+                  ? `<img src="${this.forgeAnimating ? previewUrIcon : previewItem.icon}" alt="${previewItem.name}" class="rc-chamber-item-img" />
                      <span class="rc-chamber-tag ${this.forgeAnimating ? 'is-ur' : ''}">${this.forgeAnimating ? 'UR' : 'SSR'}</span>`
                   : `<span class="rc-chamber-placeholder">⚛️</span>`
               }
@@ -611,11 +760,21 @@ export class RobotRealmUI {
           </div>
 
           ${
+            previewItem && previewUrIcon
+              ? `<div class="rc-ur-morph-preview">
+                  <div class="rc-morph-box ssr"><img src="${previewItem.icon}" alt="SSR" /><span>SSR</span></div>
+                  <span class="rc-morph-arrow">⚡ ➜ ⚡</span>
+                  <div class="rc-morph-box ur"><img src="${previewUrIcon}" alt="UR" /><span>UR SIÊU VIỆT</span></div>
+                </div>`
+              : ''
+          }
+
+          ${
             this.lastAscendedResult
               ? `<div class="rc-ascend-result-banner">
-                  <div class="rc-ar-title">⚡ THĂNG HOA THÀNH CÔNG — PHÁ PHONG ẤN CƠ GIỚI!</div>
+                  <div class="rc-ar-title">💎 THĂNG HOA UR THÀNH CÔNG — PHÁ PHONG ẤN CƠ GIỚI!</div>
                   <div class="rc-ar-item">${this.lastAscendedResult.name}</div>
-                  <div class="rc-ar-mod">⚛️ Thuộc tính độc quyền: <strong>${this.lastAscendedResult.quantumMod?.label || ''}</strong></div>
+                  <div class="rc-ar-mod">⚛️ Nội tại UR: <strong>${this.lastAscendedResult.quantumPassive?.name || ''}</strong> • ${this.lastAscendedResult.quantumMod?.label || ''}</div>
                 </div>`
               : ''
           }
@@ -628,12 +787,12 @@ export class RobotRealmUI {
               <div class="rc-fc-row">
                 <span class="rc-fc-before">SSR: ${formatStatLine(previewItem.mainStat, previewItem.mainValue)}</span>
                 <span class="rc-fc-arrow">➜</span>
-                <span class="rc-fc-after">UR (+40%): ${formatStatLine(previewItem.mainStat, previewMainAfter)}</span>
+                <span class="rc-fc-after">UR (+45%): ${formatStatLine(previewItem.mainStat, previewMainAfter)}</span>
               </div>
               <ul class="rc-fc-perks">
-                <li>⚡ Tăng vĩnh viễn <strong>+40%</strong> toàn bộ Chỉ Số Chính &amp; Dòng Phụ bên Sử Thi Giới</li>
-                <li>⚛️ Khắc thêm <strong>1 Thuộc Tính Cơ Giới Độc Quyền</strong> (Phá Giáp Lượng Tử / Khiên Phản Xạ / Quá Tải Boss...)</li>
-                <li>🌀 Tự động hoàn thành điều kiện <strong>Cơ Giới Giới</strong> của Cánh Cổng <strong>NGOẠI GIỚI</strong>!</li>
+                <li>⚡ Tăng vĩnh viễn <strong>+45%</strong> toàn bộ Chỉ Số Chính &amp; Dòng Phụ + mở khóa Cường Hóa tối đa <strong>+20</strong> &amp; <strong>Siêu Thức Tỉnh +20</strong>!</li>
+                <li>⚛️ Kích hoạt <strong>${previewUrPassive?.name}</strong>: ${previewUrPassive?.desc}</li>
+                <li>💎 Viền Lăng Kính Kim Cương UR + nâng cấp Trận Pháp 3 tầng &amp; Cánh Lượng Tử bên Sử Thi!</li>
               </ul>
             </div>
           `
@@ -646,9 +805,80 @@ export class RobotRealmUI {
           </div>
 
           <button type="button" id="rc-btn-ascend-ur" class="rc-btn rc-btn-ur-forge" ${!canAscend ? 'disabled' : ''}>
-            ${this.forgeAnimating ? '⚡ ĐANG HỘI TỤ TIA LASER LƯỢNG TỬ...' : '⚛️ THĂNG HOA LÊN BẬC UR SIÊU VIỆT'}
+            ${this.forgeAnimating ? '⚡ ĐANG HỘI TỤ TIA LASER LƯỢNG TỬ...' : '💎 THĂNG HOA LÊN THẦN TRANG UR (+20)'}
           </button>
         </div>
+      </div>
+    `;
+  }
+
+  renderLeaderboardTabHtml() {
+    const entries = this.lbData?.entries || [];
+    const myEntry = this.lbData?.myEntry || null;
+
+    return `
+      <div class="rc-lb-wrap">
+        <div class="rc-lb-header">
+          <div>
+            <h3>🏆 BẢNG XẾP HẠNG CHỈ HUY CƠ GIỚI</h3>
+            <p>Đua Top chinh phục 60 Ải &amp; Tổng Lực Chiến 3 Chiến Cơ toàn máy chủ.</p>
+          </div>
+          <div class="rc-lb-switch">
+            <button type="button" class="rc-lb-tab-btn ${this.lbType === 'conquest' ? 'active' : ''}" data-lb-type="conquest">
+              🗺️ BXH Chinh Phạt (60 Ải)
+            </button>
+            <button type="button" class="rc-lb-tab-btn ${this.lbType === 'power' ? 'active' : ''}" data-lb-type="power">
+              ⚡ BXH Lực Chiến &amp; Đồ UR
+            </button>
+            <button type="button" id="rc-lb-refresh" class="rc-lb-tab-btn">🔄</button>
+          </div>
+        </div>
+
+        ${
+          this.lbLoading
+            ? `<div class="rc-lb-empty">⏳ Đang đồng bộ Bảng Xếp Hạng...</div>`
+            : entries.length === 0
+            ? `<div class="rc-lb-empty">Chưa có dữ liệu xếp hạng. Hãy vượt ải đầu tiên để ghi danh Top 1!</div>`
+            : `
+          <div class="rc-lb-table">
+            <div class="rc-lb-row rc-lb-head">
+              <span>HẠNG</span>
+              <span>CHỈ HUY</span>
+              <span>TIẾN ĐỘ 60 ẢI</span>
+              <span>LỰC CHIẾN</span>
+              <span>THẦN TRANG UR</span>
+            </div>
+            ${entries
+              .map((e) => {
+                const topCls = e.rank === 1 ? 'top-1' : e.rank === 2 ? 'top-2' : e.rank === 3 ? 'top-3' : '';
+                const medal = e.rank === 1 ? '🥇' : e.rank === 2 ? '🥈' : e.rank === 3 ? '🥉' : `#${e.rank}`;
+                return `
+                  <div class="rc-lb-row ${topCls} ${e.isMe ? 'is-me' : ''}">
+                    <span class="rc-lb-rank">${medal}</span>
+                    <span class="rc-lb-name">${e.displayName} ${e.isMe ? '<em>(Bạn)</em>' : ''}</span>
+                    <span class="rc-lb-prog"><strong>${e.totalCleared}/60</strong> • ${e.progressLabel}</span>
+                    <span class="rc-lb-pow">⚡ ${fmtNum(e.squadPower)}</span>
+                    <span class="rc-lb-ur">${e.urCount > 0 ? `<span class="rc-ur-badge-mini">💎 ${e.urCount} UR</span>` : '—'}</span>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        `
+        }
+
+        ${
+          myEntry
+            ? `
+          <div class="rc-lb-my-sticky">
+            <span>VỊ TRÍ CỦA BẠN: <strong>#${myEntry.rank}</strong></span>
+            <span>🗺️ <strong>${myEntry.totalCleared}/60</strong> (${myEntry.progressLabel})</span>
+            <span>⚡ Lực Chiến: <strong>${fmtNum(myEntry.squadPower)}</strong></span>
+            <span>💎 Đồ UR: <strong>${myEntry.urCount}</strong></span>
+          </div>
+        `
+            : ''
+        }
       </div>
     `;
   }
@@ -660,28 +890,41 @@ export class RobotRealmUI {
         if (!nextTab || nextTab === this.activeTab) return;
         this.activeTab = nextTab;
         this.lastAscendedResult = null;
-        this.render({ preserveScroll: false });
+        if (nextTab === 'leaderboard') {
+          this.loadLeaderboard(this.lbType);
+        } else {
+          this.render({ preserveScroll: false });
+        }
       });
     });
 
     this.mountEl.querySelector('#rc-btn-dev-grant')?.addEventListener('click', async () => {
       if (this.busy) return;
       this.busy = true;
-      const res = await authClient.devGrantRobotCyber({ titanAlloy: 1500, quantumCores: 300 });
+      const res = await authClient.devGrantRobotCyber({ titanAlloy: 3500, dataChips: 500, quantumCores: 300 });
       this.busy = false;
       if (res?.ok) {
         this.applyBundle(res);
-        this.showToast(res.message || '⚡ [DEV] Đã cộng tài nguyên Cyber-Mecha!');
+        this.showToast(res.message || '⚡ [DEV] Đã cộng tài nguyên Robot!');
         this.render({ preserveScroll: true });
       } else {
         this.showToast(res?.error || 'Lỗi cộng tài nguyên.', true);
       }
     });
 
-    // Tab 1: Campaign
-    this.mountEl.querySelectorAll('[data-zone-id]').forEach((btn) => {
+    // Tab 1: Campaign 6 Map × 10 Ải
+    this.mountEl.querySelectorAll('[data-map-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.selectedZoneId = btn.dataset.zoneId;
+        this.selectedMapId = btn.dataset.mapId;
+        const cleared = this.getClearedCount(this.selectedMapId);
+        this.selectedStage = Math.min(STAGES_PER_MAP, cleared + 1);
+        this.render({ preserveScroll: true });
+      });
+    });
+
+    this.mountEl.querySelectorAll('[data-stage-num]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedStage = Math.max(1, Math.min(STAGES_PER_MAP, Number(btn.dataset.stageNum) || 1));
         this.render({ preserveScroll: true });
       });
     });
@@ -694,25 +937,25 @@ export class RobotRealmUI {
       if (res?.ok) {
         this.applyBundle(res);
         audioManager.play('event');
-        this.showToast(res.message || '⚡ Đã thu hoạch AFK!');
+        this.showToast(res.message || '⚡ Đã thu hoạch kho AFK!');
         this.render({ preserveScroll: true });
       } else {
-        this.showToast(res?.error || 'Chưa có tài nguyên AFK để thu hoạch.', true);
+        this.showToast(res?.error || 'Kho AFK chưa có tài nguyên.', true);
       }
     });
 
     this.mountEl.querySelector('#rc-btn-launch-battle')?.addEventListener('click', () => {
-      const zone = this.zones.find((z) => z.id === this.selectedZoneId);
-      if (!zone || !this.isZoneUnlocked(zone)) return;
-      this.startBattle(zone);
+      if (!this.isStageUnlocked(this.selectedMapId, this.selectedStage)) return;
+      const cfg = getRobotStageConfig(this.selectedMapId, this.selectedStage);
+      this.startBattle(cfg);
     });
 
     this.mountEl.querySelector('#rc-btn-skip-zone')?.addEventListener('click', async () => {
-      const zone = this.zones.find((z) => z.id === this.selectedZoneId);
-      if (!zone || !this.isZoneCleared(zone.id) || this.busy) return;
+      if (!this.isStageCleared(this.selectedMapId, this.selectedStage) || this.busy) return;
       this.busy = true;
       const res = await authClient.submitRobotCyberBattle({
-        zoneId: zone.id,
+        mapId: this.selectedMapId,
+        stage: this.selectedStage,
         victory: true,
         isSkip: true,
       });
@@ -720,10 +963,10 @@ export class RobotRealmUI {
       if (res?.ok) {
         this.applyBundle(res);
         audioManager.play('event');
-        this.showToast(res.message || `⏭️ Càn quét ${zone.name} thành công!`);
+        this.showToast(res.message || '⏭️ Càn quét thành công!');
         this.render({ preserveScroll: true });
       } else {
-        this.showToast(res?.error || 'Không thể càn quét khu vực này.', true);
+        this.showToast(res?.error || 'Không thể càn quét ải này.', true);
       }
     });
 
@@ -743,7 +986,7 @@ export class RobotRealmUI {
           this.showToast(res.message || '⬆️ Nâng cấp Chiến Cơ thành công!');
           this.render({ preserveScroll: true });
         } else {
-          this.showToast(res?.error || 'Không đủ Hợp Kim Titan.', true);
+          this.showToast(res?.error || 'Không đủ tài nguyên.', true);
         }
       });
     });
@@ -767,7 +1010,6 @@ export class RobotRealmUI {
       this.render({ preserveScroll: true });
       audioManager.play('event');
 
-      // Chạy hoạt ảnh hội tụ tia laser 1.25s đồng thời gọi API Server
       const [res] = await Promise.all([
         authClient.ascendRobotItemToUr({
           uid: entry.item.uid,
@@ -785,54 +1027,76 @@ export class RobotRealmUI {
         this.lastAscendedResult = {
           name: res.ascendedItem?.name || `${entry.item.name} • Lượng Tử`,
           quantumMod: res.quantumMod,
+          quantumPassive: res.quantumPassive,
         };
         audioManager.play('win');
-        this.showToast(res.message || '⚡ THĂNG HOA UR THÀNH CÔNG!');
+        this.showToast(res.message || '💎 THĂNG HOA UR THÀNH CÔNG!');
         this.render({ preserveScroll: true });
       } else {
         this.showToast(res?.error || 'Lỗi Thăng Hoa Lượng Tử.', true);
         this.render({ preserveScroll: true });
       }
     });
+
+    // Tab 4: Leaderboard
+    this.mountEl.querySelectorAll('[data-lb-type]').forEach((btn) => {
+      btn.addEventListener('click', () => this.loadLeaderboard(btn.dataset.lbType));
+    });
+    this.mountEl.querySelector('#rc-lb-refresh')?.addEventListener('click', () => {
+      this.loadLeaderboard(this.lbType);
+    });
   }
 
   // ==================== CHẾ ĐỘ CHIẾN ĐẤU 2.5D ====================
-  startBattle(zone) {
+  startBattle(stageCfg) {
     this.destroyActiveBattle();
     this.mode = 'battle';
-    this.activeBattleZone = zone;
+    this.activeBattleStage = stageCfg;
     this.battleResultModal = null;
     this.render({ preserveScroll: false });
   }
 
   renderBattleScreen() {
-    const zone = this.activeBattleZone || this.zones[0];
-    const canSkip = this.isZoneCleared(zone.id);
+    const cfg = this.activeBattleStage || getRobotStageConfig(this.selectedMapId, this.selectedStage);
+    const alreadyCleared = this.isStageCleared(cfg.mapId, cfg.stage);
+    const sweepInfo = this.bossSweeps?.[cfg.mapId] || { remaining: DAILY_BOSS_SWEEP_LIMIT };
+    const canSkip =
+      alreadyCleared &&
+      (this.energy?.current || 0) >= SWEEP_ENERGY_COST &&
+      (!cfg.isGrandBoss || sweepInfo.remaining > 0);
     const units = this.squad?.units || [];
 
     this.mountEl.innerHTML = `
       <div class="rc-battle-screen">
         <canvas id="rc-arena-canvas" class="rc-arena-canvas"></canvas>
 
-        <!-- TOP BOSS HUD -->
+        <!-- TOP BOSS HUD (MÁU + GIÁP NĂNG LƯỢNG + PHA 1/2) -->
         <div class="rc-battle-top-hud">
           <button type="button" id="rc-battle-retreat" class="rc-hud-mini-btn">← Rút Lui</button>
 
           <div class="rc-boss-hp-wrap">
             <div class="rc-boss-hp-top">
-              <span class="rc-boss-name">☠️ ${zone.bossName}</span>
+              <span class="rc-boss-name">${cfg.isGrandBoss ? '👑' : '☠️'} ${cfg.mapName} - Ải ${cfg.stage}: ${cfg.bossName}</span>
               <span id="rc-boss-status-tags" class="rc-boss-tags"></span>
-              <span id="rc-boss-hp-text" class="rc-boss-hp-num">${fmtNum(zone.bossHp)} / ${fmtNum(zone.bossHp)}</span>
+              <span id="rc-boss-hp-text" class="rc-boss-hp-num">${fmtNum(cfg.bossHp)} / ${fmtNum(cfg.bossHp)}</span>
             </div>
             <div class="rc-boss-hp-track">
               <div id="rc-boss-hp-fill" class="rc-boss-hp-fill" style="width:100%"></div>
-              <span id="rc-boss-hp-layer" class="rc-boss-hp-layer">x3</span>
+              <span id="rc-boss-hp-layer" class="rc-boss-hp-layer">${cfg.isGrandBoss ? 'PHA 1' : 'x3'}</span>
             </div>
+            ${
+              cfg.shieldMax > 0
+                ? `<div class="rc-boss-shield-track" id="rc-boss-shield-wrap">
+                    <div id="rc-boss-shield-fill" class="rc-boss-shield-fill" style="width:100%"></div>
+                    <span id="rc-boss-shield-txt">🛡️ GIÁP NĂNG LƯỢNG</span>
+                  </div>`
+                : ''
+            }
           </div>
 
           <div class="rc-battle-top-controls">
             <button type="button" id="rc-btn-speed" class="rc-hud-mini-btn ${this.battleSpeed === 2 ? 'active' : ''}">
-              ⏩ TỐC ĐỘ x${this.battleSpeed}
+              ⏩ x${this.battleSpeed}
             </button>
             <button type="button" id="rc-btn-auto" class="rc-hud-mini-btn ${this.battleAuto ? 'active' : ''}">
               🤖 AUTO: ${this.battleAuto ? 'BẬT' : 'TẮT'}
@@ -845,9 +1109,8 @@ export class RobotRealmUI {
           </div>
         </div>
 
-        <!-- BOTTOM SCI-FI TACTICAL HUD -->
+        <!-- BOTTOM SCI-FI TACTICAL HUD (3 CHÂN DUNG + 5 KỸ NĂNG CHIẾN THUẬT) -->
         <div class="rc-battle-bottom-hud">
-          <!-- 3 Chân dung Mecha -->
           <div class="rc-squad-portraits">
             ${units
               .map(
@@ -855,9 +1118,9 @@ export class RobotRealmUI {
               <div class="rc-portrait-card" data-unit-card="${u.id}">
                 <img src="${u.image}" alt="${u.name}" />
                 <div class="rc-p-bars">
-                  <div class="rc-p-name">${u.name}</div>
+                  <div class="rc-p-name">${u.name} <span class="rc-p-debuff" data-unit-debuff="${u.id}"></span></div>
                   <div class="rc-p-track hp"><div class="rc-p-fill" data-unit-hp="${u.id}" style="width:100%"></div></div>
-                  <div class="rc-p-track en"><div class="rc-p-fill" data-unit-en="${u.id}" style="width:30%"></div></div>
+                  <div class="rc-p-track en"><div class="rc-p-fill" data-unit-en="${u.id}" style="width:35%"></div></div>
                 </div>
               </div>
             `
@@ -865,19 +1128,18 @@ export class RobotRealmUI {
               .join('')}
           </div>
 
-          <!-- Lò Phản Ứng + 4 Kỹ Năng Chiến Thuật -->
           <div class="rc-tactical-deck">
             <div class="rc-reactor-wrap">
               <div class="rc-reactor-lbl">
-                <span>⚛️ NĂNG LƯỢNG LÒ PHẢN ỨNG</span>
-                <strong id="rc-reactor-val">45%</strong>
+                <span>⚛️ NĂNG LƯỢNG LÒ PHẢN ỨNG (PHÍM 1–5)</span>
+                <strong id="rc-reactor-val">48%</strong>
               </div>
               <div class="rc-reactor-track">
-                <div id="rc-reactor-fill" class="rc-reactor-fill" style="width:45%"></div>
+                <div id="rc-reactor-fill" class="rc-reactor-fill" style="width:48%"></div>
               </div>
             </div>
 
-            <div class="rc-skills-row">
+            <div class="rc-skills-row five-cols">
               ${CYBER_TACTICAL_SKILLS.map(
                 (sk) => `
                 <button
@@ -885,7 +1147,7 @@ export class RobotRealmUI {
                   class="rc-skill-btn"
                   style="--sk-color:${sk.color};"
                   data-tac-skill="${sk.id}"
-                  title="${sk.name} (${sk.reactorCost}% Năng lượng): ${sk.desc}"
+                  title="${sk.name} (${sk.reactorCost}% Lò): ${sk.desc}"
                 >
                   <span class="rc-sk-key">${sk.key}</span>
                   <span class="rc-sk-ic">${sk.icon}</span>
@@ -899,15 +1161,16 @@ export class RobotRealmUI {
           </div>
         </div>
 
-        <!-- MODAL KẾT QUẢ TRẬN ĐẤU -->
         <div id="rc-battle-result-overlay" class="rc-result-overlay hidden"></div>
       </div>
     `;
 
     const canvas = this.mountEl.querySelector('#rc-arena-canvas');
     this.arena = new RobotArena25D(canvas, {
-      zone,
+      stageCfg: cfg,
       squadUnits: units,
+      reactorSpeedPct: this.squad?.reactorSpeedPct || 0,
+      empPowerPct: this.squad?.empPowerPct || 0,
       speedMult: this.battleSpeed,
       autoSkills: this.battleAuto,
       onHudTick: (snap) => this.updateBattleHud(snap),
@@ -928,7 +1191,7 @@ export class RobotRealmUI {
     this.mountEl.querySelector('#rc-btn-speed')?.addEventListener('click', (e) => {
       this.battleSpeed = this.battleSpeed === 1 ? 2 : 1;
       this.arena?.setSpeed(this.battleSpeed);
-      e.currentTarget.textContent = `⏩ TỐC ĐỘ x${this.battleSpeed}`;
+      e.currentTarget.textContent = `⏩ x${this.battleSpeed}`;
       e.currentTarget.classList.toggle('active', this.battleSpeed === 2);
     });
 
@@ -941,7 +1204,7 @@ export class RobotRealmUI {
 
     this.mountEl.querySelector('#rc-btn-battle-skip')?.addEventListener('click', () => {
       if (!canSkip) return;
-      this.handleBattleFinished({ victory: true, zoneId: zone.id, usedSkip: true });
+      this.handleBattleFinished({ victory: true, mapId: cfg.mapId, stage: cfg.stage, isSkip: true, stars: 3 });
     });
 
     this.mountEl.querySelectorAll('[data-tac-skill]').forEach((btn) => {
@@ -954,7 +1217,13 @@ export class RobotRealmUI {
   handleBattleHotkey(e) {
     if (this.mode !== 'battle' || !this.arena) return;
     if (['INPUT', 'TEXTAREA'].includes(e.target?.tagName)) return;
-    const map = { '1': 'aegis_shield', '2': 'orbital_laser', '3': 'emp_pulse', '4': 'overdrive' };
+    const map = {
+      '1': 'aegis_shield',
+      '2': 'orbital_laser',
+      '3': 'emp_pulse',
+      '4': 'overdrive',
+      '5': 'nano_repair',
+    };
     const sk = map[e.key];
     if (sk) {
       e.preventDefault();
@@ -965,9 +1234,7 @@ export class RobotRealmUI {
   updateBattleHud(snap) {
     if (!snap || this.mode !== 'battle') return;
     const hpPct = Math.max(0, Math.min(100, (snap.bossHp / Math.max(1, snap.bossMaxHp)) * 100));
-    const layers = 3;
-    const layerIdx = Math.max(1, Math.ceil((hpPct / 100) * layers));
-    const layerPct = hpPct <= 0 ? 0 : ((hpPct - (layerIdx - 1) * (100 / layers)) / (100 / layers)) * 100;
+    const isGrand = Boolean(this.activeBattleStage?.isGrandBoss);
 
     const hpFill = this.mountEl.querySelector('#rc-boss-hp-fill');
     const hpText = this.mountEl.querySelector('#rc-boss-hp-text');
@@ -975,17 +1242,28 @@ export class RobotRealmUI {
     const tagsEl = this.mountEl.querySelector('#rc-boss-status-tags');
 
     if (hpFill) {
-      hpFill.style.width = `${Math.max(0, Math.min(100, layerPct))}%`;
-      hpFill.dataset.layer = String(layerIdx);
+      hpFill.style.width = `${hpPct}%`;
+      hpFill.dataset.layer = isGrand ? (snap.bossPhase === 2 ? '1' : '3') : hpPct > 66 ? '3' : hpPct > 33 ? '2' : '1';
     }
     if (hpText) hpText.textContent = `${fmtNum(snap.bossHp)} / ${fmtNum(snap.bossMaxHp)}`;
-    if (hpLayer) hpLayer.textContent = `x${layerIdx}`;
+    if (hpLayer) hpLayer.textContent = isGrand ? (snap.bossPhase === 2 ? '🔥 PHA 2' : 'PHA 1') : `${Math.round(hpPct)}%`;
+
+    if (snap.bossMaxShield > 0) {
+      const shFill = this.mountEl.querySelector('#rc-boss-shield-fill');
+      const shTxt = this.mountEl.querySelector('#rc-boss-shield-txt');
+      const shPct = Math.max(0, Math.min(100, (snap.bossShield / Math.max(1, snap.bossMaxShield)) * 100));
+      if (shFill) shFill.style.width = `${shPct}%`;
+      if (shTxt) shTxt.textContent = snap.bossShield > 0 ? `🛡️ GIÁP: ${fmtNum(snap.bossShield)}` : '💥 ĐÃ VỠ GIÁP';
+    }
+
     if (tagsEl) {
       const tags = [];
       if (snap.bossStunned) tags.push('<span class="rc-btag emp">⚡ EMP TÊ LIỆT</span>');
-      if (snap.bossCharging) tags.push('<span class="rc-btag warn">⚠️ SẮP BẮN PHÁO</span>');
-      if (snap.aegisActive) tags.push('<span class="rc-btag shield">🛡️ KHIÊN AEGIS</span>');
-      if (snap.overdriveActive) tags.push('<span class="rc-btag od">🔥 QUÁ TẢI +45%</span>');
+      if (snap.bossCharging) tags.push('<span class="rc-btag warn">⚠️ TỤ LỰC ĐỎ! BẤM EMP</span>');
+      if (snap.bossFortress) tags.push('<span class="rc-btag shield">🛡️ KHIÊN -60%</span>');
+      if (snap.bossWeakMarked) tags.push('<span class="rc-btag od">🎯 ĐIỂM YẾU +25%</span>');
+      if (snap.aegisActive) tags.push('<span class="rc-btag shield">🛡️ AEGIS</span>');
+      if (snap.overdriveActive) tags.push('<span class="rc-btag od">🔥 QUÁ TẢI</span>');
       tagsEl.innerHTML = tags.join('');
     }
 
@@ -998,9 +1276,11 @@ export class RobotRealmUI {
       const card = this.mountEl.querySelector(`[data-unit-card="${a.id}"]`);
       const hpBar = this.mountEl.querySelector(`[data-unit-hp="${a.id}"]`);
       const enBar = this.mountEl.querySelector(`[data-unit-en="${a.id}"]`);
+      const deb = this.mountEl.querySelector(`[data-unit-debuff="${a.id}"]`);
       if (card) card.classList.toggle('dead', !a.alive);
       if (hpBar) hpBar.style.width = `${Math.round((a.hp / Math.max(1, a.maxHp)) * 100)}%`;
       if (enBar) enBar.style.width = `${a.energy}%`;
+      if (deb) deb.textContent = a.poisoned ? '☠️' : a.radiated ? '☢️' : '';
     }
 
     for (const sk of CYBER_TACTICAL_SKILLS) {
@@ -1024,12 +1304,14 @@ export class RobotRealmUI {
   async handleBattleFinished(result) {
     if (this.battleResultModal) return;
     this.destroyActiveBattle();
-    const zone = this.activeBattleZone || this.zones[0];
+    const cfg = this.activeBattleStage || getRobotStageConfig(this.selectedMapId, this.selectedStage);
 
     const res = await authClient.submitRobotCyberBattle({
-      zoneId: zone.id,
+      mapId: cfg.mapId,
+      stage: cfg.stage,
       victory: Boolean(result?.victory),
-      isSkip: Boolean(result?.usedSkip || result?.isSkip),
+      isSkip: Boolean(result?.isSkip || result?.usedSkip),
+      stars: Number(result?.stars) || 3,
     });
 
     if (res?.ok) {
@@ -1037,10 +1319,15 @@ export class RobotRealmUI {
     }
 
     const victory = Boolean(res?.victory ?? result?.victory);
+    const stars = victory ? Math.max(1, Math.min(3, Number(result?.stars) || 3)) : 0;
+    const hasNextStage = victory && cfg.stage < STAGES_PER_MAP;
+
     this.battleResultModal = {
       victory,
-      zone,
+      cfg,
+      stars,
       gainedTitan: res?.gainedTitan || 0,
+      gainedChips: res?.gainedChips || 0,
       gainedCores: res?.gainedCores || 0,
       firstClear: Boolean(res?.firstClear),
       message: res?.message || (victory ? 'CHIẾN THẮNG!' : 'THẤT BẠI!'),
@@ -1053,29 +1340,38 @@ export class RobotRealmUI {
       overlay.classList.remove('hidden');
       overlay.innerHTML = `
         <div class="rc-result-card ${victory ? 'win' : 'lose'}">
-          <div class="rc-res-kicker">${victory ? '🏆 CHIẾN DỊCH THÀNH CÔNG' : '💥 ĐỘI HÌNH BỊ ÁP ĐẢO'}</div>
+          <div class="rc-res-kicker">${victory ? '🏆 CHIẾN DỊCH THÀNH CÔNG' : '💥 ĐỘI HÌNH BỊ ÁP ĐẢO (0 PIN)'}</div>
           <h2>${victory ? 'CHIẾN THẮNG!' : 'THẤT BẠI'}</h2>
-          <p class="rc-res-sub">${zone.name} • ${zone.bossName}</p>
-          ${this.battleResultModal.firstClear ? `<div class="rc-res-first">✨ THƯỞNG CHIẾM LẦN ĐẦU x1.5 • ĐÃ MỞ KHÓA CÀN QUÉT &amp; AFK!</div>` : ''}
+          ${victory ? `<div class="rc-res-stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>` : ''}
+          <p class="rc-res-sub">${cfg.mapName} - Ải ${cfg.stage}/10 • ${cfg.bossName}</p>
+          ${this.battleResultModal.firstClear ? `<div class="rc-res-first">✨ VƯỢT ẢI LẦN ĐẦU (x1.5 THƯỞNG • KHÔNG TỐN PIN)!</div>` : ''}
           <div class="rc-res-rewards">
-            <div class="rc-res-rew">🔩 <strong>+${fmtNum(this.battleResultModal.gainedTitan)}</strong> Hợp Kim Titan</div>
-            ${
-              this.battleResultModal.gainedCores > 0
-                ? `<div class="rc-res-rew">⚛️ <strong>+${fmtNum(this.battleResultModal.gainedCores)}</strong> Lõi Lượng Tử</div>`
-                : ''
-            }
+            <div class="rc-res-rew">🔩 <strong>+${fmtNum(this.battleResultModal.gainedTitan)}</strong> Titan</div>
+            ${this.battleResultModal.gainedChips > 0 ? `<div class="rc-res-rew">💾 <strong>+${fmtNum(this.battleResultModal.gainedChips)}</strong> Chip</div>` : ''}
+            ${this.battleResultModal.gainedCores > 0 ? `<div class="rc-res-rew">⚛️ <strong>+${fmtNum(this.battleResultModal.gainedCores)}</strong> Lõi Lượng Tử</div>` : ''}
           </div>
           <div class="rc-res-actions">
-            <button type="button" id="rc-res-retry" class="rc-btn rc-btn-cyan">🔁 Đánh Lại</button>
+            ${
+              hasNextStage
+                ? `<button type="button" id="rc-res-next" class="rc-btn rc-btn-cyan">➡️ Ải ${cfg.stage + 1}</button>`
+                : `<button type="button" id="rc-res-retry" class="rc-btn rc-btn-cyan">🔁 Đánh Lại</button>`
+            }
             <button type="button" id="rc-res-back" class="rc-btn rc-btn-amber">🗺️ Về Bản Đồ</button>
           </div>
         </div>
       `;
 
+      overlay.querySelector('#rc-res-next')?.addEventListener('click', () => {
+        this.selectedStage = cfg.stage + 1;
+        this.startBattle(getRobotStageConfig(cfg.mapId, cfg.stage + 1));
+      });
       overlay.querySelector('#rc-res-retry')?.addEventListener('click', () => {
-        this.startBattle(zone);
+        this.startBattle(cfg);
       });
       overlay.querySelector('#rc-res-back')?.addEventListener('click', () => {
+        if (victory && cfg.stage < STAGES_PER_MAP) {
+          this.selectedStage = cfg.stage + 1;
+        }
         this.exitBattleToHub();
       });
     }

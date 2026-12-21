@@ -13,10 +13,10 @@ export const MAX_ENHANCE_BY_RARITY = {
   R: 9,
   SR: 12,
   SSR: 15,
-  UR: 15,
+  UR: 20,
 };
 
-export const MAX_ENHANCE_LEVEL = 15;
+export const MAX_ENHANCE_LEVEL = 20;
 export const CLASS_MISMATCH_PENALTY_PCT = 20;
 export const CLASS_MISMATCH_MULT = 0.8;
 
@@ -124,22 +124,100 @@ export const ITEM_RARITIES = {
     name: 'Siêu Việt Cơ Giới',
     color: '#38bdf8',
     border: '#fde047',
-    bg: 'linear-gradient(135deg, rgba(8,145,178,0.92), rgba(146,64,14,0.88) 55%, rgba(15,23,42,0.98))',
-    glow: 'rgba(56, 189, 248, 0.94)',
-    maxEnhance: 15,
+    bg: 'linear-gradient(135deg, rgba(6,182,212,0.92), rgba(147,51,234,0.82) 48%, rgba(234,179,8,0.88))',
+    glow: 'rgba(56, 189, 248, 0.98)',
+    maxEnhance: 20,
     subCount: 4,
-    salvageSouls: 1250,
-    salvageStones: 150,
+    salvageSouls: 1500,
+    salvageStones: 180,
   },
 };
 
 export const UR_QUANTUM_MODS = [
-  { id: 'quantum_pen', key: 'armorPen', value: 15, label: '⚡ Phá Giáp Lượng Tử: +15% Xuyên Giáp' },
-  { id: 'reflex_shield', key: 'dmgReduction', value: 12, label: '🛡️ Khiên Phản Xạ Cơ Giới: +12% Giảm Sát Thương' },
-  { id: 'overdrive_boss', key: 'bossDmgPct', value: 20, label: '🔥 Quá Tải Sát Thương Boss: +20% ST Lên Boss' },
-  { id: 'hyper_crit', key: 'critDmg', value: 45, label: '💥 Lõi Tụ Bạo Lượng Tử: +45% ST Bạo' },
-  { id: 'quantum_reactor', key: 'rageGain', value: 25, label: '🌀 Lò Phản Ứng Siêu Việt: +25% Tốc Độ Tích Nộ' },
+  { id: 'quantum_pen', key: 'armorPen', value: 18, label: '⚡ Phá Giáp Lượng Tử: +18% Xuyên Giáp' },
+  { id: 'reflex_shield', key: 'dmgReduction', value: 15, label: '🛡️ Khiên Phản Xạ Cơ Giới: +15% Giảm Sát Thương' },
+  { id: 'overdrive_boss', key: 'bossDmgPct', value: 25, label: '🔥 Quá Tải Sát Thương Boss: +25% ST Lên Boss' },
+  { id: 'hyper_crit', key: 'critDmg', value: 55, label: '💥 Lõi Tụ Bạo Lượng Tử: +55% ST Bạo' },
+  { id: 'quantum_reactor', key: 'rageGain', value: 30, label: '🌀 Lò Phản Ứng Siêu Việt: +30% Tốc Độ Tích Nộ' },
 ];
+
+/**
+ * 6 Nội Tại Cơ Giới Lượng Tử Độc Quyền của 30 món UR (phân theo Khe Trang Bị, có hiệu ứng VFX nổ thật trong trận Boss Sử Thi!)
+ */
+export const UR_QUANTUM_PASSIVES_BY_SLOT = {
+  weapon: {
+    id: 'ur_quantum_laser',
+    name: 'Chùm Laser Lượng Tử',
+    procId: 'ur_laser_beam',
+    desc: 'Mỗi 4 đòn đánh phóng thêm Chùm Laser Lượng Tử xuyên giáp gây 280% ATK + phát sáng xanh điện!',
+    atkPct: 12,
+  },
+  helmet: {
+    id: 'ur_nano_neural',
+    name: 'Mạng Lưới Thần Kinh Nano',
+    procId: 'ur_nano_regen',
+    desc: '+18% Sinh Lực tối đa & tự động phục hồi 6% HP mỗi 5 giây chiến đấu.',
+    hpPct: 18,
+  },
+  armor: {
+    id: 'ur_nano_reflect',
+    name: 'Khiên Phản Xạ Nano',
+    procId: 'ur_nano_shield',
+    desc: '+16% Giảm Sát Thương & kích hoạt Khiên Nano xanh điện phản 220% ATK khi Boss tung AoE!',
+    dmgReduction: 16,
+  },
+  boots: {
+    id: 'ur_warp_step',
+    name: 'Bước Nhảy Lượng Tử',
+    procId: 'ur_warp_haste',
+    desc: '+18% Tốc Đánh & +14% Né Tránh, mỗi lần né thành công tăng 30% ST đòn kế tiếp!',
+    aspdPct: 18,
+    dodgeRate: 14,
+  },
+  ring: {
+    id: 'ur_singularity_crit',
+    name: 'Nhẫn Kỳ Dị Bạo Kích',
+    procId: 'ur_crit_nova',
+    desc: '+12% Bạo Kích & +45% ST Bạo — đòn Bạo Kích có 30% nổ Sóng Xung Kích Lượng Tử 180% ATK!',
+    critRate: 12,
+    critDmg: 45,
+  },
+  artifact: {
+    id: 'ur_space_overdrive',
+    name: 'Quá Tải Không Gian',
+    procId: 'ur_boss_overdrive',
+    desc: '+25% Sát Thương Lên Boss & +25% ST Tuyệt Kỹ — toàn sân phủ hào quang Lượng Tử!',
+    bossDmgPct: 25,
+    ultiDmgPct: 25,
+  },
+};
+
+export const UR_AWAKENING_20_BY_SLOT = {
+  weapon: { key: 'atkPct', value: 24, label: 'Siêu Thức Tỉnh +20: +24% Tấn Công Tổng' },
+  helmet: { key: 'hpPct', value: 26, label: 'Siêu Thức Tỉnh +20: +26% Sinh Lực Tổng' },
+  armor: { key: 'dmgReduction', value: 15, label: 'Siêu Thức Tỉnh +20: +15% Giảm Sát Thương' },
+  boots: { key: 'aspdPct', value: 22, label: 'Siêu Thức Tỉnh +20: +22% Tốc Đánh' },
+  ring: { key: 'critDmg', value: 55, label: 'Siêu Thức Tỉnh +20: +55% Sát Thương Bạo' },
+  artifact: { key: 'bossDmgPct', value: 28, label: 'Siêu Thức Tỉnh +20: +28% Sát Thương Lên Boss' },
+};
+
+export function getUrIconForItem(slot, col = 1) {
+  const s = EQUIP_SLOTS[slot] ? slot : 'weapon';
+  const c = Math.max(1, Math.min(5, Math.floor(Number(col) || 1)));
+  return `/images/boss_mode/items/${s}_UR_${c}.png`;
+}
+
+export function getUrQuantumPassiveForSlot(slot) {
+  return UR_QUANTUM_PASSIVES_BY_SLOT[slot]
+    ? { ...UR_QUANTUM_PASSIVES_BY_SLOT[slot] }
+    : { ...UR_QUANTUM_PASSIVES_BY_SLOT.weapon };
+}
+
+export function getUrAwakening20ForSlot(slot) {
+  return UR_AWAKENING_20_BY_SLOT[slot]
+    ? { ...UR_AWAKENING_20_BY_SLOT[slot] }
+    : { ...UR_AWAKENING_20_BY_SLOT.weapon };
+}
 
 export const SUBSTAT_QUALITIES = {
   white: { id: 'white', label: 'Thường', color: '#d1d5db', mult: 0.78 },
@@ -922,8 +1000,12 @@ export function hydrateBossItem(item) {
     rarity,
     isUrAscended: rarity === 'UR' || Boolean(item.isUrAscended),
     urQuantumMod: item.urQuantumMod || null,
+    urQuantumPassive:
+      rarity === 'UR'
+        ? item.urQuantumPassive || getUrQuantumPassiveForSlot(slot)
+        : null,
     col: tpl.col,
-    icon: item.icon || tpl.icon,
+    icon: rarity === 'UR' ? getUrIconForItem(slot, tpl.col) : item.icon || tpl.icon,
     preferredClasses:
       Array.isArray(item.preferredClasses) && item.preferredClasses.length > 0
         ? item.preferredClasses
@@ -952,6 +1034,10 @@ export function hydrateBossItem(item) {
         : tpl.awakening15
         ? { ...tpl.awakening15 }
         : null,
+    awakening20:
+      rarity === 'UR'
+        ? item.awakening20 || getUrAwakening20ForSlot(slot)
+        : null,
     substats: Array.isArray(item.substats)
       ? item.substats.map((s) => ({
           key: s.key,
@@ -975,6 +1061,9 @@ export function hydrateBossItem(item) {
  */
 export function getEnhanceMultiplier(rarity, enhanceLevel) {
   const lv = Math.max(0, Math.min(MAX_ENHANCE_BY_RARITY[rarity] || 15, Math.floor(Number(enhanceLevel) || 0)));
+  if (rarity === 'UR' && lv > 15) {
+    return 1 + 10 * 0.08 + 5 * 0.12 + (lv - 15) * 0.16;
+  }
   if ((rarity === 'SSR' || rarity === 'UR') && lv > 10) {
     return 1 + 10 * 0.08 + (lv - 10) * 0.12;
   }
@@ -1012,8 +1101,9 @@ export function getEnhanceCost(item) {
     h.rarity === 'UR' ? 2.1 : h.rarity === 'SSR' ? 1.85 : h.rarity === 'SR' ? 1.4 : h.rarity === 'R' ? 1.15 : 1.0;
   const stones = Math.max(2, Math.round((2 + lv * 1.9) * rarMult));
   const souls = Math.max(15, Math.round((18 + lv * 17) * rarMult));
-  const successRate = lv < 5 ? 100 : lv < 10 ? 92 - (lv - 5) * 6 : 62 - (lv - 10) * 5;
-  return { stones, souls, successRate: Math.max(38, successRate), isMax: false, maxEnhance: maxEnh };
+  const successRate =
+    lv < 5 ? 100 : lv < 10 ? 92 - (lv - 5) * 6 : lv < 15 ? 62 - (lv - 10) * 5 : 38 - (lv - 15) * 2;
+  return { stones, souls, successRate: Math.max(28, successRate), isMax: false, maxEnhance: maxEnh };
 }
 
 export function getReforgeCost(item) {
@@ -1256,10 +1346,28 @@ export function computeBossCharacterStats(bossProfile = {}) {
       applyStat(item.awakening15.key, item.awakening15.value, effMult);
       activeAwakenings.push({ itemName: item.name, ...item.awakening15 });
     }
+    if (item.rarity === 'UR' && item.enhanceLevel >= 20 && item.awakening20) {
+      applyStat(item.awakening20.key, item.awakening20.value, effMult);
+      activeAwakenings.push({ itemName: item.name, ...item.awakening20 });
+    }
 
-    // Thuộc tính Cơ Giới Độc Quyền của bậc UR (Lò Lượng Tử Thăng Hoa)
-    if (item.rarity === 'UR' && item.urQuantumMod) {
-      applyStat(item.urQuantumMod.key, item.urQuantumMod.value, effMult);
+    // Thuộc tính Cơ Giới Độc Quyền & Nội Tại Lượng Tử của bậc UR
+    if (item.rarity === 'UR') {
+      if (item.urQuantumMod) {
+        applyStat(item.urQuantumMod.key, item.urQuantumMod.value, effMult);
+      }
+      if (item.urQuantumPassive) {
+        const up = item.urQuantumPassive;
+        if (up.atkPct) applyStat('atkPct', up.atkPct, effMult);
+        if (up.hpPct) applyStat('hpPct', up.hpPct, effMult);
+        if (up.dmgReduction) applyStat('dmgReduction', up.dmgReduction, effMult);
+        if (up.aspdPct) applyStat('aspdPct', up.aspdPct, effMult);
+        if (up.dodgeRate) applyStat('dodgeRate', up.dodgeRate, effMult);
+        if (up.critRate) applyStat('critRate', up.critRate, effMult);
+        if (up.critDmg) applyStat('critDmg', up.critDmg, effMult);
+        if (up.bossDmgPct) applyStat('bossDmgPct', up.bossDmgPct, effMult);
+        if (up.ultiDmgPct) applyStat('ultiDmgPct', up.ultiDmgPct, effMult);
+      }
     }
 
     // Đếm bậc & Bộ (UR vẫn tính là >= SSR để không mất Set 6/6 và Hào Quang!)
@@ -1367,10 +1475,28 @@ export function computeBossCharacterStats(bossProfile = {}) {
       passivePowerBonus
   );
 
-  // 3 Bậc Hào Quang VIP: 6/6 SSR = MYTHIC_6 | >=2 SSR = SSR | >=3 SR+ = SR | NONE
+  // 4 Bậc Hào Quang VIP: UR (>=1 UR) = UR_MYTHIC | 6/6 SSR = MYTHIC_6 | >=2 SSR = SSR | >=3 SR+ = SR | NONE
   const srOrHigherCount = srCount + ssrCount;
   const auraTier =
-    ssrCount >= 6 ? 'MYTHIC_6' : ssrCount >= 2 ? 'SSR' : srOrHigherCount >= 3 ? 'SR' : 'NONE';
+    urCount >= 1
+      ? 'UR_MYTHIC'
+      : ssrCount >= 6
+      ? 'MYTHIC_6'
+      : ssrCount >= 2
+      ? 'SSR'
+      : srOrHigherCount >= 3
+      ? 'SR'
+      : 'NONE';
+
+  const activeUrPassives = [];
+  for (const slotId of EQUIP_SLOT_IDS) {
+    const raw = equipped[slotId];
+    if (!raw) continue;
+    const h = hydrateBossItem(raw);
+    if (h?.rarity === 'UR' && h.urQuantumPassive) {
+      activeUrPassives.push({ slot: slotId, itemName: h.name, ...h.urQuantumPassive });
+    }
+  }
 
   return {
     ...stats,
@@ -1384,6 +1510,7 @@ export function computeBossCharacterStats(bossProfile = {}) {
     activeSetSummary,
     activeSetProcs: Array.from(activeSetProcs),
     ssrPassives: activeSsrPassives,
+    urPassives: activeUrPassives,
     activeAwakenings,
     mismatchedSlots,
     auraTier,

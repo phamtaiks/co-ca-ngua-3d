@@ -662,6 +662,13 @@ class AuthClient {
     });
   }
 
+  async fetchRobotCyberLeaderboard(type = 'conquest') {
+    return this.request(`/api/robot/cyber/leaderboard?type=${encodeURIComponent(type)}`, {
+      method: 'GET',
+      auth: Boolean(this.getToken()),
+    });
+  }
+
   // ===== PHASE 17 SỬ THI GIỚI — CO-OP WORLD BOSS RAID APIs =====
   async fetchSuthiState() {
     if (!this.getToken()) return { ok: false, unauthenticated: true };

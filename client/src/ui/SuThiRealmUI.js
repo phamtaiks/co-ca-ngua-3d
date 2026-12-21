@@ -1625,10 +1625,15 @@ export class SuThiRealmUI {
 
           <!-- 3. KHUNG VÀNG NỘI TẠI ĐẶC BIỆT (SSR / UR) & DÒNG CƠ GIỚI ĐỘC QUYỀN (UR) -->
           ${
-            item.rarity === 'UR' && item.urQuantumMod
+            item.rarity === 'UR' && (item.urQuantumMod || item.urQuantumPassive)
               ? `<div class="brpg-tt-ur-box">
-                  <div class="brpg-tt-ur-head">⚛️ SIÊU VIỆT CƠ GIỚI (UR — +40% CHỈ SỐ GỐC)</div>
-                  <div>${escapeHtml(item.urQuantumMod.label)}</div>
+                  <div class="brpg-tt-ur-head">💎 SIÊU VIỆT CƠ GIỚI (UR — +45% CHỈ SỐ GỐC • MAX +20)</div>
+                  ${item.urQuantumMod ? `<div>${escapeHtml(item.urQuantumMod.label)}</div>` : ''}
+                  ${
+                    item.urQuantumPassive
+                      ? `<div class="brpg-tt-ur-passive">⚛️ <strong>${escapeHtml(item.urQuantumPassive.name)}:</strong> ${escapeHtml(item.urQuantumPassive.desc)}</div>`
+                      : ''
+                  }
                 </div>`
               : ''
           }
@@ -1641,9 +1646,9 @@ export class SuThiRealmUI {
               : ''
           }
 
-          <!-- 4. KHUNG THỨC TỈNH +10 / +15 (SR & SSR) -->
+          <!-- 4. KHUNG THỨC TỈNH +10 / +15 / SIÊU THỨC TỈNH +20 (UR) -->
           ${
-            item.awakening10 || item.awakening15
+            item.awakening10 || item.awakening15 || item.awakening20
               ? `<div class="brpg-tt-section">
                   <div class="brpg-tt-sec-title">THỨC TỈNH CƯỜNG HÓA</div>
                   ${
@@ -1657,6 +1662,13 @@ export class SuThiRealmUI {
                     item.awakening15
                       ? `<div class="brpg-awake-row ${item.enhanceLevel >= 15 ? 'unlocked' : 'locked'}">
                           ${item.enhanceLevel >= 15 ? '👑' : '🔒'} ${escapeHtml(item.awakening15.label)}
+                        </div>`
+                      : ''
+                  }
+                  ${
+                    item.awakening20
+                      ? `<div class="brpg-awake-row ur-awake ${item.enhanceLevel >= 20 ? 'unlocked' : 'locked'}">
+                          ${item.enhanceLevel >= 20 ? '💎' : '🔒'} ${escapeHtml(item.awakening20.label)}
                         </div>`
                       : ''
                   }
