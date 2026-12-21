@@ -8,6 +8,12 @@
  */
 
 import { BOSS_CLASSES } from '../../../shared/bossClasses.js';
+import {
+  drawHeroBackWingsAndHalo,
+  drawMagicRuneCircle25D,
+  drawOrbitingArtifact25D,
+  drawWeaponGlowFX,
+} from './HeroStageCanvas.js';
 
 const ARENA_ASSETS = {
   bg: '/images/boss_mode/arena_bg.jpg',
@@ -45,6 +51,14 @@ export class SuThiArena25D {
     this.myDisplayName = options.myDisplayName || 'Chiến Binh';
     this.localClassId = BOSS_CLASSES[options.initialClassId] ? options.initialClassId : 'knight';
     this.localAuraTier = options.initialAuraTier || 'NONE';
+    this.localVisualLoadout = options.initialVisualLoadout || {
+      runeTier: 0,
+      backTier: 0,
+      weaponRarity: null,
+      weaponEnhance: 0,
+      orbitArtifact: null,
+    };
+    this.artifactImgCache = new Map();
 
     this.onRequestAction = options.onRequestAction || null;
     this.onDash = options.onDash || null;
@@ -231,11 +245,22 @@ export class SuThiArena25D {
   }
 
   // ===== PUBLIC API =====
-  setLocalCharacter({ classId, auraTier, displayName }) {
+  setLocalCharacter({ classId, auraTier, displayName, visualLoadout }) {
     if (classId && BOSS_CLASSES[classId]) this.localClassId = classId;
     if (auraTier) this.localAuraTier = auraTier;
     if (displayName) this.myDisplayName = displayName;
+    if (visualLoadout) this.localVisualLoadout = { ...this.localVisualLoadout, ...visualLoadout };
     this.rebuildSquad();
+  }
+
+  getCachedArtifactImage(iconSrc) {
+    if (!iconSrc) return null;
+    if (this.artifactImgCache.has(iconSrc)) return this.artifactImgCache.get(iconSrc);
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = iconSrc;
+    this.artifactImgCache.set(iconSrc, img);
+    return img;
   }
 
   setAutoAttack(enabled) {
@@ -289,6 +314,7 @@ export class SuThiArena25D {
       isLocal: true,
       classId: this.localClassId,
       auraTier: this.localAuraTier,
+      visualLoadout: this.localVisualLoadout,
       slot: mySlot,
       phase: myPrev?.phase ?? 0,
       anim: myPrev?.anim || null,
@@ -307,6 +333,13 @@ export class SuThiArena25D {
         isLocal: false,
         classId: cid,
         auraTier: rp.auraTier || 'NONE',
+        visualLoadout: rp.visualLoadout || {
+          runeTier: rp.auraTier === 'MYTHIC_6' ? 3 : rp.auraTier === 'SSR' ? 2 : rp.auraTier === 'SR' ? 1 : 0,
+          backTier: rp.auraTier === 'MYTHIC_6' ? 3 : rp.auraTier === 'SSR' ? 2 : rp.auraTier === 'SR' ? 1 : 0,
+          weaponRarity: rp.auraTier === 'MYTHIC_6' || rp.auraTier === 'SSR' ? 'SSR' : rp.auraTier === 'SR' ? 'SR' : null,
+          weaponEnhance: 0,
+          orbitArtifact: null,
+        },
         slot: allySlots[i],
         phase: prev?.phase ?? (i + 1) * 1.3,
         anim: prev?.anim || null,
@@ -1186,43 +1219,7 @@ export class SuThiArena25D {
     const foot = this.getBossFootPos();
     const rx = Math.min(this.width * 0.21, 240);
     const isBroken = this.bossFlags.isBroken;
-    const rot = this.elapsed * (isBroken ? 1.55 : 0.65);
-
-    ctx.save();
-    ctx.translate(foot.x, foot.y + 8);
-    ctx.scale(1, 0.33);
-
-    const glow = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx * 1.15);
-    if (isBroken) {
-      glow.addColorStop(0, 'rgba(254, 240, 138, 0.58)');
-      glow.addColorStop(0.55, 'rgba(245, 158, 11, 0.3)');
-      glow.addColorStop(1, 'rgba(245, 158, 11, 0)');
-    } else {
-      glow.addColorStop(0, 'rgba(255, 110, 20, 0.52)');
-      glow.addColorStop(0.55, 'rgba(220, 38, 38, 0.25)');
-      glow.addColorStop(1, 'rgba(220, 38, 38, 0)');
-    }
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, 0, rx * 1.15, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.rotate(rot);
-    ctx.strokeStyle = isBroken ? '#fef08a' : '#fb923c';
-    ctx.lineWidth = 4;
-    ctx.setLineDash([20, 12]);
-    ctx.beginPath();
-    ctx.arc(0, 0, rx, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.setLineDash([]);
-    ctx.rotate(-rot * 1.8);
-    ctx.strokeStyle = isBroken ? '#f59e0b' : '#ef4444';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 0, rx * 0.74, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+    drawMagicRuneCircle25D(ctx, foot.x, foot.y + 4, rx, this.elapsed, isBroken ? 2 : 3, '#ef4444');
   }
 
   drawAoeTelegraph(ctx) {
@@ -1417,111 +1414,47 @@ export class SuThiArena25D {
 
     ctx.save();
 
-    // Vòng trận pháp xoay + 3 Bậc Hào Quang VIP:
-    // - SR (>=3 món SR+): Vòng trận pháp Tím xoay
-    // - SSR (>=2 món SSR): Hào quang Vàng Kim + hạt lửa bốc lên
-    // - MYTHIC_6 (Full 6/6 SSR): Hào quang Thần Thánh Vàng-Đỏ 2 vòng quỹ đạo thiên giới!
-    ctx.save();
-    ctx.translate(x, y + 4);
-    ctx.scale(1, 0.34);
-    const isMythic6 = unit.auraTier === 'MYTHIC_6';
-    const isSsrAura = unit.auraTier === 'SSR' || isMythic6;
-    const isSrAura = unit.auraTier === 'SR';
-    const ringR = drawW * (unit.isLocal ? (isMythic6 ? 0.64 : 0.56) : 0.44);
-    const auraColor = isMythic6
-      ? '#fef08a'
-      : isSsrAura
-      ? '#facc15'
-      : isSrAura
-      ? '#c084fc'
-      : cls.color;
+    const vl = unit.visualLoadout || {};
+    const runeTier =
+      typeof vl.runeTier === 'number'
+        ? vl.runeTier
+        : unit.auraTier === 'MYTHIC_6'
+        ? 3
+        : unit.auraTier === 'SSR'
+        ? 2
+        : unit.auraTier === 'SR'
+        ? 1
+        : 0;
+    const backTier =
+      typeof vl.backTier === 'number'
+        ? vl.backTier
+        : unit.auraTier === 'MYTHIC_6'
+        ? 3
+        : unit.auraTier === 'SSR'
+        ? 2
+        : unit.auraTier === 'SR'
+        ? 1
+        : 0;
+    const orbitArt = vl.orbitArtifact || null;
+    const orbitArtImg = orbitArt?.icon ? this.getCachedArtifactImage(orbitArt.icon) : null;
+    const ringR = drawW * (unit.isLocal ? (runeTier >= 3 ? 0.64 : 0.56) : 0.44);
 
-    const g = ctx.createRadialGradient(0, 0, 8, 0, 0, ringR * 1.35);
-    g.addColorStop(
-      0,
-      isMythic6
-        ? 'rgba(254,240,138,0.78)'
-        : isSsrAura
-        ? 'rgba(250,204,21,0.58)'
-        : isSrAura
-        ? 'rgba(192,132,252,0.48)'
-        : cls.glowRgba
-    );
-    if (isMythic6) g.addColorStop(0.55, 'rgba(249,115,22,0.42)');
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, ringR * 1.35, 0, Math.PI * 2);
-    ctx.fill();
+    // 1. TRẬN PHÁP 2.5D ĐA TẦNG (2 vòng hoa văn cổ ngữ xoay ngược chiều — bỏ hẳn vòng nét đứt!)
+    drawMagicRuneCircle25D(ctx, x, y, ringR, t + unit.phase * 0.25, runeTier, cls.color);
 
-    ctx.rotate(t * (isMythic6 ? 1.85 : isSsrAura ? 1.4 : 0.85) + unit.phase);
-    ctx.strokeStyle = auraColor;
-    ctx.lineWidth = isMythic6 ? 5.5 : isSsrAura ? 4.5 : 3.0;
-    ctx.setLineDash(isSsrAura ? [18, 8] : [12, 10]);
-    ctx.beginPath();
-    ctx.arc(0, 0, ringR, 0, Math.PI * 2);
-    ctx.stroke();
+    // 2. LỚP SAU LƯNG: CÁNH NĂNG LƯỢNG / PHÁP LUÂN / VÒNG THÁI CỰC (6/6 SSR)
+    drawHeroBackWingsAndHalo(ctx, x, y, drawW, drawH, t + unit.phase * 0.2, backTier);
 
-    if (isMythic6) {
-      ctx.setLineDash([]);
-      ctx.rotate(-t * 3.1);
-      ctx.strokeStyle = '#f97316';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, ringR * 0.78, 0, Math.PI * 2);
-      ctx.stroke();
+    // 3. PHÁP BẢO BAY QUỸ ĐẠO 2.5D (NỬA VÒNG PHÍA SAU NHÂN VẬT)
+    if (orbitArt) {
+      drawOrbitingArtifact25D(ctx, x, y, drawW, drawH, t + unit.phase, orbitArtImg, orbitArt, 'back');
     }
-    ctx.restore();
 
     // Bóng tiếp đất
     ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
     ctx.beginPath();
     ctx.ellipse(x, y + 4, drawW * 0.34, 13, 0, 0, Math.PI * 2);
     ctx.fill();
-
-    // Hào quang đứng Vàng Kim (>=2 SSR) & Hào Quang Thần Thánh + Hạt Lửa Bay Lên (6/6 SSR)!
-    if (isSsrAura) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const pillarR = drawH * (isMythic6 ? 0.78 : 0.62);
-      const pillar = ctx.createRadialGradient(x, y - drawH * 0.48, 12, x, y - drawH * 0.48, pillarR);
-      pillar.addColorStop(0, isMythic6 ? 'rgba(254, 240, 138, 0.38)' : 'rgba(254, 240, 138, 0.24)');
-      pillar.addColorStop(0.55, isMythic6 ? 'rgba(249, 115, 22, 0.22)' : 'rgba(245, 158, 11, 0.12)');
-      pillar.addColorStop(1, 'rgba(245, 158, 11, 0)');
-      ctx.fillStyle = pillar;
-      ctx.beginPath();
-      ctx.arc(x, y - drawH * 0.48, pillarR, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Vòng hào quang thần thánh sau lưng khi mặc Full 6/6 SSR
-      if (isMythic6) {
-        ctx.save();
-        ctx.translate(x, y - drawH * 0.6);
-        ctx.rotate(t * 0.9);
-        ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
-        ctx.lineWidth = 3;
-        ctx.setLineDash([14, 10]);
-        ctx.beginPath();
-        ctx.arc(0, 0, drawW * 0.52, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
-      }
-
-      // Hạt lửa / linh khí vàng bay lên liên tục quanh người
-      const pCount = isMythic6 ? 10 : 5;
-      for (let k = 0; k < pCount; k++) {
-        const cyc = (t * 0.85 + k / pCount + unit.phase) % 1;
-        const px = x + Math.sin(t * 3 + k * 1.7) * drawW * 0.42;
-        const py = y - cyc * drawH * 1.05;
-        ctx.globalAlpha = (1 - cyc) * 0.85;
-        ctx.fillStyle = k % 2 === 0 ? '#fef08a' : '#fb923c';
-        ctx.beginPath();
-        ctx.arc(px, py, isMythic6 ? 3.5 : 2.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
 
     // 3 Kiếm Tiên Hộ Thân (Bộ 5 6 món — 10s sau Ulti!)
     if (unit.isLocal && this.orbitSwordsTimer > 0) {
@@ -1628,7 +1561,27 @@ export class SuThiArena25D {
       ctx.fillText(cls.icon, 0, -drawH * 0.46);
     }
 
+    // 4. PHÁT QUANG TRỰC TIẾP TRÊN VŨ KHÍ ĐANG CẦM (SR: tím / SSR: lửa vàng + sét thần)
+    if (vl.weaponRarity === 'SR' || vl.weaponRarity === 'SSR') {
+      drawWeaponGlowFX(
+        ctx,
+        -drawW * 0.5,
+        -drawH * 0.96,
+        drawW,
+        drawH,
+        t + unit.phase,
+        unit.classId,
+        vl.weaponRarity,
+        vl.weaponEnhance || 0
+      );
+    }
+
     ctx.restore();
+
+    // 5. PHÁP BẢO BAY QUỸ ĐẠO 2.5D (NỬA VÒNG PHÍA TRƯỚC NHÂN VẬT)
+    if (orbitArt) {
+      drawOrbitingArtifact25D(ctx, x, y, drawW, drawH, t + unit.phase, orbitArtImg, orbitArt, 'front');
+    }
 
     // Nhãn tên + Class trên đầu
     ctx.save();

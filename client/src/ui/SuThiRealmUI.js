@@ -29,6 +29,7 @@ import {
 import { authClient } from '../network/authClient.js';
 import { audioManager } from '../core/audioManager.js';
 import { SuThiArena25D } from '../scene/SuThiArena25D.js';
+import { computeHeroVisualLoadout, HeroStageCanvas } from '../scene/HeroStageCanvas.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -92,6 +93,8 @@ export class SuThiRealmUI {
     this.tickTimer = null;
 
     this.arena25d = null;
+    this.heroStage = null;
+    this.pendingEquipBurst = null;
     this.autoAttackEnabled = false;
     this.mountedBattleDom = false;
     this.cutInTimer = null;
@@ -174,6 +177,7 @@ export class SuThiRealmUI {
     this.isClassCardMode = false;
     this.mountedBattleDom = false;
     this.disposeArena();
+    this.disposeHeroStage();
     this.startTickLoop();
     this.renderCurrentView();
 
@@ -211,6 +215,14 @@ export class SuThiRealmUI {
     this.mountedBattleDom = false;
     this.autoAttackEnabled = false;
     this.disposeArena();
+    this.disposeHeroStage();
+  }
+
+  disposeHeroStage() {
+    if (this.heroStage) {
+      this.heroStage.dispose();
+      this.heroStage = null;
+    }
   }
 
   disposeArena() {
@@ -388,12 +400,29 @@ export class SuThiRealmUI {
 
   async handleEquipItem(uid) {
     if (this.busyAction) return;
+    const prevStats = this.state?.rpgProfile
+      ? this.state.computedStats || computeBossCharacterStats(this.state.rpgProfile)
+      : null;
+    const prevCp = prevStats?.combatPower || 0;
+    const targetItem = (this.state?.rpgProfile?.inventory || []).find((it) => it?.uid === uid);
+
     this.busyAction = true;
     const res = await authClient.bossRpgEquip(uid);
     this.busyAction = false;
     if (res?.ok) {
-      audioManager.play('click');
+      audioManager.play(
+        targetItem?.rarity === 'SSR' || targetItem?.rarity === 'SR' ? 'victory' : 'click'
+      );
       this.applyRpgResponse(res);
+      const nextCp = this.state?.computedStats?.combatPower || prevCp;
+      const deltaCp = nextCp - prevCp;
+      if (targetItem && (targetItem.rarity === 'SR' || targetItem.rarity === 'SSR' || deltaCp > 0)) {
+        this.pendingEquipBurst = {
+          deltaCp,
+          rarity: targetItem.rarity || 'SR',
+          itemName: targetItem.name || '',
+        };
+      }
       this.inspectModal = null;
       this.renderCurrentView();
       this.setMessage(res.message, false);
@@ -420,12 +449,21 @@ export class SuThiRealmUI {
 
   async handleEnhanceItem(payload) {
     if (this.busyAction) return;
+    const prevCp = this.state?.computedStats?.combatPower || 0;
     this.busyAction = true;
     const res = await authClient.bossRpgEnhance(payload);
     this.busyAction = false;
     if (res?.ok) {
       audioManager.play(res.success ? 'realm_harvest' : 'hop');
       this.applyRpgResponse(res);
+      const nextCp = this.state?.computedStats?.combatPower || prevCp;
+      if (res.success && payload?.targetType === 'equipped' && (res.newEnhanceLevel === 10 || res.newEnhanceLevel === 15)) {
+        this.pendingEquipBurst = {
+          deltaCp: nextCp - prevCp,
+          rarity: res.item?.rarity || 'SSR',
+          itemName: res.item?.name || '',
+        };
+      }
       this.renderCurrentView();
       this.setMessage(res.message, !res.success);
     } else {
@@ -580,6 +618,7 @@ export class SuThiRealmUI {
     }
 
     if (this.viewMode === 'battle') {
+      this.disposeHeroStage();
       this.renderBattleStage();
       return;
     }
@@ -626,9 +665,8 @@ export class SuThiRealmUI {
             <div class="brpg-cs-badge">${escapeHtml(cls.title)}</div>
             <h3 class="brpg-cs-name">${escapeHtml(cls.name)}</h3>
             <p class="brpg-cs-lore">${escapeHtml(cls.lore)}</p>
-            <div class="brpg-hero-pedestal">
-              <div class="brpg-magic-circle"></div>
-              <img src="${cls.image}" alt="${escapeHtml(cls.name)}" class="brpg-hero-art breathing" />
+            <div class="brpg-hero-pedestal cs-stage">
+              <div id="brpg-cs-stage-canvas" class="brpg-hero-stage-host"></div>
             </div>
             <div class="brpg-cs-stats-strip">
               <span>❤️ HP <b>${fmtNum(cls.baseStats.hp)}</b></span>
@@ -683,6 +721,22 @@ export class SuThiRealmUI {
       this.viewMode = 'hub';
       this.renderCurrentView();
     });
+
+    // Dựng Đài Nhân Vật Canvas 2.5D trên màn chọn Class (preview Trận pháp 2 tầng + phát quang vũ khí)
+    this.disposeHeroStage();
+    const csHost = this.mountEl.querySelector('#brpg-cs-stage-canvas');
+    if (csHost) {
+      this.heroStage = new HeroStageCanvas(csHost, {
+        loadout: {
+          classId: cls.id,
+          runeTier: 2,
+          backTier: 0,
+          weaponRarity: 'SR',
+          weaponEnhance: 10,
+          orbitArtifact: null,
+        },
+      });
+    }
   }
 
   // ===== MÀN HÌNH 2: HUB NHÂN VẬT & TRANG BỊ (4 TAB CHUẨN ẢNH MẪU AAA) =====
@@ -741,6 +795,41 @@ export class SuThiRealmUI {
     `;
 
     this.bindHubEvents();
+    this.mountHubHeroStage(prof, stats);
+  }
+
+  mountHubHeroStage(prof, stats) {
+    this.disposeHeroStage();
+    if (this.hubTab !== 'character') return;
+    const host = this.mountEl?.querySelector('#brpg-hub-stage-canvas');
+    if (!host) return;
+    const loadout = computeHeroVisualLoadout(prof, stats);
+    this.heroStage = new HeroStageCanvas(host, { loadout });
+    if (this.pendingEquipBurst) {
+      const burst = this.pendingEquipBurst;
+      this.pendingEquipBurst = null;
+      this.heroStage.triggerEquipBurst(burst);
+    }
+  }
+
+  buildItemGlowOverlayHtml(rarity, enhanceLevel = 0) {
+    const enh = Number(enhanceLevel) || 0;
+    if (rarity === 'SSR') {
+      return `
+        <span class="brpg-glow-ring ssr" aria-hidden="true"></span>
+        <span class="brpg-shimmer-sweep" aria-hidden="true"></span>
+        <span class="brpg-ssr-embers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        ${enh >= 10 ? `<span class="brpg-enh-sparkle ${enh >= 15 ? 'lv15' : 'lv10'}" aria-hidden="true"></span>` : ''}
+      `;
+    }
+    if (rarity === 'SR') {
+      return `
+        <span class="brpg-glow-ring sr" aria-hidden="true"></span>
+        <span class="brpg-shimmer-sweep" aria-hidden="true"></span>
+        ${enh >= 10 ? `<span class="brpg-enh-sparkle lv10" aria-hidden="true"></span>` : ''}
+      `;
+    }
+    return '';
   }
 
   buildEquipSlotHtml(slotDef, rawItem) {
@@ -754,8 +843,10 @@ export class SuThiRealmUI {
         </button>
       `;
     }
+    const enhCls = item.enhanceLevel >= 15 ? 'enh-15' : item.enhanceLevel >= 10 ? 'enh-10' : '';
     return `
-      <button type="button" class="brpg-eq-slot rarity-${item.rarity}" data-eq-slot="${slotDef.id}" style="border-color:${rar.border}; box-shadow:0 0 18px ${rar.glow}; background:${rar.bg};" title="${escapeHtml(item.name)}">
+      <button type="button" class="brpg-eq-slot rarity-${item.rarity} ${enhCls}" data-eq-slot="${slotDef.id}" style="border-color:${rar.border}; background:${rar.bg};" title="${escapeHtml(item.name)}">
+        ${this.buildItemGlowOverlayHtml(item.rarity, item.enhanceLevel)}
         <img src="${item.icon}" alt="${escapeHtml(item.name)}" class="brpg-eq-art" loading="lazy" />
         <span class="brpg-eq-rar" style="color:${rar.color};">${item.rarity}</span>
         ${item.enhanceLevel > 0 ? `<span class="brpg-eq-enh">+${item.enhanceLevel}</span>` : ''}
@@ -812,17 +903,15 @@ export class SuThiRealmUI {
           </div>
 
           <div class="brpg-hero-pedestal main">
-            <div class="brpg-magic-circle"></div>
-            ${stats.auraTier === 'SSR' || stats.auraTier === 'MYTHIC_6' ? `<div class="brpg-ssr-aura-halo ${stats.auraTier === 'MYTHIC_6' ? 'mythic' : ''}"></div>` : ''}
-            <img src="${cls.image}" alt="${escapeHtml(cls.name)}" class="brpg-hero-art breathing" />
+            <div id="brpg-hub-stage-canvas" class="brpg-hero-stage-host"></div>
             <div class="brpg-aura-caption">
               ${
                 stats.auraTier === 'MYTHIC_6'
-                  ? '🌟 HÀO QUANG THẦN THÁNH (FULL 6/6 SSR)'
+                  ? '🌟 THẦN THÁNH 6/6 SSR • CÁNH HOÀNG KIM & THÁI CỰC'
                   : stats.auraTier === 'SSR'
-                  ? '👑 HÀO QUANG THẦN BINH SSR'
+                  ? '👑 THẦN BINH SSR • ĐÔI CÁNH HOÀNG KIM'
                   : stats.auraTier === 'SR'
-                  ? '💜 HÀO QUANG SỬ THI SR'
+                  ? '💜 SỬ THI SR • PHÁP LUÂN TÍM'
                   : `${cls.icon} ${escapeHtml(cls.role)}`
               }
             </div>
@@ -969,8 +1058,10 @@ export class SuThiRealmUI {
                     const stLbl = STAT_LABELS[it.mainStat || slot.mainStat];
                     const deltaCp = computeItemDeltaCombatPower(prof, it);
                     const setInfo = it.setId ? EQUIPMENT_SETS[it.setId] : null;
+                    const enhCls = it.enhanceLevel >= 15 ? 'enh-15' : it.enhanceLevel >= 10 ? 'enh-10' : '';
                     return `
-                    <button type="button" class="brpg-bag-item rarity-${it.rarity}" data-bag-uid="${it.uid}" style="border-color:${rar.border}; background:${rar.bg}; box-shadow:0 0 14px ${rar.glow};">
+                    <button type="button" class="brpg-bag-item rarity-${it.rarity} ${enhCls}" data-bag-uid="${it.uid}" style="border-color:${rar.border}; background:${rar.bg};">
+                      ${this.buildItemGlowOverlayHtml(it.rarity, it.enhanceLevel)}
                       <div class="brpg-bag-top">
                         <span class="brpg-eq-rar" style="color:${rar.color};">${it.rarity}</span>
                         ${it.enhanceLevel > 0 ? `<span class="brpg-eq-enh">+${it.enhanceLevel}</span>` : ''}
@@ -1051,9 +1142,12 @@ export class SuThiRealmUI {
                 const deltaCp = computeItemDeltaCombatPower(prof, item);
                 const canAfford = prof.bossSouls >= rawItem.priceSouls;
                 return `
-                <div class="brpg-panel brpg-shop-card rarity-${item.rarity}" style="border-color:${rar.border}; box-shadow:0 0 18px ${rar.glow};">
+                <div class="brpg-panel brpg-shop-card rarity-${item.rarity}" style="border-color:${rar.border};">
+                  ${this.buildItemGlowOverlayHtml(item.rarity, 0)}
                   <div class="brpg-shop-head brpg-shop-inspect-trigger" data-inspect-shop="${rawItem.shopId || item.templateId}" title="Bấm để soi chi tiết & so sánh Lực Chiến">
-                    <img src="${item.icon}" alt="${escapeHtml(item.name)}" class="brpg-shop-art" loading="lazy" />
+                    <div class="brpg-shop-art-frame rarity-${item.rarity}">
+                      <img src="${item.icon}" alt="${escapeHtml(item.name)}" class="brpg-shop-art" loading="lazy" />
+                    </div>
                     <div style="min-width:0; flex:1;">
                       <div class="brpg-shop-rar-tag" style="color:${rar.color};">[${item.rarity}] ${slot.name} ${setInfo ? `• ${setInfo.icon} ${setInfo.shortName}` : ''}</div>
                       <strong class="brpg-shop-title">${escapeHtml(item.name)}</strong>
@@ -1695,11 +1789,13 @@ export class SuThiRealmUI {
 
     const prof = this.state.rpgProfile;
     const stats = this.state.computedStats || computeBossCharacterStats(prof);
+    const visualLoadout = computeHeroVisualLoadout(prof, stats);
     this.arena25d = new SuThiArena25D(host, {
       myPlayerId: this.myPlayerId,
       myDisplayName: this.myDisplayName || 'Chiến Binh',
       initialClassId: prof.classId || 'knight',
       initialAuraTier: stats.auraTier || 'NONE',
+      initialVisualLoadout: visualLoadout,
       onRequestAction: (type) => this.handleAttack(type),
       onDash: () => audioManager.play('cong_khong_gian'),
       onUltimateCutIn: (style, ev) => this.playUltimateCutIn(style, ev),

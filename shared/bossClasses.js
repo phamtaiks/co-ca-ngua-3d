@@ -17,6 +17,7 @@ export const BOSS_CLASSES = {
     accent: '#fde047',
     glowRgba: 'rgba(249, 115, 22, 0.55)',
     attackStyle: 'melee',
+    weaponAnchor: { x: 0.72, y: 0.67, angle: 0.34, length: 0.42 },
     lore: 'Chiến kỵ khoác giáp vảy Hỏa Long, tiên phong húc vỡ Giáp Hắc Diện của Ma Vương và bảo vệ chiến tuyến.',
     baseStats: {
       hp: 4200,
@@ -105,6 +106,7 @@ export const BOSS_CLASSES = {
     accent: '#93c5fd',
     glowRgba: 'rgba(56, 189, 248, 0.55)',
     attackStyle: 'ranged',
+    weaponAnchor: { x: 0.78, y: 0.37, angle: 0.0, length: 0.34 },
     lore: 'Tinh linh cung thủ điều khiển sấm sét Cửu Tiêu, liên xạ tốc độ cao và kích nổ bão lôi mỗi 5 mũi tên.',
     baseStats: {
       hp: 3100,
@@ -193,6 +195,7 @@ export const BOSS_CLASSES = {
     accent: '#fbbf24',
     glowRgba: 'rgba(239, 68, 68, 0.58)',
     attackStyle: 'melee',
+    weaponAnchor: { x: 0.8, y: 0.35, angle: -0.35, length: 0.38 },
     lore: 'Thương thần mang huyết mạch Xích Long, xuyên thủng lớp giáp hắc diện và nghiền nát Boss khi Vỡ Giáp.',
     baseStats: {
       hp: 3750,
@@ -281,6 +284,7 @@ export const BOSS_CLASSES = {
     accent: '#e879f9',
     glowRgba: 'rgba(168, 85, 247, 0.58)',
     attackStyle: 'melee',
+    weaponAnchor: { x: 0.38, y: 0.61, angle: 0.48, length: 0.26, x2: 0.67, y2: 0.51, angle2: 0.46 },
     lore: 'Bóng ma song đoản kiếm ẩn hiện trong khe nứt hư không, tốc độ kinh hồn và tỷ lệ bạo kích cao nhất lục giới.',
     baseStats: {
       hp: 2950,
@@ -370,6 +374,7 @@ export const BOSS_CLASSES = {
     accent: '#6ee7b7',
     glowRgba: 'rgba(16, 185, 129, 0.56)',
     attackStyle: 'ranged',
+    weaponAnchor: { x: 0.81, y: 0.37, angle: 0.0, length: 0.28, x2: 0.75, y2: 0.26, angle2: -0.45 },
     lore: 'Kiếm tu đắc đạo điều khiển trận pháp Thái Cực Bát Quái và bầy phi kiếm ngọc bích tự động truy sát yêu ma.',
     baseStats: {
       hp: 3300,
@@ -456,6 +461,7 @@ export const BOSS_CLASSES = {
     accent: '#facc15',
     glowRgba: 'rgba(234, 88, 12, 0.6)',
     attackStyle: 'melee',
+    weaponAnchor: { x: 0.75, y: 0.28, angle: 0.02, length: 0.32, x2: 0.14, y2: 0.43, angle2: 0.4 },
     lore: 'Chiến thần cuồng nộ mang găng tay Viêm Hổ, càng đánh chuỗi Combo càng dài thì sức công phá càng hủy diệt.',
     baseStats: {
       hp: 3900,

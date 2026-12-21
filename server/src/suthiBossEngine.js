@@ -519,6 +519,19 @@ export function getActiveRaidPlayersList(nowMs = Date.now()) {
       ? st.classId
       : 'knight';
     const rpgStats = rpgProf ? computeBossCharacterStats(rpgProf) : null;
+    const eq = rpgProf?.equipped || {};
+    const wep = eq.weapon || null;
+    const arm = eq.armor || null;
+    const art = eq.artifact || null;
+    const srCnt = rpgStats?.srCount || 0;
+    const ssrCnt = rpgStats?.ssrCount || 0;
+    const runeTier = ssrCnt >= 6 ? 3 : ssrCnt >= 1 || srCnt >= 3 ? 2 : srCnt >= 1 ? 1 : 0;
+    const backTier =
+      ssrCnt >= 6 ? 3 : arm?.rarity === 'SSR' || ssrCnt >= 2 ? 2 : arm?.rarity === 'SR' || srCnt + ssrCnt >= 3 ? 1 : 0;
+    const orbitArtifact =
+      art && (art.rarity === 'R' || art.rarity === 'SR' || art.rarity === 'SSR')
+        ? { icon: art.icon, rarity: art.rarity, enhanceLevel: art.enhanceLevel || 0 }
+        : null;
     const isStunned = (st.stunUntilMs || 0) > nowMs;
     if (!isStunned && st.hp < 100) {
       st.hp = Math.min(100, st.hp + 12);
@@ -531,6 +544,13 @@ export function getActiveRaidPlayersList(nowMs = Date.now()) {
       classId,
       level: rpgProf?.level || 1,
       auraTier: rpgStats?.auraTier || 'NONE',
+      visualLoadout: {
+        runeTier,
+        backTier,
+        weaponRarity: wep?.rarity || null,
+        weaponEnhance: wep?.enhanceLevel || 0,
+        orbitArtifact,
+      },
       x: st.x3d ?? 0,
       z: st.z3d ?? 10,
       rotY: st.rotY ?? Math.PI,
