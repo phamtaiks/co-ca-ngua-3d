@@ -6,6 +6,7 @@ import {
   MAX_BOSS_LEVEL,
 } from '../../shared/bossClasses.js';
 import {
+  BOSS_ITEM_TEMPLATE_MAP,
   BOSS_SHOP_CONSUMABLES,
   BOSS_SHOP_SR_ITEMS,
   BOSS_SHOP_SSR_ITEMS,
@@ -13,15 +14,19 @@ import {
   createItemInstanceFromShop,
   EQUIP_SLOT_IDS,
   EQUIP_SLOTS,
+  EQUIPMENT_SETS,
   getEnhanceCost,
+  getReforgeCost,
   getSalvageReward,
   getShopItemById,
+  hydrateBossItem,
   ITEM_RARITIES,
   rollBossDropItem,
+  rollSubstatsForItem,
 } from '../../shared/bossItems.js';
 import { isSupabaseConfigured, supabase } from './db/supabase.js';
 
-const MAX_INVENTORY_SIZE = 80;
+const MAX_INVENTORY_SIZE = 100;
 const memBossRpgProfiles = new Map();
 let tableUnavailable = false;
 
@@ -31,11 +36,11 @@ function secureRand() {
 
 export function createDefaultBossRpgProfile() {
   return {
-    classId: null, // null = người chơi chưa chọn 1 trong 6 Class (sẽ hiện màn hình Chọn Nghề Nghiệp!)
+    classId: null, // null = người chơi chưa chọn 1 trong 6 Class
     level: 1,
     exp: 0,
     bossSouls: 260, // Hồn Boss riêng biệt 100% với Cờ Cá Ngựa
-    enhanceStones: 16, // Đá Cường Hóa
+    enhanceStones: 20, // Đá Cường Hóa
     skillBooks: 2, // Sách Kỹ Năng
     classChangeCards: 0, // Thẻ Chuyển Chức
     skillLevels: { basic: 1, skill1: 1, passive: 1, ulti: 1 },
@@ -63,8 +68,15 @@ function normalizeBossRpgProfile(raw) {
 
   const equipped = {};
   for (const slotId of EQUIP_SLOT_IDS) {
-    equipped[slotId] = eq[slotId] && typeof eq[slotId] === 'object' ? eq[slotId] : null;
+    equipped[slotId] = eq[slotId] && typeof eq[slotId] === 'object' ? hydrateBossItem(eq[slotId]) : null;
   }
+
+  const inventory = Array.isArray(raw.inventory)
+    ? raw.inventory
+        .slice(0, MAX_INVENTORY_SIZE)
+        .map((it) => (it && typeof it === 'object' ? hydrateBossItem(it) : null))
+        .filter(Boolean)
+    : [];
 
   return {
     classId,
@@ -81,7 +93,7 @@ function normalizeBossRpgProfile(raw) {
       ulti: Math.max(1, Math.min(5, Math.floor(Number(sk.ulti) || 1))),
     },
     equipped,
-    inventory: Array.isArray(raw.inventory) ? raw.inventory.slice(0, MAX_INVENTORY_SIZE) : [],
+    inventory,
     totalBossDamage: Math.max(0, Math.floor(Number(raw.totalBossDamage) || 0)),
     bossKills: Math.max(0, Math.floor(Number(raw.bossKills) || 0)),
   };
@@ -159,6 +171,7 @@ export function getBossShopCatalog() {
     sr: BOSS_SHOP_SR_ITEMS,
     ssr: BOSS_SHOP_SSR_ITEMS,
     consumables: BOSS_SHOP_CONSUMABLES,
+    sets: EQUIPMENT_SETS,
   };
 }
 
@@ -171,6 +184,20 @@ export function buildRpgClientBundle(profile) {
     computedStats,
     expNeeded,
   };
+}
+
+function locateItemInProfile(prof, { targetType, slot, uid }) {
+  if (targetType === 'equipped' && slot && EQUIP_SLOTS[slot]) {
+    return prof.equipped[slot] || null;
+  }
+  if (uid) {
+    const bagIt = prof.inventory.find((it) => it && it.uid === uid);
+    if (bagIt) return bagIt;
+    for (const s of EQUIP_SLOT_IDS) {
+      if (prof.equipped[s]?.uid === uid) return prof.equipped[s];
+    }
+  }
+  return null;
 }
 
 // ===== 1. CHỌN 1 CLASS DUY NHẤT (KHÓA CỐ ĐỊNH) & ĐỔI CLASS BẰNG THẺ CHUYỂN CHỨC =====
@@ -187,22 +214,24 @@ export async function chooseInitialBossClass(playerId, classId) {
   }
 
   prof.classId = cls.id;
-  // Tặng 1 vũ khí N khởi đầu để tân thủ có sẵn trang bị cảm nhận hệ thống đồ
   if (!prof.equipped.weapon) {
-    const starterWeapon = {
+    const colByClass = { knight: 1, archer: 2, lancer: 3, assassin: 4, swordmage: 1, berserker: 5 };
+    const col = colByClass[cls.id] || 1;
+    const tpl = BOSS_ITEM_TEMPLATE_MAP[`weapon_N_${col}`];
+    prof.equipped.weapon = hydrateBossItem({
       uid: `starter_wep_${Date.now()}`,
+      templateId: tpl.templateId,
       slot: 'weapon',
       rarity: 'N',
-      name: `Vũ Khí Khởi Nguyên • ${cls.name}`,
+      col: tpl.col,
+      name: tpl.name,
+      icon: tpl.icon,
       enhanceLevel: 0,
       mainStat: 'atk',
-      mainValue: 245,
-      substats: [{ key: 'critRate', value: 2.5 }],
-      setKey: null,
-      specialPassive: null,
+      mainValue: tpl.mainValue,
+      substats: [{ key: 'critRate', value: 2.0, quality: 'blue' }],
       createdAt: Date.now(),
-    };
-    prof.equipped.weapon = starterWeapon;
+    });
   }
 
   await saveBossRpgProfile(playerId, prof);
@@ -232,7 +261,7 @@ export async function changeBossClassWithCard(playerId, newClassId) {
   }
 
   prof.classChangeCards -= 1;
-  prof.classId = newClassId; // Giữ nguyên 100% Level, EXP, Kỹ Năng, Hồn Boss & Trang Bị!
+  prof.classId = newClassId;
   await saveBossRpgProfile(playerId, prof);
   return {
     ok: true,
@@ -241,7 +270,7 @@ export async function changeBossClassWithCard(playerId, newClassId) {
   };
 }
 
-// ===== 2. TRANG BỊ / THÁO ĐỒ / CƯỜNG HÓA +0..+15 / TÁCH ĐỒ =====
+// ===== 2. TRANG BỊ / THÁO ĐỒ / CƯỜNG HÓA +0..+15 & THỨC TỈNH / TẨY LUYỆN / TÁCH ĐỒ =====
 export async function equipBossItem(playerId, uid) {
   const prof = await getOrCreateBossRpgProfile(playerId);
   const idx = prof.inventory.findIndex((it) => it && it.uid === uid);
@@ -276,7 +305,7 @@ export async function unequipBossSlot(playerId, slotId) {
   const item = prof.equipped[slotId];
   if (!item) return { ok: false, error: 'Ô này chưa mặc trang bị.' };
   if (prof.inventory.length >= MAX_INVENTORY_SIZE) {
-    return { ok: false, error: 'Túi đồ đã đầy (80/80)! Hãy tách bớt đồ thừa.' };
+    return { ok: false, error: `Túi đồ đã đầy (${MAX_INVENTORY_SIZE}/${MAX_INVENTORY_SIZE})! Hãy tách bớt đồ thừa.` };
   }
 
   prof.equipped[slotId] = null;
@@ -291,25 +320,12 @@ export async function unequipBossSlot(playerId, slotId) {
 
 export async function enhanceBossItem(playerId, { targetType, slot, uid }) {
   const prof = await getOrCreateBossRpgProfile(playerId);
-  let item = null;
-  if (targetType === 'equipped' && slot && EQUIP_SLOTS[slot]) {
-    item = prof.equipped[slot];
-  } else if (uid) {
-    item = prof.inventory.find((it) => it && it.uid === uid) || null;
-    if (!item) {
-      for (const s of EQUIP_SLOT_IDS) {
-        if (prof.equipped[s]?.uid === uid) {
-          item = prof.equipped[s];
-          break;
-        }
-      }
-    }
-  }
+  const item = locateItemInProfile(prof, { targetType, slot, uid });
   if (!item) return { ok: false, error: 'Không tìm thấy trang bị để cường hóa.' };
 
   const cost = getEnhanceCost(item);
   if (cost.isMax) {
-    return { ok: false, error: `${item.name} đã đạt cấp tối đa +15!` };
+    return { ok: false, error: `${item.name} đã đạt giới hạn tối đa +${cost.maxEnhance} của bậc ${item.rarity}!` };
   }
   if (prof.enhanceStones < cost.stones) {
     return {
@@ -329,8 +345,14 @@ export async function enhanceBossItem(playerId, { targetType, slot, uid }) {
 
   const roll = crypto.randomInt(1, 101);
   const success = roll <= cost.successRate;
+  let awakenedMsg = '';
   if (success) {
     item.enhanceLevel = (Number(item.enhanceLevel) || 0) + 1;
+    if (item.enhanceLevel === 10 && item.awakening10) {
+      awakenedMsg = ` 🔥 MỞ KHÓA THỨC TỈNH +10 (${item.awakening10.label})!`;
+    } else if (item.enhanceLevel === 15 && item.awakening15) {
+      awakenedMsg = ` 👑 MỞ KHÓA THỨC TỈNH TỐI THƯỢNG +15 (${item.awakening15.label})!`;
+    }
   }
 
   await saveBossRpgProfile(playerId, prof);
@@ -341,8 +363,78 @@ export async function enhanceBossItem(playerId, { targetType, slot, uid }) {
     item,
     ...buildRpgClientBundle(prof),
     message: success
-      ? `✨ Cường hóa THÀNH CÔNG! ${item.name} lên +${item.enhanceLevel}!`
+      ? `✨ Cường hóa THÀNH CÔNG! ${item.name} lên +${item.enhanceLevel}!${awakenedMsg}`
       : `💨 Cường hóa thất bại (${cost.successRate}%), trang bị giữ nguyên +${item.enhanceLevel}.`,
+  };
+}
+
+/**
+ * TẨY LUYỆN DÒNG PHỤ (Chỉ dành cho SR & SSR):
+ * Trừ Đá Cường Hóa + Hồn Boss → Roll ra bộ dòng phụ mới (Trắng / Lam / Tím / Vàng MAX)
+ * lưu vào `item.pendingReforge` để người chơi so sánh và chọn "Giữ Cũ" hoặc "Lấy Mới"!
+ */
+export async function reforgeBossItem(playerId, { targetType, slot, uid }) {
+  const prof = await getOrCreateBossRpgProfile(playerId);
+  const item = locateItemInProfile(prof, { targetType, slot, uid });
+  if (!item) return { ok: false, error: 'Không tìm thấy trang bị để tẩy luyện.' };
+
+  const cost = getReforgeCost(item);
+  if (!cost.allowed) {
+    return { ok: false, error: 'Chỉ trang bị phẩm chất SR và SSR mới được Tẩy Luyện Dòng Phụ!' };
+  }
+  if (prof.enhanceStones < cost.stones) {
+    return {
+      ok: false,
+      error: `Thiếu Đá Cường Hóa! Cần ${cost.stones} 💎 (đang có ${prof.enhanceStones} 💎).`,
+    };
+  }
+  if (prof.bossSouls < cost.souls) {
+    return {
+      ok: false,
+      error: `Thiếu Hồn Boss! Cần ${cost.souls} 🔥 (đang có ${prof.bossSouls} 🔥).`,
+    };
+  }
+
+  prof.enhanceStones -= cost.stones;
+  prof.bossSouls -= cost.souls;
+  const rolled = rollSubstatsForItem(item.slot, item.rarity, secureRand);
+  item.pendingReforge = rolled;
+
+  await saveBossRpgProfile(playerId, prof);
+  const hasGold = rolled.some((s) => s.quality === 'gold');
+  return {
+    ok: true,
+    item,
+    pendingReforge: rolled,
+    ...buildRpgClientBundle(prof),
+    message: hasGold
+      ? `🌟 TẨY LUYỆN ĐẠI CÁT! Xuất hiện dòng VÀNG MAX — Hãy chọn "Lấy Mới" hoặc "Giữ Cũ"!`
+      : `🔮 Đã tẩy luyện dòng phụ mới cho ${item.name} — Hãy chọn "Lấy Mới" hoặc "Giữ Cũ"!`,
+  };
+}
+
+export async function commitReforgeBossItem(playerId, { targetType, slot, uid, accept = false }) {
+  const prof = await getOrCreateBossRpgProfile(playerId);
+  const item = locateItemInProfile(prof, { targetType, slot, uid });
+  if (!item) return { ok: false, error: 'Không tìm thấy trang bị.' };
+  if (!Array.isArray(item.pendingReforge) || item.pendingReforge.length === 0) {
+    return { ok: false, error: 'Trang bị này không có kết quả tẩy luyện chờ xác nhận.' };
+  }
+
+  if (accept) {
+    item.substats = item.pendingReforge.map((s) => ({ ...s }));
+  }
+  delete item.pendingReforge;
+
+  await saveBossRpgProfile(playerId, prof);
+  return {
+    ok: true,
+    accepted: Boolean(accept),
+    item,
+    ...buildRpgClientBundle(prof),
+    message: accept
+      ? `✅ Đã lưu bộ dòng phụ MỚI cho ${item.name}!`
+      : `↩️ Đã giữ nguyên bộ dòng phụ CŨ của ${item.name}.`,
   };
 }
 
@@ -440,10 +532,13 @@ export async function upgradeBossSkill(playerId, slot) {
   };
 }
 
-// ===== 4. SHOP BOSS RIÊNG (100% HỒN BOSS — KHÔNG ĐỤNG VÀNG / CỜ CÁ NGỰA) =====
+// ===== 4. SHOP BOSS RIÊNG (30 SR + 30 SSR + VẬT PHẨM — 100% HỒN BOSS, TÁCH BIỆT 100% CỜ CÁ NGỰA) =====
 export async function buyFromBossShop(playerId, shopId) {
   const shopDef = getShopItemById(shopId);
   if (!shopDef) return { ok: false, error: 'Vật phẩm Shop Boss không tồn tại.' };
+  if (shopDef.category !== 'consumable' && shopDef.rarity !== 'SR' && shopDef.rarity !== 'SSR') {
+    return { ok: false, error: 'Vật phẩm này không bán trong Shop Boss Riêng.' };
+  }
 
   const prof = await getOrCreateBossRpgProfile(playerId);
   const price = Math.max(1, Math.floor(Number(shopDef.priceSouls) || 0));
@@ -468,9 +563,8 @@ export async function buyFromBossShop(playerId, shopId) {
     };
   }
 
-  // Trang bị SR hoặc Thần Binh SSR độc quyền Shop Boss
   if (prof.inventory.length >= MAX_INVENTORY_SIZE) {
-    return { ok: false, error: 'Túi đồ đã đầy (80/80)! Hãy tách bớt đồ N/R trước khi mua.' };
+    return { ok: false, error: `Túi đồ đã đầy (${MAX_INVENTORY_SIZE}/${MAX_INVENTORY_SIZE})! Hãy tách bớt đồ N/R trước khi mua.` };
   }
 
   prof.bossSouls -= price;
@@ -487,21 +581,30 @@ export async function buyFromBossShop(playerId, shopId) {
   };
 }
 
-// ===== 5. PHẦN THƯỞNG KHI BOSS CHẾT (EXP + HỒN BOSS + ĐÁ CƯỜNG HÓA + RƠI 1–3 ĐỒ CHỈ N 70% / R 30%) =====
+// ===== 5. PHẦN THƯỞNG KHI BOSS CHẾT (EXP + HỒN BOSS + ĐÁ CH + RƠI 1–3 ĐỒ CHỈ TRONG 60 MÓN N 70% / R 30%) =====
 export async function grantBossKillLoot(playerId, { rank = 99, bossLevel = 1, isLastHit = false, damageDealt = 0 }) {
   const prof = await getOrCreateBossRpgProfile(playerId);
+  const stats = computeBossCharacterStats(prof);
 
-  // Hệ số thưởng Hồn Boss theo Top DPS
+  // Kiểm tra Nội Tại Mũ SSR (+15% Hồn Boss & +20% EXP!)
+  let helmSoulsBonus = 0;
+  let helmExpBonus = 0;
+  for (const sp of stats.ssrPassives || []) {
+    if (sp.bossSoulsBonusPct) helmSoulsBonus = Math.max(helmSoulsBonus, sp.bossSoulsBonusPct);
+    if (sp.bossExpBonusPct) helmExpBonus = Math.max(helmExpBonus, sp.bossExpBonusPct);
+  }
+
   const rankMult = rank === 1 ? 2.4 : rank <= 3 ? 1.75 : rank <= 10 ? 1.35 : 1.0;
   const baseSouls = 95 + (bossLevel - 1) * 28;
-  let bossSoulsGained = Math.round(baseSouls * rankMult) + (isLastHit ? 65 : 0);
+  let bossSoulsGained = Math.round((baseSouls * rankMult + (isLastHit ? 65 : 0)) * (1 + helmSoulsBonus));
 
   const baseExp = 240 + (bossLevel - 1) * 85;
-  const expGained = Math.round(baseExp * (rank === 1 ? 1.45 : rank <= 3 ? 1.25 : 1.0)) + (isLastHit ? 90 : 0);
-  const stonesGained = Math.round((7 + (bossLevel - 1) * 2) * (rank <= 3 ? 1.4 : 1.0)) + (isLastHit ? 5 : 0);
+  const expGained = Math.round(
+    (baseExp * (rank === 1 ? 1.45 : rank <= 3 ? 1.25 : 1.0) + (isLastHit ? 90 : 0)) * (1 + helmExpBonus)
+  );
+  const stonesGained = Math.round((8 + (bossLevel - 1) * 2) * (rank <= 3 ? 1.4 : 1.0)) + (isLastHit ? 5 : 0);
 
-  // Rơi ngẫu nhiên 1–3 trang bị: Top 1-3 chắc chắn 2-3 món, còn lại 1-2 món
-  // TUYỆT ĐỐI CHỈ RƠI N (70%) HOẶC R (30%) — KHÔNG BAO GIỜ SR/SSR!
+  // Rơi ngẫu nhiên 1–3 trang bị: TUYỆT ĐỐI CHỈ RƠI N (70%) HOẶC R (30%) — KHÔNG BAO GIỜ SR/SSR!
   const dropCount =
     rank === 1 ? 3 : rank <= 3 ? crypto.randomInt(2, 4) : crypto.randomInt(1, 3);
   const drops = [];
@@ -511,7 +614,6 @@ export async function grantBossKillLoot(playerId, { rank = 99, bossLevel = 1, is
     if (prof.inventory.length < MAX_INVENTORY_SIZE) {
       prof.inventory.unshift(item);
     } else {
-      // Nếu túi đầy, tự chuyển thành Hồn Boss để người chơi không mất thưởng
       const rew = getSalvageReward(item);
       bossSoulsGained += rew.bossSouls;
     }
@@ -524,7 +626,6 @@ export async function grantBossKillLoot(playerId, { rank = 99, bossLevel = 1, is
     prof.totalBossDamage = (prof.totalBossDamage || 0) + Math.floor(damageDealt);
   }
 
-  // Cộng EXP & tự động lên cấp
   prof.exp += expGained;
   let levelsGained = 0;
   while (prof.level < MAX_BOSS_LEVEL) {
@@ -533,7 +634,7 @@ export async function grantBossKillLoot(playerId, { rank = 99, bossLevel = 1, is
       prof.exp -= need;
       prof.level += 1;
       levelsGained += 1;
-      prof.skillBooks += 1; // Thưởng 1 Sách Kỹ Năng mỗi lần lên cấp!
+      prof.skillBooks += 1;
     } else {
       break;
     }
@@ -548,11 +649,12 @@ export async function grantBossKillLoot(playerId, { rank = 99, bossLevel = 1, is
     newLevel: prof.level,
     bossSouls: bossSoulsGained,
     enhanceStones: stonesGained,
+    helmLootBonus: helmSoulsBonus > 0 || helmExpBonus > 0,
     drops,
   };
 }
 
-export async function devGrantBossResources(playerId, { bossSouls = 2000, enhanceStones = 60, skillBooks = 6 }) {
+export async function devGrantBossResources(playerId, { bossSouls = 5000, enhanceStones = 150, skillBooks = 10 }) {
   const prof = await getOrCreateBossRpgProfile(playerId);
   prof.bossSouls += bossSouls;
   prof.enhanceStones += enhanceStones;
@@ -561,7 +663,7 @@ export async function devGrantBossResources(playerId, { bossSouls = 2000, enhanc
   return {
     ok: true,
     ...buildRpgClientBundle(prof),
-    message: `⚡ [DEV] +${bossSouls} 🔥 Hồn Boss • +${enhanceStones} 💎 Đá Cường Hóa • +${skillBooks} 📘 Sách KN!`,
+    message: `⚡ [DEV] +${bossSouls.toLocaleString('vi-VN')} 🔥 Hồn Boss • +${enhanceStones} 💎 Đá CH • +${skillBooks} 📘 Sách KN!`,
   };
 }
 

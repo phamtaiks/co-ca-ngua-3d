@@ -243,6 +243,19 @@ function getOrCreateRaiderCombat(playerId, displayName = 'Chiến Binh') {
       dodgedEnrageId: 0,
       lastPerfectDodgeAoeId: 0,
       lastPerfectDodgeAtMs: 0,
+      // 5 Bộ Set & 30 Nội Tại SSR combat tracking
+      burnStacks: 0,
+      burnUntilMs: 0,
+      set1MeteorCdUntilMs: 0,
+      thunderDomainUntilMs: 0,
+      set3BreakBuffUntilMs: 0,
+      immortalSwordsUntilMs: 0,
+      goldenBellCdUntilMs: 0,
+      stunImmuneCdUntilMs: 0,
+      dodgeNextSuperCrit: false,
+      armorShredStacks: 0,
+      critChainStacks: 0,
+      startedBossId: 0,
       displayName,
       classId:
         getMemBossRpgProfiles().get(playerId)?.classId ||
@@ -320,16 +333,46 @@ export function recordPerfectDodge3D(io, playerId, aoeId) {
   }
   st.lastPerfectDodgeAoeId = idNum;
   st.lastPerfectDodgeAtMs = nowMs;
+
+  // Kiểm tra Giày SSR (+20 Nộ + đòn kế +250% ST Bạo!) & Giáp Lôi SSR
+  const rpgProf = getMemBossRpgProfiles().get(playerId);
+  const rpgStats = rpgProf ? computeBossCharacterStats(rpgProf) : null;
+  let extraDodgeRage = 0;
+  let bootsSuperCrit = false;
+  let bootsCdrMs = 0;
+  let reflectDmg = 0;
+  for (const sp of rpgStats?.ssrPassives || []) {
+    if (sp.dodgeExtraRage) extraDodgeRage = Math.max(extraDodgeRage, sp.dodgeExtraRage);
+    if (sp.dodgeNextCritDmg) bootsSuperCrit = true;
+    if (sp.dodgeCdrMs) bootsCdrMs = Math.max(bootsCdrMs, sp.dodgeCdrMs);
+    if (sp.procId === 'ssr_thunder_reflect' && rpgStats?.atk) {
+      reflectDmg = Math.round(rpgStats.atk * (sp.reflectAtkPct || 1.8));
+    }
+  }
+
   const prevRage = st.rage || 0;
-  st.rage = Math.min(100, prevRage + 30);
+  const totalAddRage = 30 + extraDodgeRage;
+  st.rage = Math.min(100, prevRage + totalAddRage);
   const rageGained = st.rage - prevRage;
+  if (bootsSuperCrit) {
+    st.dodgeNextSuperCrit = true;
+  }
+  if (bootsCdrMs > 0 && st.skill1CooldownUntilMs > nowMs) {
+    st.skill1CooldownUntilMs = Math.max(nowMs, st.skill1CooldownUntilMs - bootsCdrMs);
+  }
+  if (reflectDmg > 0 && bossState.status === 'active' && bossState.currentHp > 0) {
+    bossState.currentHp = Math.max(1, bossState.currentHp - reflectDmg);
+    bossState.dirty = true;
+  }
 
   if (io) {
     io.to('suthi:raid').emit('suthi:dodge_event', {
       playerId,
       playerName: st.displayName || 'Chiến Binh',
-      classId: st.classId || 'cavalry',
-      rageGained: 30,
+      classId: st.classId || 'knight',
+      rageGained: totalAddRage,
+      bootsSuperCrit,
+      reflectDmg,
       timestamp: nowMs,
     });
   }
@@ -337,6 +380,8 @@ export function recordPerfectDodge3D(io, playerId, aoeId) {
     ok: true,
     rage: Math.floor(st.rage),
     rageGained,
+    bootsSuperCrit,
+    reflectDmg,
     combat: getRaiderCombatSnapshot(playerId, nowMs),
   };
 }
@@ -345,11 +390,92 @@ export function recordAoeStun3D(io, playerId, aoeId) {
   const nowMs = Date.now();
   if (!playerId) return { ok: false };
   const st = getOrCreateRaiderCombat(playerId);
+  const rpgProf = getMemBossRpgProfiles().get(playerId);
+  const rpgStats = rpgProf ? computeBossCharacterStats(rpgProf) : null;
+  const ssrPassives = rpgStats?.ssrPassives || [];
+
+  // 1. Kiểm tra Đông Hoàng Kim Chung (artifact_SSR_5): CHẶN 1 lần AoE Boss (hồi 15s) & phản 220% Công!
+  const goldenBell = ssrPassives.find((sp) => sp.procId === 'ssr_golden_bell');
+  if (goldenBell && (st.goldenBellCdUntilMs || 0) <= nowMs) {
+    st.goldenBellCdUntilMs = nowMs + (goldenBell.bellCdMs || 15000);
+    const reflectDmg = Math.round((rpgStats?.atk || 600) * (goldenBell.reflectAtkPct || 2.2));
+    if (bossState.status === 'active' && bossState.currentHp > 0) {
+      bossState.currentHp = Math.max(1, bossState.currentHp - reflectDmg);
+      bossState.dirty = true;
+    }
+    if (io) {
+      io.to('suthi:raid').emit('suthi:hit_event', {
+        playerId,
+        playerName: st.displayName || 'Chiến Binh',
+        classId: st.classId || 'knight',
+        auraTier: rpgStats?.auraTier || 'SSR',
+        actionType: 'proc',
+        skillName: 'Đông Hoàng Kim Chung',
+        hitCount: 1,
+        damage: reflectDmg,
+        actualHpDamage: reflectDmg,
+        armorDamage: 0,
+        isCrit: true,
+        isSuperCrit: false,
+        procsTriggered: [
+          {
+            procId: 'ssr_golden_bell',
+            label: `🔔 ĐÔNG HOÀNG KIM CHUNG CHẶN AOE! PHẢN -${reflectDmg.toLocaleString('vi-VN')}`,
+            bonusDmg: reflectDmg,
+          },
+        ],
+        bossHp: bossState.currentHp,
+        bossMaxHp: bossState.maxHp,
+        bossArmor: bossState.brokenUntilMs > nowMs ? 0 : bossState.currentArmor,
+        bossMaxArmor: bossState.maxArmor,
+        topDamage: getTopBossDamageList(10),
+        timestamp: nowMs,
+      });
+    }
+    return {
+      ok: true,
+      blockedByBell: true,
+      reflectDmg,
+      stunMs: 0,
+      aoeId,
+      combat: getRaiderCombatSnapshot(playerId, nowMs),
+    };
+  }
+
+  // 2. Kiểm tra Giáp Ảo Ảnh / Né Tránh tự động & Mũ SSR Miễn Choáng
+  const autoDodgeChance = Math.min(0.45, (rpgStats?.dodgeRate || 0) / 100);
+  if (autoDodgeChance > 0 && Math.random() < autoDodgeChance) {
+    return {
+      ok: true,
+      autoDodged: true,
+      stunMs: 0,
+      aoeId,
+      combat: getRaiderCombatSnapshot(playerId, nowMs),
+    };
+  }
+
+  let stunResist = 0;
+  for (const sp of ssrPassives) {
+    if (sp.stunImmuneCdMs && (st.stunImmuneCdUntilMs || 0) <= nowMs) {
+      st.stunImmuneCdUntilMs = nowMs + sp.stunImmuneCdMs;
+      return {
+        ok: true,
+        immuneStun: true,
+        stunMs: 0,
+        aoeId,
+        combat: getRaiderCombatSnapshot(playerId, nowMs),
+      };
+    }
+    if (sp.stunResistPct) stunResist = Math.max(stunResist, sp.stunResistPct);
+  }
+
   const prof = memSuthiProfiles.get(playerId) || formatSuthiProfileRow({});
   const stats = calculateSuthiStats(prof);
-  const stunMs = Math.max(1800, Math.min(3000, stats.stunDurationMs - 800));
+  const rawStunMs = Math.max(1800, Math.min(3000, stats.stunDurationMs - 800));
+  const stunMs = Math.max(800, Math.round(rawStunMs * (1 - stunResist)));
+  const drFactor = 1 - Math.min(0.6, (rpgStats?.dmgReduction || 0) / 100);
   st.stunUntilMs = nowMs + stunMs;
-  st.hp = Math.max(20, (st.hp || 100) - 35);
+  st.hp = Math.max(20, Math.round((st.hp || 100) - 35 * drFactor));
   st.animState = 'stun';
 
   if (io) {
@@ -783,24 +909,36 @@ export async function performRaidAction(io, playerId, displayName, rawActionType
     return { ok: false, error: 'Hành động không hợp lệ.' };
   }
 
-  // Kiểm tra SSR passives
+  // Kiểm tra 5 Bộ Trang Bị (Set 2/4/6) & 30 Nội Tại Thần Binh SSR
+  const setProcs = new Set(rpgStats.activeSetProcs || []);
   const ssrPassives = rpgStats.ssrPassives || [];
-  let extraRagePerHit = 0;
-  let ssrArmorBreakPct = 0;
-  let ssrSkill1CdrPct = 0;
-  let ssrBrokenBonusPct = 0;
-  let ssrUltiBonusPct = 0;
-  let ssrFireBurstChance = 0;
-  let ssrFireBurstPct = 0;
+  const procsTriggered = [];
+
+  // Khởi đầu trận với 50% Nộ nếu mang Pháp Bảo Lôi Đỉnh (artifact_SSR_2)
+  const startRagePassive = ssrPassives.find((sp) => sp.startRage);
+  if (startRagePassive && combat.startedBossId !== bossState.bossLevel) {
+    combat.startedBossId = bossState.bossLevel;
+    combat.rage = Math.max(combat.rage || 0, startRagePassive.startRage);
+  }
+
+  let ssrArmorBreakPct = (rpgStats.armorBreakPct || 0) / 100;
+  let ssrUltiBonusPct = (rpgStats.ultiDmgPct || 0) / 100;
+  let ssrAtkBonusPct = 0;
+  let ssrAllDmgBonusPct = 0;
+  let ssrSuperCritChance = 0;
+  let ssrSuperCritMult = 1.6;
+  let ssrRageOnCrit = 0;
+  let ssrSkill1ExtraRage = 0;
   for (const sp of ssrPassives) {
-    if (sp.extraRagePerHit) extraRagePerHit += sp.extraRagePerHit;
     if (sp.armorBreakBonusPct) ssrArmorBreakPct += sp.armorBreakBonusPct;
-    if (sp.skill1CdrPct) ssrSkill1CdrPct += sp.skill1CdrPct;
-    if (sp.brokenBonusPct) ssrBrokenBonusPct += sp.brokenBonusPct;
     if (sp.ultiBonusPct) ssrUltiBonusPct += sp.ultiBonusPct;
-    if (sp.fireBurstChance) {
-      ssrFireBurstChance = Math.max(ssrFireBurstChance, sp.fireBurstChance);
-      ssrFireBurstPct += sp.fireBurstPct || 0;
+    if (sp.atkBonusPct) ssrAtkBonusPct += sp.atkBonusPct;
+    if (sp.allDmgBonusPct) ssrAllDmgBonusPct += sp.allDmgBonusPct;
+    if (sp.extraSkill1Rage) ssrSkill1ExtraRage += sp.extraSkill1Rage;
+    if (sp.rageOnCrit) ssrRageOnCrit += sp.rageOnCrit;
+    if (sp.superCritChance && sp.superCritChance > ssrSuperCritChance) {
+      ssrSuperCritChance = sp.superCritChance;
+      ssrSuperCritMult = sp.superCritMult || 1.6;
     }
   }
 
@@ -808,7 +946,7 @@ export async function performRaidAction(io, playerId, displayName, rawActionType
   const isSkill1 = actionType === 'skill1';
   const isUlti = actionType === 'ulti';
 
-  // Kiểm tra hồi chiêu / Nộ
+  // Kiểm tra hồi chiêu / Nộ (áp dụng Giảm Hồi Chiêu CDR & Lôi Vực Bộ 2 6 món)
   if (isUlti) {
     if (combat.rage < 100) {
       return {
@@ -818,6 +956,20 @@ export async function performRaidAction(io, playerId, displayName, rawActionType
       };
     }
     combat.rage = 0;
+    // Bộ 5 (6 món): Sau Ulti hoàn ngay 25% Nộ + triệu hồi 3 Kiếm Tiên Hộ Thân 10s!
+    if (setProcs.has('set5_immortal_swords')) {
+      combat.rage = 25;
+      combat.immortalSwordsUntilMs = nowMs + 10000;
+      procsTriggered.push({
+        procId: 'set5_immortal_swords',
+        label: '🗡️ 3 KIẾM TIÊN HỘ THÂN (10s) +25 NỘ!',
+      });
+    }
+    // Bộ 2 (6 món): Mở Lôi Vực 6s (+35% ASPD + sét liên tục)
+    if (setProcs.has('set2_thunder_domain')) {
+      combat.thunderDomainUntilMs = nowMs + 6000;
+      procsTriggered.push({ procId: 'set2_thunder_domain', label: '⚡ LÔI VỰC CỬU TIÊU (6s)!' });
+    }
   } else if (isSkill1) {
     if ((combat.skill1CooldownUntilMs || 0) > nowMs) {
       const left = ((combat.skill1CooldownUntilMs - nowMs) / 1000).toFixed(1);
@@ -829,10 +981,15 @@ export async function performRaidAction(io, playerId, displayName, rawActionType
       };
     }
     const baseCd = cls.skills.skill1.cooldownMs || 6500;
-    const effectiveCd = Math.max(2500, Math.round(baseCd * (1 - ssrSkill1CdrPct)));
+    const cdrRatio = Math.min(0.55, (rpgStats.cdr || 0) / 100);
+    const effectiveCd = Math.max(2200, Math.round(baseCd * (1 - cdrRatio)));
     combat.skill1CooldownUntilMs = nowMs + effectiveCd;
+
+    if (setProcs.has('set2_thunder_domain')) {
+      combat.thunderDomainUntilMs = nowMs + 6000;
+      procsTriggered.push({ procId: 'set2_thunder_domain', label: '⚡ LÔI VỰC CỬU TIÊU (6s)!' });
+    }
   } else {
-    // Tốc đánh thực tế (tính cả Berserker +40% ASPD & Assassin stacks)
     let effAspd = rpgStats.aspd;
     if (cls.id === 'berserker' && (combat.berserkerAspdUntilMs || 0) > nowMs) {
       effAspd *= 1.4;
@@ -840,7 +997,10 @@ export async function performRaidAction(io, playerId, displayName, rawActionType
     if (cls.id === 'assassin' && combat.assassinStacks > 0) {
       effAspd *= 1 + combat.assassinStacks * 0.05;
     }
-    const basicCdMs = Math.max(360, Math.round(1000 / Math.max(0.7, effAspd)));
+    if ((combat.thunderDomainUntilMs || 0) > nowMs) {
+      effAspd *= 1.35; // Lôi Vực Bộ 2 (6 món): +35% Tốc Đánh!
+    }
+    const basicCdMs = Math.max(280, Math.round(1000 / Math.max(0.7, effAspd)));
     const elapsed = nowMs - (combat.lastAttackAtMs || 0);
     if (elapsed < basicCdMs - 70) {
       return {
@@ -857,6 +1017,7 @@ export async function performRaidAction(io, playerId, displayName, rawActionType
   if (nowMs - (combat.lastHitAtMs || 0) > 5000) {
     combat.comboCount = 0;
     combat.assassinStacks = 0;
+    combat.critChainStacks = 0;
   }
   combat.lastHitAtMs = nowMs;
   combat.hitCounter = (combat.hitCounter || 0) + 1;
@@ -882,18 +1043,25 @@ export async function performRaidAction(io, playerId, displayName, rawActionType
 
   // Tính hệ số kỹ năng + nội tại Class
   const passiveLv = skLv.passive || 1;
-  let skillDef = isUlti ? cls.skills.ulti : isSkill1 ? cls.skills.skill1 : cls.skills.basic;
-  let skillLv = isUlti ? skLv.ulti : isSkill1 ? skLv.skill1 : skLv.basic;
+  const skillDef = isUlti ? cls.skills.ulti : isSkill1 ? cls.skills.skill1 : cls.skills.basic;
+  const skillLv = isUlti ? skLv.ulti : isSkill1 ? skLv.skill1 : skLv.basic;
   let skillMult = skillDef.baseMult + (skillLv - 1) * (skillDef.perLevelMult || 0.08);
   if (isUlti && ssrUltiBonusPct > 0) {
     skillMult *= 1 + ssrUltiBonusPct;
   }
 
-  // Nội tại 6 Class
+  // Nội tại 6 Class + Giày SSR Né Hoàn Hảo (+250% ST Bạo!)
   let guaranteedCrit = Boolean(skillDef.guaranteedCrit);
-  let passiveBonusMult = 1.0;
+  let passiveBonusMult = 1.0 + (rpgStats.bossDmgPct || 0) / 100 + ssrAllDmgBonusPct;
   let extraCritDmgPct = 0;
   let passiveTriggerNote = null;
+
+  if (combat.dodgeNextSuperCrit) {
+    combat.dodgeNextSuperCrit = false;
+    guaranteedCrit = true;
+    extraCritDmgPct += 250;
+    procsTriggered.push({ procId: 'ssr_dodge_super_crit', label: '🥾 THẦN HÀI PHẢN KÍCH +250% ST BẠO!' });
+  }
 
   if (cls.id === 'archer' && combat.hitCounter % 5 === 0) {
     guaranteedCrit = true;
@@ -917,32 +1085,68 @@ export async function performRaidAction(io, playerId, displayName, rawActionType
   if (cls.id === 'lancer' && isBroken) {
     passiveBonusMult += 0.35 + (passiveLv - 1) * 0.06;
   }
+  // Bộ 3 (6 món) buff +30% ST trong 8s sau Vỡ Giáp
+  if ((combat.set3BreakBuffUntilMs || 0) > nowMs) {
+    passiveBonusMult += 0.3;
+  }
+  // Bộ 4 (6 món) Boss dưới 40% HP: +30% Sát Thương Kết Liễu!
+  if (setProcs.has('set4_execute') && bossState.maxHp > 0 && bossState.currentHp / bossState.maxHp < 0.4) {
+    passiveBonusMult += 0.3;
+  }
 
+  // Nội tại Nhẫn SSR (Combo Scale / High HP / Crit Chain) & Thương SSR (Armor Shred stacks)
+  for (const sp of ssrPassives) {
+    if (sp.comboScalePct) {
+      passiveBonusMult += Math.min(0.36, Math.floor(combat.comboCount / 5) * sp.comboScalePct);
+    }
+    if (sp.highHpDmgPct && (combat.hp || 100) >= 60) {
+      passiveBonusMult += sp.highHpDmgPct;
+    }
+    if (sp.critChainBonus && combat.critChainStacks > 0) {
+      extraCritDmgPct += Math.min(60, combat.critChainStacks * sp.critChainBonus);
+    }
+    if (sp.shredPerStack) {
+      combat.armorShredStacks = Math.min(5, (combat.armorShredStacks || 0) + 1);
+      passiveBonusMult += combat.armorShredStacks * sp.shredPerStack;
+    }
+  }
+
+  const effAtk = rpgStats.atk * (1 + ssrAtkBonusPct);
   const variance = 0.94 + Math.random() * 0.12;
   const effCritChance = guaranteedCrit
     ? 1.0
-    : Math.min(0.95, rpgStats.critRate / 100 + (isUlti ? 0.15 : 0));
+    : Math.min(0.96, rpgStats.critRate / 100 + (isUlti ? 0.15 : 0));
   const isCrit = Math.random() < effCritChance;
 
-  let rawDamage = rpgStats.atk * skillMult * passiveBonusMult * variance;
+  let isSuperCrit = false;
+  let rawDamage = effAtk * skillMult * passiveBonusMult * variance;
   if (isCrit) {
+    combat.critChainStacks = Math.min(5, (combat.critChainStacks || 0) + 1);
     rawDamage *= (rpgStats.critDmg + extraCritDmgPct) / 100;
+    if (ssrSuperCritChance > 0 && Math.random() < ssrSuperCritChance) {
+      isSuperCrit = true;
+      rawDamage *= ssrSuperCritMult;
+      procsTriggered.push({ procId: 'ssr_super_crit', label: '💥 SIÊU BẠO KÍCH!' });
+    }
+    if (ssrRageOnCrit > 0 && !isUlti) {
+      combat.rage = Math.min(100, (combat.rage || 0) + ssrRageOnCrit);
+    }
   }
 
-  // Áp dụng Giáp / Xuyên Giáp / Vỡ Giáp / Debuff Thủ Boss (-20% từ Lancer)
+  // Áp dụng Giáp / Xuyên Giáp / Vỡ Giáp (+45% Bộ 3 4 món) / Debuff Thủ Boss
   if (isBroken) {
-    rawDamage *= BOSS_BROKEN_MULT * (1 + ssrBrokenBonusPct);
+    const set3BrokenBonus = setProcs.has('set3_broken_amp') ? 0.45 : 0;
+    rawDamage *= BOSS_BROKEN_MULT * (1 + set3BrokenBonus);
   } else if (bossState.currentArmor > 0) {
-    const penFactor = Math.min(0.85, rpgStats.armorPen / 100);
-    const effectiveDr = BOSS_ARMOR_DR_PCT * (1 - penFactor * 0.75);
+    const penFactor = Math.min(0.9, rpgStats.armorPen / 100);
+    const effectiveDr = BOSS_ARMOR_DR_PCT * (1 - penFactor * 0.78);
     rawDamage *= 1 - effectiveDr;
   }
 
   if (isDefDebuffed) {
-    rawDamage *= 1.2; // Giảm 20% thủ Boss -> toàn đội gây +20% sát thương!
+    rawDamage *= 1.2;
   }
 
-  // Buff +20% toàn server từ Ulti Lôi Đình Xạ Thủ
   if (isUlti && cls.skills.ulti.serverBuffPct > 0) {
     bossState.serverBuffUntilMs = nowMs + ARCHER_SERVER_BUFF_MS;
     bossState.serverBuffBy = displayName || cls.name;
@@ -952,14 +1156,115 @@ export async function performRaidAction(io, playerId, displayName, rawActionType
     rawDamage *= 1.2;
   }
 
-  // SSR Vũ Khí nổ thêm Lửa
-  let ssrFireBurstTriggered = false;
-  if (ssrFireBurstChance > 0 && Math.random() < ssrFireBurstChance) {
-    rawDamage *= 1 + ssrFireBurstPct;
-    ssrFireBurstTriggered = true;
+  // ===== KÍCH NỔ HIỆU ỨNG BỘ 4/6 MÓN & NỘI TẠI VŨ KHÍ / PHÁP BẢO SSR =====
+  let bonusProcDamage = 0;
+
+  // Bộ 1 (4 & 6 món): Tích 5 tầng Thiêu Đốt -> Tự giáng THIÊN THẠCH HỎA LONG (450% ATK, CD 4s)!
+  if (setProcs.has('set1_burn')) {
+    combat.burnStacks = Math.min(5, (combat.burnStacks || 0) + 1);
+    combat.burnUntilMs = nowMs + 6000;
+    bonusProcDamage += Math.round(effAtk * 0.04 * combat.burnStacks);
+    if (
+      setProcs.has('set1_meteor') &&
+      combat.burnStacks >= 5 &&
+      (combat.set1MeteorCdUntilMs || 0) <= nowMs
+    ) {
+      combat.burnStacks = 0;
+      combat.set1MeteorCdUntilMs = nowMs + 4000;
+      const mDmg = Math.round(effAtk * 4.5);
+      bonusProcDamage += mDmg;
+      procsTriggered.push({
+        procId: 'set1_meteor',
+        label: `☄️ THIÊN THẠCH HỎA LONG -${mDmg.toLocaleString('vi-VN')}!`,
+        bonusDmg: mDmg,
+      });
+    }
   }
 
-  const hpDamage = Math.max(25, Math.round(rawDamage));
+  // Bộ 2 (4 & 6 món): Mỗi 4 đòn giật SÉT DÂY CHUYỀN (180% ATK, 100% Bạo!) + Sét phụ trong Lôi Vực
+  if (setProcs.has('set2_chain_lightning') && combat.hitCounter % 4 === 0) {
+    const lDmg = Math.round(effAtk * 1.8 * (rpgStats.critDmg / 100));
+    bonusProcDamage += lDmg;
+    procsTriggered.push({
+      procId: 'set2_chain_lightning',
+      label: `⚡ SÉT DÂY CHUYỀN -${lDmg.toLocaleString('vi-VN')}!`,
+      bonusDmg: lDmg,
+    });
+  } else if ((combat.thunderDomainUntilMs || 0) > nowMs) {
+    const dDmg = Math.round(effAtk * 0.75);
+    bonusProcDamage += dDmg;
+    procsTriggered.push({ procId: 'set2_thunder_domain', label: '⚡ Lôi Vực giật sét!', bonusDmg: dDmg });
+  }
+
+  // Bộ 4 (4 món): Bạo Kích có 25% gọi PHÂN THÂN BÓNG ĐÊM chém 160% ATK!
+  if (setProcs.has('set4_shadow_clone') && isCrit && Math.random() < 0.25) {
+    const cDmg = Math.round(effAtk * 1.6);
+    bonusProcDamage += cDmg;
+    procsTriggered.push({
+      procId: 'set4_shadow_clone',
+      label: `🌑 PHÂN THÂN BÓNG ĐÊM -${cDmg.toLocaleString('vi-VN')}!`,
+      bonusDmg: cDmg,
+    });
+  }
+
+  // Bộ 5 (6 món): 3 Kiếm Tiên Hộ Thân bắn liên hoàn trong 10s sau Ulti!
+  if ((combat.immortalSwordsUntilMs || 0) > nowMs) {
+    const swDmg = Math.round(effAtk * 1.35);
+    bonusProcDamage += swDmg;
+    if (!procsTriggered.some((p) => p.procId === 'set5_immortal_swords')) {
+      procsTriggered.push({
+        procId: 'set5_immortal_swords',
+        label: `🗡️ 3 KIẾM TIÊN XẢ KIẾM -${swDmg.toLocaleString('vi-VN')}!`,
+        bonusDmg: swDmg,
+      });
+    }
+  }
+
+  // Nội Tại 5 Vũ Khí SSR & Nhật Luân Hỏa Vòng
+  let ssrFireBurstTriggered = false;
+  for (const sp of ssrPassives) {
+    if (sp.procId === 'ssr_lava_wave' && Math.random() < (sp.chance || 0.35)) {
+      const b = Math.round(effAtk * (sp.bonusAtkPct || 1.2));
+      bonusProcDamage += b;
+      ssrFireBurstTriggered = true;
+      procsTriggered.push({
+        procId: 'ssr_lava_wave',
+        label: `🌋 SÓNG DUNG NHAM -${b.toLocaleString('vi-VN')}!`,
+        bonusDmg: b,
+      });
+    } else if (sp.procId === 'ssr_homing_lightning' && combat.hitCounter % (sp.everyHits || 3) === 0) {
+      const b = Math.round(effAtk * (sp.bonusAtkPct || 1.9));
+      bonusProcDamage += b;
+      procsTriggered.push({
+        procId: 'ssr_homing_lightning',
+        label: `⚡ LÔI TIỄN TRUY HỒN -${b.toLocaleString('vi-VN')}!`,
+        bonusDmg: b,
+      });
+    } else if (sp.procId === 'ssr_eclipse_mark' && combat.hitCounter % (sp.everyHits || 4) === 0) {
+      const b = Math.round(effAtk * (sp.bonusAtkPct || 2.4));
+      bonusProcDamage += b;
+      procsTriggered.push({
+        procId: 'ssr_eclipse_mark',
+        label: `🌑 NỔ ẤN NHẬT THỰC -${b.toLocaleString('vi-VN')}!`,
+        bonusDmg: b,
+      });
+    } else if (sp.procId === 'ssr_flying_swords') {
+      const b = Math.round(effAtk * (sp.bonusAtkPct || 0.45));
+      bonusProcDamage += b;
+      procsTriggered.push({ procId: 'ssr_flying_swords', label: '🗡️ Phi Kiếm phụ trợ!', bonusDmg: b });
+    } else if (sp.procId === 'ssr_fire_ring') {
+      const b = Math.round(effAtk * (sp.bonusAtkPct || 0.55));
+      bonusProcDamage += b;
+      procsTriggered.push({ procId: 'ssr_fire_ring', label: '☀️ Nhật Luân thiêu đốt!', bonusDmg: b });
+    }
+  }
+
+  const hpDamage = Math.max(25, Math.round(rawDamage + bonusProcDamage));
+
+  // Hút máu (Lifesteal)
+  if ((rpgStats.lifesteal || 0) > 0 && combat.hp < 100) {
+    combat.hp = Math.min(100, combat.hp + Math.max(3, Math.round(rpgStats.lifesteal * 0.4)));
+  }
 
   // Sát thương phá giáp Boss
   let armorDamage = 0;
@@ -972,12 +1277,23 @@ export async function performRaidAction(io, playerId, displayName, rawActionType
     if (bossState.currentArmor === 0) {
       justBrokeArmor = true;
       bossState.brokenUntilMs = nowMs + BOSS_BROKEN_DURATION_MS;
+      // Bộ 3 (6 món): Boss Vỡ Giáp lập tức hồi Chiêu 1 + hồi 50 Nộ + tăng 30% ST 8s!
+      if (setProcs.has('set3_break_reset')) {
+        combat.skill1CooldownUntilMs = 0;
+        combat.rage = Math.min(100, (combat.rage || 0) + 50);
+        combat.set3BreakBuffUntilMs = nowMs + 8000;
+        procsTriggered.push({
+          procId: 'set3_break_reset',
+          label: '🦅 THẦN HOÀNG BÙNG NỔ: HỒI CHIÊU 1 +50 NỘ +30% ST!',
+        });
+      }
     }
   }
 
-  // Tích Nộ (basic & skill1)
+  // Tích Nộ (áp dụng chỉ số rageGain% & artifact_SSR_2!)
   if (!isUlti) {
-    const gain = (skillDef.rageGain || 18) + extraRagePerHit;
+    const baseGain = (skillDef.rageGain || 18) + (isSkill1 ? ssrSkill1ExtraRage : 0);
+    const gain = Math.round(baseGain * (1 + (rpgStats.rageGain || 0) / 100));
     combat.rage = Math.min(100, combat.rage + gain);
   }
 
@@ -1016,6 +1332,8 @@ export async function performRaidAction(io, playerId, displayName, rawActionType
     actualHpDamage: actualDamage,
     armorDamage,
     isCrit,
+    isSuperCrit,
+    procsTriggered,
     isBrokenHit: isBroken,
     justBrokeArmor,
     triggeredServerBuff,

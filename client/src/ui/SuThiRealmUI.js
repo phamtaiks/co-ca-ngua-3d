@@ -5,18 +5,26 @@ import {
   getSkillUpgradeCost,
 } from '../../../shared/bossClasses.js';
 import {
+  BOSS_ITEM_TEMPLATE_MAP,
   BOSS_SHOP_CONSUMABLES,
   BOSS_SHOP_SR_ITEMS,
   BOSS_SHOP_SSR_ITEMS,
   computeBossCharacterStats,
+  computeItemDeltaCombatPower,
   EQUIP_SLOT_LIST,
   EQUIP_SLOTS,
+  EQUIPMENT_SET_LIST,
+  EQUIPMENT_SETS,
   formatStatValue,
   getEnhanceCost,
+  getItemEffectiveMain2Value,
   getItemEffectiveMainValue,
+  getReforgeCost,
   getSalvageReward,
+  hydrateBossItem,
   ITEM_RARITIES,
   STAT_LABELS,
+  SUBSTAT_QUALITIES,
 } from '../../../shared/bossItems.js';
 import { authClient } from '../network/authClient.js';
 import { audioManager } from '../core/audioManager.js';
@@ -57,10 +65,12 @@ export class SuThiRealmUI {
     this.viewMode = 'hub'; // 'class_select' | 'hub' | 'battle'
     this.hubTab = 'character'; // 'character' | 'skills' | 'bag' | 'shop'
     this.shopTab = 'sr'; // 'sr' | 'ssr' | 'consumable'
+    this.shopSlotFilter = 'ALL'; // 'ALL' | 'weapon' | ...
+    this.shopSetFilter = 'ALL'; // 'ALL' | 'set_1'..'set_5'
     this.bagFilter = 'ALL'; // 'ALL' | 'SSR' | 'SR' | 'R' | 'N'
     this.previewClassId = 'knight';
     this.isClassCardMode = false; // true khi đang dùng Thẻ Chuyển Chức
-    this.inspectModal = null; // { targetType: 'equipped'|'inventory', slot, uid }
+    this.inspectModal = null; // { targetType: 'equipped'|'inventory'|'shop', slot, uid, shopId }
     this.showLeaderboardModal = false;
     this.victoryModalReport = null;
 
@@ -423,6 +433,36 @@ export class SuThiRealmUI {
     }
   }
 
+  async handleReforgeItem(payload) {
+    if (this.busyAction) return;
+    this.busyAction = true;
+    const res = await authClient.bossRpgReforge(payload);
+    this.busyAction = false;
+    if (res?.ok) {
+      audioManager.play('realm_harvest');
+      this.applyRpgResponse(res);
+      this.renderCurrentView();
+      this.setMessage(res.message, false);
+    } else {
+      this.setMessage(res?.error || 'Lỗi tẩy luyện dòng phụ.', true);
+    }
+  }
+
+  async handleCommitReforge(payload, accept) {
+    if (this.busyAction) return;
+    this.busyAction = true;
+    const res = await authClient.bossRpgReforgeCommit({ ...payload, accept: Boolean(accept) });
+    this.busyAction = false;
+    if (res?.ok) {
+      audioManager.play(accept ? 'victory' : 'click');
+      this.applyRpgResponse(res);
+      this.renderCurrentView();
+      this.setMessage(res.message, false);
+    } else {
+      this.setMessage(res?.error || 'Lỗi xác nhận tẩy luyện.', true);
+    }
+  }
+
   async handleSalvage(payload) {
     if (this.busyAction) return;
     this.busyAction = true;
@@ -470,7 +510,7 @@ export class SuThiRealmUI {
   }
 
   async handleDevAddSouls() {
-    const res = await this.handlers.onDevAddSouls?.(2000);
+    const res = await this.handlers.onDevAddSouls?.(5000);
     if (res?.ok) {
       audioManager.play('realm_harvest');
       this.applyRpgResponse(res);
@@ -683,7 +723,7 @@ export class SuThiRealmUI {
             <div class="brpg-cur-pill books" title="Sách Kỹ Năng">📘 Sách KN: <strong>${fmtNum(prof.skillBooks)}</strong></div>
             ${
               this.isDevMode
-                ? `<button id="brpg-dev-souls" type="button" class="st-hud-chip-btn dev">⚡ +2000 🔥</button>
+                ? `<button id="brpg-dev-souls" type="button" class="st-hud-chip-btn dev">⚡ +5000 🔥</button>
                    <button id="brpg-dev-kill" type="button" class="st-hud-chip-btn dev">💀 Test Boss Rơi Đồ</button>`
                 : ''
             }
@@ -703,7 +743,8 @@ export class SuThiRealmUI {
     this.bindHubEvents();
   }
 
-  buildEquipSlotHtml(slotDef, item) {
+  buildEquipSlotHtml(slotDef, rawItem) {
+    const item = rawItem ? hydrateBossItem(rawItem) : null;
     const rar = item ? ITEM_RARITIES[item.rarity] || ITEM_RARITIES.N : null;
     if (!item) {
       return `
@@ -714,9 +755,9 @@ export class SuThiRealmUI {
       `;
     }
     return `
-      <button type="button" class="brpg-eq-slot rarity-${item.rarity}" data-eq-slot="${slotDef.id}" style="border-color:${rar.border}; box-shadow:0 0 18px ${rar.glow}; background:${rar.bg};">
+      <button type="button" class="brpg-eq-slot rarity-${item.rarity}" data-eq-slot="${slotDef.id}" style="border-color:${rar.border}; box-shadow:0 0 18px ${rar.glow}; background:${rar.bg};" title="${escapeHtml(item.name)}">
+        <img src="${item.icon}" alt="${escapeHtml(item.name)}" class="brpg-eq-art" loading="lazy" />
         <span class="brpg-eq-rar" style="color:${rar.color};">${item.rarity}</span>
-        <span class="brpg-eq-ico">${slotDef.icon}</span>
         ${item.enhanceLevel > 0 ? `<span class="brpg-eq-enh">+${item.enhanceLevel}</span>` : ''}
         <span class="brpg-eq-subname">${escapeHtml(slotDef.name)}</span>
       </button>
@@ -751,6 +792,8 @@ export class SuThiRealmUI {
             <div class="brpg-stat-row"><span>🔥 ST Bạo:</span><strong>${stats.critDmg}%</strong></div>
             <div class="brpg-stat-row"><span>⚡ Tốc Đánh:</span><strong>${stats.aspd}</strong></div>
             <div class="brpg-stat-row"><span>🔱 Xuyên Giáp:</span><strong>${stats.armorPen}%</strong></div>
+            <div class="brpg-stat-row"><span>⏱️ Giảm Hồi Chiêu:</span><strong>${stats.cdr || 0}%</strong></div>
+            <div class="brpg-stat-row"><span>🌀 Tích Nộ / Hút Máu:</span><strong>+${stats.rageGain || 0}% / ${stats.lifesteal || 0}%</strong></div>
           </div>
 
           ${
@@ -758,7 +801,7 @@ export class SuThiRealmUI {
               ? `<div class="brpg-set-box">
                   ${stats.setBonuses.map((b) => `<div>✨ ${escapeHtml(b)}</div>`).join('')}
                  </div>`
-              : `<div class="brpg-set-hint">Mặc 2/4 món SR hoặc SSR để kích hoạt Bộ & Hào Quang Vàng Kim!</div>`
+              : `<div class="brpg-set-hint">Mặc 2/4/6 món cùng 1 trong 5 Bộ SR/SSR để kích nổ Kỹ Năng Bộ & Hào Quang Thần Thánh!</div>`
           }
         </div>
 
@@ -770,11 +813,13 @@ export class SuThiRealmUI {
 
           <div class="brpg-hero-pedestal main">
             <div class="brpg-magic-circle"></div>
-            ${stats.auraTier === 'SSR' ? '<div class="brpg-ssr-aura-halo"></div>' : ''}
+            ${stats.auraTier === 'SSR' || stats.auraTier === 'MYTHIC_6' ? `<div class="brpg-ssr-aura-halo ${stats.auraTier === 'MYTHIC_6' ? 'mythic' : ''}"></div>` : ''}
             <img src="${cls.image}" alt="${escapeHtml(cls.name)}" class="brpg-hero-art breathing" />
             <div class="brpg-aura-caption">
               ${
-                stats.auraTier === 'SSR'
+                stats.auraTier === 'MYTHIC_6'
+                  ? '🌟 HÀO QUANG THẦN THÁNH (FULL 6/6 SSR)'
+                  : stats.auraTier === 'SSR'
                   ? '👑 HÀO QUANG THẦN BINH SSR'
                   : stats.auraTier === 'SR'
                   ? '💜 HÀO QUANG SỬ THI SR'
@@ -916,19 +961,30 @@ export class SuThiRealmUI {
             ? `<div class="brpg-empty-state">🎒 Túi đồ trống! Hãy <strong>Vào Đánh Boss</strong> để săn đồ N/R hoặc ghé <strong>Shop Boss Riêng</strong> mua trang bị SR / Thần Binh SSR!</div>`
             : `<div class="brpg-bag-grid">
                 ${filtered
-                  .map((it) => {
+                  .map((rawIt) => {
+                    const it = hydrateBossItem(rawIt);
                     const rar = ITEM_RARITIES[it.rarity] || ITEM_RARITIES.N;
                     const slot = EQUIP_SLOTS[it.slot] || EQUIP_SLOTS.weapon;
                     const effMain = getItemEffectiveMainValue(it);
                     const stLbl = STAT_LABELS[it.mainStat || slot.mainStat];
+                    const deltaCp = computeItemDeltaCombatPower(prof, it);
+                    const setInfo = it.setId ? EQUIPMENT_SETS[it.setId] : null;
                     return `
                     <button type="button" class="brpg-bag-item rarity-${it.rarity}" data-bag-uid="${it.uid}" style="border-color:${rar.border}; background:${rar.bg}; box-shadow:0 0 14px ${rar.glow};">
                       <div class="brpg-bag-top">
                         <span class="brpg-eq-rar" style="color:${rar.color};">${it.rarity}</span>
                         ${it.enhanceLevel > 0 ? `<span class="brpg-eq-enh">+${it.enhanceLevel}</span>` : ''}
                       </div>
-                      <div class="brpg-bag-ico">${slot.icon}</div>
+                      <div class="brpg-bag-art-wrap">
+                        <img src="${it.icon}" alt="${escapeHtml(it.name)}" class="brpg-bag-art" loading="lazy" />
+                        ${
+                          deltaCp !== 0
+                            ? `<span class="brpg-delta-chip ${deltaCp > 0 ? 'up' : 'down'}">${deltaCp > 0 ? `▲ +${fmtNum(deltaCp)}` : `▼ ${fmtNum(deltaCp)}`}</span>`
+                            : ''
+                        }
+                      </div>
                       <div class="brpg-bag-name">${escapeHtml(it.name)}</div>
+                      ${setInfo ? `<div class="brpg-bag-set" style="color:${setInfo.color};">${setInfo.icon} ${setInfo.shortName}</div>` : ''}
                       <div class="brpg-bag-stat">${stLbl.icon} +${formatStatValue(it.mainStat || slot.mainStat, effMain)}</div>
                     </button>
                   `;
@@ -948,6 +1004,8 @@ export class SuThiRealmUI {
     };
 
     let itemsHtml = '';
+    const isEquipTab = this.shopTab === 'sr' || this.shopTab === 'ssr';
+
     if (this.shopTab === 'consumable') {
       itemsHtml = (catalog.consumables || [])
         .map((c) => {
@@ -972,54 +1030,76 @@ export class SuThiRealmUI {
         })
         .join('');
     } else {
-      const list = this.shopTab === 'ssr' ? catalog.ssr || [] : catalog.sr || [];
-      itemsHtml = list
-        .map((item) => {
-          const rar = ITEM_RARITIES[item.rarity] || ITEM_RARITIES.SR;
-          const slot = EQUIP_SLOTS[item.slot] || EQUIP_SLOTS.weapon;
-          const stLbl = STAT_LABELS[slot.mainStat];
-          const canAfford = prof.bossSouls >= item.priceSouls;
-          return `
-          <div class="brpg-panel brpg-shop-card rarity-${item.rarity}" style="border-color:${rar.border}; box-shadow:0 0 18px ${rar.glow};">
-            <div class="brpg-shop-head">
-              <span class="brpg-shop-ico">${slot.icon}</span>
-              <div>
-                <div class="brpg-shop-rar-tag" style="color:${rar.color};">[${item.rarity} • ${rar.name}] ${slot.name}</div>
-                <strong>${escapeHtml(item.name)}</strong>
-              </div>
-            </div>
-            <div class="brpg-shop-stats">
-              <div class="main">${stLbl.icon} ${stLbl.label}: <b>+${formatStatValue(slot.mainStat, item.mainValue)}</b></div>
-              ${(item.substats || [])
-                .map((s) => `<div>• ${STAT_LABELS[s.key]?.label || s.key}: +${formatStatValue(s.key, s.value)}</div>`)
-                .join('')}
-            </div>
-            ${
-              item.specialPassive
-                ? `<div class="brpg-shop-passive">${escapeHtml(item.specialPassive.label)}</div>`
-                : `<div class="brpg-shop-set">✨ Kích hoạt Bộ 2/4 món SR+</div>`
-            }
-            <div class="brpg-shop-foot">
-              <button type="button" class="brpg-btn-enter-boss sm ${canAfford ? '' : 'muted'}" data-buy-shop="${item.shopId}">
-                🔥 Mua (${fmtNum(item.priceSouls)} Hồn Boss)
-              </button>
-            </div>
-          </div>
-        `;
-        })
-        .join('');
+      const rawList = this.shopTab === 'ssr' ? catalog.ssr || [] : catalog.sr || [];
+      const list = rawList.filter((item) => {
+        if (this.shopSlotFilter !== 'ALL' && item.slot !== this.shopSlotFilter) return false;
+        if (this.shopSetFilter !== 'ALL' && item.setId !== this.shopSetFilter) return false;
+        return true;
+      });
+
+      itemsHtml =
+        list.length === 0
+          ? `<div class="brpg-empty-state" style="grid-column:1/-1;">Không có trang bị nào khớp bộ lọc.</div>`
+          : list
+              .map((rawItem) => {
+                const item = hydrateBossItem(rawItem);
+                const rar = ITEM_RARITIES[item.rarity] || ITEM_RARITIES.SR;
+                const slot = EQUIP_SLOTS[item.slot] || EQUIP_SLOTS.weapon;
+                const stLbl = STAT_LABELS[item.mainStat || slot.mainStat];
+                const m2Lbl = item.mainStat2 ? STAT_LABELS[item.mainStat2.key] : null;
+                const setInfo = item.setId ? EQUIPMENT_SETS[item.setId] : null;
+                const deltaCp = computeItemDeltaCombatPower(prof, item);
+                const canAfford = prof.bossSouls >= rawItem.priceSouls;
+                return `
+                <div class="brpg-panel brpg-shop-card rarity-${item.rarity}" style="border-color:${rar.border}; box-shadow:0 0 18px ${rar.glow};">
+                  <div class="brpg-shop-head brpg-shop-inspect-trigger" data-inspect-shop="${rawItem.shopId || item.templateId}" title="Bấm để soi chi tiết & so sánh Lực Chiến">
+                    <img src="${item.icon}" alt="${escapeHtml(item.name)}" class="brpg-shop-art" loading="lazy" />
+                    <div style="min-width:0; flex:1;">
+                      <div class="brpg-shop-rar-tag" style="color:${rar.color};">[${item.rarity}] ${slot.name} ${setInfo ? `• ${setInfo.icon} ${setInfo.shortName}` : ''}</div>
+                      <strong class="brpg-shop-title">${escapeHtml(item.name)}</strong>
+                      <div class="brpg-delta-inline ${deltaCp >= 0 ? 'up' : 'down'}">
+                        ${deltaCp >= 0 ? `▲ +${fmtNum(deltaCp)}` : `▼ ${fmtNum(deltaCp)}`} Lực Chiến
+                      </div>
+                    </div>
+                  </div>
+                  <div class="brpg-shop-stats">
+                    <div class="main">${stLbl.icon} ${stLbl.label}: <b>+${formatStatValue(item.mainStat, item.mainValue)}</b></div>
+                    ${
+                      item.mainStat2 && m2Lbl
+                        ? `<div class="main2">${m2Lbl.icon} ${m2Lbl.label}: <b>+${formatStatValue(item.mainStat2.key, item.mainStat2.value)}</b></div>`
+                        : ''
+                    }
+                    <div class="brpg-shop-subhint">+${rar.subCount} dòng phụ ngẫu nhiên (Tẩy luyện được) • Max +${item.maxEnhance}</div>
+                  </div>
+                  ${
+                    item.uniquePassive
+                      ? `<div class="brpg-shop-passive">${escapeHtml(item.uniquePassive.label)}</div>`
+                      : setInfo
+                      ? `<div class="brpg-shop-set" style="color:${setInfo.color};">${setInfo.icon} Bộ ${setInfo.name} (2/4/6 món) • Thức Tỉnh +10</div>`
+                      : ''
+                  }
+                  <div class="brpg-shop-foot brpg-shop-foot-row">
+                    <button type="button" class="brpg-btn-ghost sm" data-inspect-shop="${rawItem.shopId || item.templateId}">🔍 Soi & So Sánh</button>
+                    <button type="button" class="brpg-btn-enter-boss sm ${canAfford ? '' : 'muted'}" data-buy-shop="${rawItem.shopId || item.templateId}">
+                      🔥 Mua (${fmtNum(rawItem.priceSouls)})
+                    </button>
+                  </div>
+                </div>
+              `;
+              })
+              .join('');
     }
 
     return `
       <div class="brpg-tab-container">
         <div class="brpg-tab-header">
           <div class="brpg-filter-row">
-            <button type="button" class="brpg-filter-chip ${this.shopTab === 'sr' ? 'active' : ''}" data-shop-tab="sr">💜 Trang Bị SR (Tím)</button>
-            <button type="button" class="brpg-filter-chip ${this.shopTab === 'ssr' ? 'active' : ''}" data-shop-tab="ssr">👑 Thần Binh SSR (Vàng Cam)</button>
+            <button type="button" class="brpg-filter-chip ${this.shopTab === 'sr' ? 'active' : ''}" data-shop-tab="sr">💜 30 Đồ Sử Thi SR</button>
+            <button type="button" class="brpg-filter-chip ${this.shopTab === 'ssr' ? 'active' : ''}" data-shop-tab="ssr">👑 30 Thần Trang SSR</button>
             <button type="button" class="brpg-filter-chip ${this.shopTab === 'consumable' ? 'active' : ''}" data-shop-tab="consumable">💎 Vật Phẩm & Chuyển Chức</button>
           </div>
           <div class="brpg-shop-note">
-            🔒 100% giao dịch bằng <strong>🔥 Hồn Boss</strong> (Tách biệt hoàn toàn với Cờ Cá Ngựa)
+            🔒 100% giao dịch bằng <strong>🔥 Hồn Boss</strong> (Tách biệt hoàn toàn Cờ Cá Ngựa)
             ${
               (prof.classChangeCards || 0) > 0
                 ? `<button id="brpg-open-class-card" type="button" class="brpg-btn-shop-cta sm" style="margin-left:8px;">📜 Dùng Thẻ Chuyển Chức (${prof.classChangeCards})</button>`
@@ -1027,44 +1107,90 @@ export class SuThiRealmUI {
             }
           </div>
         </div>
+
+        ${
+          isEquipTab
+            ? `<div class="brpg-shop-filters-panel">
+                <div class="brpg-filter-group">
+                  <span class="brpg-filter-lbl">Ô Trang Bị:</span>
+                  <button type="button" class="brpg-mini-chip ${this.shopSlotFilter === 'ALL' ? 'active' : ''}" data-shop-slot="ALL">Tất cả</button>
+                  ${EQUIP_SLOT_LIST.map(
+                    (s) =>
+                      `<button type="button" class="brpg-mini-chip ${this.shopSlotFilter === s.id ? 'active' : ''}" data-shop-slot="${s.id}">${s.icon} ${s.name}</button>`
+                  ).join('')}
+                </div>
+                <div class="brpg-filter-group">
+                  <span class="brpg-filter-lbl">5 Bộ Trang Bị:</span>
+                  <button type="button" class="brpg-mini-chip ${this.shopSetFilter === 'ALL' ? 'active' : ''}" data-shop-set="ALL">Tất cả Bộ</button>
+                  ${EQUIPMENT_SET_LIST.map(
+                    (st) =>
+                      `<button type="button" class="brpg-mini-chip ${this.shopSetFilter === st.id ? 'active' : ''}" data-shop-set="${st.id}" style="--chip-col:${st.color};">${st.icon} ${st.shortName}</button>`
+                  ).join('')}
+                </div>
+              </div>`
+            : ''
+        }
+
         <div class="brpg-shop-grid">${itemsHtml}</div>
       </div>
     `;
   }
 
+  renderSubstatListHtml(substats = []) {
+    return substats
+      .map((s) => {
+        const lbl = STAT_LABELS[s.key] || { icon: '•', label: s.key };
+        const q = SUBSTAT_QUALITIES[s.quality] || SUBSTAT_QUALITIES.white;
+        return `
+          <div class="brpg-sub-row" style="color:${q.color};">
+            <span>• ${lbl.icon} ${lbl.label}: <b>+${formatStatValue(s.key, s.value)}</b></span>
+            <span class="brpg-qual-pill q-${q.id}" style="border-color:${q.color}; color:${q.color};">${q.label}</span>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
   buildInspectModalHtml(prof) {
     const m = this.inspectModal;
-    let item = null;
+    let rawItem = null;
+    let shopDef = null;
     if (m.targetType === 'equipped') {
-      item = prof.equipped?.[m.slot] || null;
+      rawItem = prof.equipped?.[m.slot] || null;
+    } else if (m.targetType === 'shop') {
+      shopDef = BOSS_ITEM_TEMPLATE_MAP[m.shopId] || null;
+      rawItem = shopDef;
     } else {
-      item = (prof.inventory || []).find((it) => it?.uid === m.uid) || null;
+      rawItem = (prof.inventory || []).find((it) => it?.uid === m.uid) || null;
     }
 
-    const slotDef = EQUIP_SLOTS[item?.slot || m.slot] || EQUIP_SLOTS.weapon;
+    const slotDef = EQUIP_SLOTS[rawItem?.slot || m.slot] || EQUIP_SLOTS.weapon;
     const bagCandidates = (prof.inventory || []).filter((it) => it?.slot === slotDef.id);
 
-    if (!item) {
+    if (!rawItem) {
       return `
         <div id="brpg-modal-bg" class="brpg-modal-overlay">
-          <div class="brpg-panel brpg-modal-card">
+          <div class="brpg-panel brpg-modal-card vip-tooltip">
             <div class="brpg-modal-head">
               <strong>${slotDef.icon} Ô ${slotDef.name} (Đang Trống)</strong>
               <button id="brpg-modal-close" type="button" class="brpg-btn-ghost">✕</button>
             </div>
             ${
               bagCandidates.length === 0
-                ? `<p class="brpg-empty-mini">Chưa có ${slotDef.name} nào trong túi. Hãy đánh Boss để rơi đồ N/R hoặc mua SR/SSR trong Shop Boss Riêng!</p>`
+                ? `<p class="brpg-empty-mini">Chưa có ${slotDef.name} nào trong túi. Hãy đánh Boss để rơi đồ N/R hoặc ghé Shop Boss Riêng mua SR/SSR!</p>`
                 : `<div class="brpg-cand-list">
                     ${bagCandidates
-                      .map((c) => {
+                      .map((rawC) => {
+                        const c = hydrateBossItem(rawC);
                         const r = ITEM_RARITIES[c.rarity] || ITEM_RARITIES.N;
+                        const dCp = computeItemDeltaCombatPower(prof, c);
                         return `<div class="brpg-cand-row" style="border-color:${r.border};">
-                          <div>
+                          <img src="${c.icon}" alt="" class="brpg-cand-art" />
+                          <div style="flex:1; min-width:0;">
                             <strong style="color:${r.color};">[${c.rarity}] ${escapeHtml(c.name)} ${c.enhanceLevel > 0 ? `+${c.enhanceLevel}` : ''}</strong>
-                            <div>${STAT_LABELS[slotDef.mainStat].icon} +${formatStatValue(slotDef.mainStat, getItemEffectiveMainValue(c))}</div>
+                            <div>${STAT_LABELS[c.mainStat].icon} +${formatStatValue(c.mainStat, getItemEffectiveMainValue(c))} • <span style="color:#6ee7b7;">▲ +${fmtNum(dCp)} LC</span></div>
                           </div>
-                          <button type="button" class="brpg-btn-enter-boss sm" data-equip-uid="${c.uid}">⚔️ Mặc Ngay</button>
+                          <button type="button" class="brpg-btn-enter-boss sm" data-equip-uid="${c.uid}">⚔️ Mặc</button>
                         </div>`;
                       })
                       .join('')}
@@ -1075,54 +1201,190 @@ export class SuThiRealmUI {
       `;
     }
 
+    const item = hydrateBossItem(rawItem);
     const rar = ITEM_RARITIES[item.rarity] || ITEM_RARITIES.N;
     const enhCost = getEnhanceCost(item);
+    const reforgeCost = getReforgeCost(item);
     const salvageRew = getSalvageReward(item);
     const effMain = getItemEffectiveMainValue(item);
-    const currentEq = m.targetType === 'inventory' ? prof.equipped?.[item.slot] : null;
-    const diffVal = currentEq ? effMain - getItemEffectiveMainValue(currentEq) : null;
+    const effMain2 = getItemEffectiveMain2Value(item);
+    const mainLbl = STAT_LABELS[item.mainStat] || { icon: slotDef.icon, label: slotDef.mainLabel };
+    const main2Lbl = effMain2 ? STAT_LABELS[effMain2.key] : null;
+    const isOwned = m.targetType === 'equipped' || m.targetType === 'inventory';
+    const deltaCp = m.targetType === 'equipped' ? 0 : computeItemDeltaCombatPower(prof, item);
+
+    // Tính số món cùng Bộ đang mặc
+    const setDef = item.setId ? EQUIPMENT_SETS[item.setId] : null;
+    const statsNow = computeBossCharacterStats(prof);
+    const equippedSetCount = setDef ? statsNow.setCounts?.[setDef.id] || 0 : 0;
+
+    // So sánh dòng chính vs đồ đang mặc
+    const currentEq = m.targetType !== 'equipped' && prof.equipped?.[item.slot] ? hydrateBossItem(prof.equipped[item.slot]) : null;
+    const diffMain = currentEq && currentEq.mainStat === item.mainStat ? effMain - getItemEffectiveMainValue(currentEq) : null;
+
+    const pendingReforge = Array.isArray(rawItem.pendingReforge) && rawItem.pendingReforge.length > 0 ? rawItem.pendingReforge : null;
 
     return `
       <div id="brpg-modal-bg" class="brpg-modal-overlay">
-        <div class="brpg-panel brpg-modal-card" style="border-color:${rar.border}; box-shadow:0 0 28px ${rar.glow};">
-          <div class="brpg-modal-head">
-            <div>
-              <span style="color:${rar.color}; font-weight:900;">[${item.rarity} • ${rar.name}]</span>
-              <strong>${slotDef.icon} ${escapeHtml(item.name)} ${item.enhanceLevel > 0 ? `<span style="color:#fde047;">+${item.enhanceLevel}</span>` : ''}</strong>
+        <div class="brpg-panel brpg-modal-card vip-tooltip rarity-${item.rarity}" style="border-color:${rar.border}; box-shadow:0 0 34px ${rar.glow};">
+          <!-- HEADER PHÁT SÁNG THEO PHẨM CHẤT -->
+          <div class="brpg-tt-header" style="background:${rar.bg}; border-color:${rar.border};">
+            <img src="${item.icon}" alt="${escapeHtml(item.name)}" class="brpg-tt-art" />
+            <div class="brpg-tt-title-wrap">
+              <div class="brpg-tt-badges">
+                <span class="brpg-tt-rar" style="color:${rar.color};">[${item.rarity} • ${rar.name}]</span>
+                <span class="brpg-tt-slot">${slotDef.icon} ${slotDef.name}</span>
+                <span class="brpg-tt-enh">+${item.enhanceLevel} / +${item.maxEnhance}</span>
+              </div>
+              <strong class="brpg-tt-name" style="color:${rar.color};">${escapeHtml(item.name)}</strong>
+              ${
+                m.targetType !== 'equipped'
+                  ? `<div class="brpg-tt-cp-delta ${deltaCp >= 0 ? 'up' : 'down'}">
+                      ${deltaCp >= 0 ? `▲ +${fmtNum(deltaCp)}` : `▼ ${fmtNum(deltaCp)}`} Lực Chiến so với ô đang mặc
+                    </div>`
+                  : `<div class="brpg-tt-cp-delta eq">✓ ĐANG TRANG BỊ TRÊN NHÂN VẬT</div>`
+              }
             </div>
             <button id="brpg-modal-close" type="button" class="brpg-btn-ghost">✕</button>
           </div>
 
-          <div class="brpg-modal-stats">
-            <div class="main">
-              ${STAT_LABELS[slotDef.mainStat].icon} ${slotDef.mainLabel}:
-              <b>+${formatStatValue(slotDef.mainStat, effMain)}</b>
+          <!-- 1. DÒNG CHÍNH (1 HOẶC 2 DÒNG VỚI SSR) -->
+          <div class="brpg-tt-section">
+            <div class="brpg-tt-sec-title">CHỈ SỐ CHÍNH</div>
+            <div class="brpg-tt-main-line">
+              <span>${mainLbl.icon} ${mainLbl.label}: <b>+${formatStatValue(item.mainStat, effMain)}</b></span>
               ${
-                diffVal !== null
-                  ? `<span style="margin-left:8px; color:${diffVal >= 0 ? '#6ee7b7' : '#fca5a5'};">(${diffVal >= 0 ? '+' : ''}${formatStatValue(slotDef.mainStat, diffVal)} so với đồ đang mặc)</span>`
+                diffMain !== null
+                  ? `<small style="color:${diffMain >= 0 ? '#6ee7b7' : '#fca5a5'};">(${diffMain >= 0 ? '+' : ''}${formatStatValue(item.mainStat, diffMain)})</small>`
                   : ''
               }
             </div>
-            ${(item.substats || [])
-              .map((s) => `<div>• ${STAT_LABELS[s.key]?.icon || ''} ${STAT_LABELS[s.key]?.label || s.key}: <b>+${formatStatValue(s.key, s.value)}</b></div>`)
-              .join('')}
-            ${item.specialPassive ? `<div class="brpg-shop-passive" style="margin-top:8px;">${escapeHtml(item.specialPassive.label)}</div>` : ''}
-          </div>
-
-          <div class="brpg-modal-enh-box">
             ${
-              enhCost.isMax
-                ? `<div style="color:#fde047; font-weight:900;">👑 ĐÃ CƯỜNG HÓA TỐI ĐA (+15)</div>`
-                : `<div>🔨 Cường Hóa lên <strong>+${(item.enhanceLevel || 0) + 1}</strong> (Tỷ lệ: <b>${enhCost.successRate}%</b> — thất bại không mất đồ)</div>
-                   <button id="brpg-do-enhance" type="button" class="brpg-btn-enter-boss sm">
-                     🔨 Đập Đồ (${enhCost.stones} 💎 + ${enhCost.souls} 🔥)
-                   </button>`
+              effMain2 && main2Lbl
+                ? `<div class="brpg-tt-main-line ssr2">
+                    <span>${main2Lbl.icon} ${main2Lbl.label}: <b>+${formatStatValue(effMain2.key, effMain2.value)}</b></span>
+                    <small style="color:#fde047;">[Dòng Chính 2 SSR]</small>
+                  </div>`
+                : ''
             }
           </div>
 
+          <!-- 2. DÒNG PHỤ (4 PHẨM CHẤT TRẮNG / LAM / TÍM / VÀNG MAX) -->
+          <div class="brpg-tt-section">
+            <div class="brpg-tt-sec-title">DÒNG PHỤ (${(item.substats || []).length} DÒNG${m.targetType === 'shop' ? ' — MẪU THAM KHẢO' : ''})</div>
+            <div class="brpg-sub-list">
+              ${this.renderSubstatListHtml(item.substats || [])}
+            </div>
+          </div>
+
+          <!-- 3. KHUNG VÀNG NỘI TẠI ĐẶC BIỆT (CHỈ SSR) -->
+          ${
+            item.uniquePassive
+              ? `<div class="brpg-tt-passive-box">
+                  <div class="brpg-tt-passive-head">👑 NỘI TẠI THẦN BINH: ${escapeHtml(item.uniquePassive.name)}</div>
+                  <div>${escapeHtml(item.uniquePassive.label)}</div>
+                </div>`
+              : ''
+          }
+
+          <!-- 4. KHUNG THỨC TỈNH +10 / +15 (SR & SSR) -->
+          ${
+            item.awakening10 || item.awakening15
+              ? `<div class="brpg-tt-section">
+                  <div class="brpg-tt-sec-title">THỨC TỈNH CƯỜNG HÓA</div>
+                  ${
+                    item.awakening10
+                      ? `<div class="brpg-awake-row ${item.enhanceLevel >= 10 ? 'unlocked' : 'locked'}">
+                          ${item.enhanceLevel >= 10 ? '🔥' : '🔒'} ${escapeHtml(item.awakening10.label)}
+                        </div>`
+                      : ''
+                  }
+                  ${
+                    item.awakening15
+                      ? `<div class="brpg-awake-row ${item.enhanceLevel >= 15 ? 'unlocked' : 'locked'}">
+                          ${item.enhanceLevel >= 15 ? '👑' : '🔒'} ${escapeHtml(item.awakening15.label)}
+                        </div>`
+                      : ''
+                  }
+                </div>`
+              : ''
+          }
+
+          <!-- 5. HIỆU ỨNG BỘ TRANG BỊ (2/4/6 MÓN — HIGHLIGHT XANH LÁ KHI KÍCH HOẠT) -->
+          ${
+            setDef
+              ? `<div class="brpg-tt-set-box" style="border-color:${setDef.color};">
+                  <div class="brpg-tt-set-head" style="color:${setDef.color};">
+                    ${setDef.icon} BỘ ${setDef.name.toUpperCase()} (${equippedSetCount}/6 MÓN ĐANG MẶC)
+                  </div>
+                  ${[2, 4, 6]
+                    .map((req) => {
+                      const active = equippedSetCount >= req;
+                      return `<div class="brpg-tt-set-tier ${active ? 'active' : ''}">
+                        <span>${active ? '✅' : '○'}</span>
+                        <span>${escapeHtml(setDef.bonuses[req].label)}</span>
+                      </div>`;
+                    })
+                    .join('')}
+                </div>`
+              : ''
+          }
+
+          <!-- 6. CƯỜNG HÓA & TẨY LUYỆN DÒNG PHỤ (NẾU LÀ ĐỒ ĐANG SỞ HỮU) -->
+          ${
+            isOwned
+              ? `<div class="brpg-modal-enh-box">
+                  ${
+                    enhCost.isMax
+                      ? `<div style="color:#fde047; font-weight:900;">👑 ĐÃ CƯỜNG HÓA TỐI ĐA (+${enhCost.maxEnhance} bậc ${item.rarity})</div>`
+                      : `<div class="brpg-enh-line">
+                          <span>🔨 Cường Hóa <strong>+${item.enhanceLevel} → +${item.enhanceLevel + 1}</strong> (Tỷ lệ: <b>${enhCost.successRate}%</b>)</span>
+                          <button id="brpg-do-enhance" type="button" class="brpg-btn-enter-boss sm">
+                            🔨 Đập (${enhCost.stones}💎 + ${enhCost.souls}🔥)
+                          </button>
+                         </div>`
+                  }
+
+                  ${
+                    reforgeCost.allowed
+                      ? pendingReforge
+                        ? `<div class="brpg-reforge-compare">
+                            <div class="brpg-reforge-title">🔮 SO SÁNH KẾT QUẢ TẨY LUYỆN DÒNG PHỤ</div>
+                            <div class="brpg-reforge-cols">
+                              <div class="brpg-rf-col old">
+                                <div class="brpg-rf-head">DÒNG CŨ</div>
+                                ${this.renderSubstatListHtml(item.substats || [])}
+                              </div>
+                              <div class="brpg-rf-col new">
+                                <div class="brpg-rf-head">DÒNG MỚI</div>
+                                ${this.renderSubstatListHtml(pendingReforge)}
+                              </div>
+                            </div>
+                            <div class="brpg-rf-actions">
+                              <button id="brpg-rf-keep" type="button" class="brpg-btn-ghost">↩️ Giữ Cũ</button>
+                              <button id="brpg-rf-accept" type="button" class="brpg-btn-enter-boss sm">✅ Lấy Mới</button>
+                            </div>
+                          </div>`
+                        : `<div class="brpg-enh-line reforge">
+                            <span>🔮 Tẩy Luyện Dòng Phụ (Roll Trắng/Lam/Tím/Vàng MAX — Giữ Cũ nếu không ưng)</span>
+                            <button id="brpg-do-reforge" type="button" class="brpg-btn-shop-cta sm">
+                              🔮 Tẩy (${reforgeCost.stones}💎 + ${reforgeCost.souls}🔥)
+                            </button>
+                           </div>`
+                      : ''
+                  }
+                </div>`
+              : ''
+          }
+
+          <!-- 7. CHÂN MODAL: MẶC / THÁO / TÁCH ĐỒ / MUA SHOP -->
           <div class="brpg-modal-foot">
             ${
-              m.targetType === 'equipped'
+              m.targetType === 'shop' && shopDef
+                ? `<button type="button" class="brpg-btn-enter-boss sm" style="flex:1;" data-buy-shop="${shopDef.shopId || shopDef.templateId}">
+                    🔥 Mua Ngay (${fmtNum(shopDef.priceSouls)} Hồn Boss)
+                   </button>`
+                : m.targetType === 'equipped'
                 ? `<button id="brpg-do-unequip" type="button" class="brpg-btn-ghost">⬇️ Tháo Vào Túi</button>`
                 : `<button type="button" class="brpg-btn-enter-boss sm" data-equip-uid="${item.uid}">⚔️ Trang Bị</button>
                    <button id="brpg-do-salvage" type="button" class="brpg-btn-ghost">♻️ Tách (+${salvageRew.bossSouls}🔥 +${salvageRew.enhanceStones}💎)</button>`
@@ -1131,14 +1393,20 @@ export class SuThiRealmUI {
 
           ${
             m.targetType === 'equipped' && bagCandidates.length > 0
-              ? `<div class="brpg-divider-title" style="margin-top:12px;">ĐỒ CÙNG Ô TRONG TÚI (${bagCandidates.length})</div>
+              ? `<div class="brpg-divider-title" style="margin-top:6px;">ĐỔI NHANH ĐỒ CÙNG Ô (${bagCandidates.length})</div>
                  <div class="brpg-cand-list">
                   ${bagCandidates
                     .slice(0, 6)
-                    .map((c) => {
+                    .map((rawC) => {
+                      const c = hydrateBossItem(rawC);
                       const cr = ITEM_RARITIES[c.rarity] || ITEM_RARITIES.N;
+                      const dCp = computeItemDeltaCombatPower(prof, c);
                       return `<div class="brpg-cand-row" style="border-color:${cr.border};">
-                        <span style="color:${cr.color};">[${c.rarity}] ${escapeHtml(c.name)} ${c.enhanceLevel > 0 ? `+${c.enhanceLevel}` : ''} (+${formatStatValue(slotDef.mainStat, getItemEffectiveMainValue(c))})</span>
+                        <img src="${c.icon}" alt="" class="brpg-cand-art" />
+                        <div style="flex:1; min-width:0;">
+                          <div style="color:${cr.color}; font-weight:800;">[${c.rarity}] ${escapeHtml(c.name)} ${c.enhanceLevel > 0 ? `+${c.enhanceLevel}` : ''}</div>
+                          <div style="font-size:11px; color:${dCp >= 0 ? '#6ee7b7' : '#fca5a5'};">${dCp >= 0 ? `▲ +${fmtNum(dCp)}` : `▼ ${fmtNum(dCp)}`} LC</div>
+                        </div>
                         <button type="button" class="brpg-btn-enter-boss sm" data-equip-uid="${c.uid}">Đổi</button>
                       </div>`;
                     })
@@ -1217,12 +1485,39 @@ export class SuThiRealmUI {
       });
     });
 
+    this.mountEl.querySelectorAll('[data-shop-slot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audioManager.play('click');
+        this.shopSlotFilter = btn.dataset.shopSlot;
+        this.renderHubView();
+      });
+    });
+
+    this.mountEl.querySelectorAll('[data-shop-set]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audioManager.play('click');
+        this.shopSetFilter = btn.dataset.shopSet;
+        this.renderHubView();
+      });
+    });
+
+    this.mountEl.querySelectorAll('[data-inspect-shop]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audioManager.play('click');
+        this.inspectModal = { targetType: 'shop', slot: null, uid: null, shopId: btn.dataset.inspectShop };
+        this.renderHubView();
+      });
+    });
+
     this.mountEl.querySelectorAll('[data-up-skill]').forEach((btn) => {
       btn.addEventListener('click', () => this.handleUpgradeSkill(btn.dataset.upSkill));
     });
 
     this.mountEl.querySelectorAll('[data-buy-shop]').forEach((btn) => {
-      btn.addEventListener('click', () => this.handleBuyShopItem(btn.dataset.buyShop));
+      btn.addEventListener('click', () => {
+        this.inspectModal = null;
+        this.handleBuyShopItem(btn.dataset.buyShop);
+      });
     });
 
     // Modal Inspect events
@@ -1244,6 +1539,15 @@ export class SuThiRealmUI {
     });
     this.mountEl.querySelector('#brpg-do-enhance')?.addEventListener('click', () => {
       if (this.inspectModal) this.handleEnhanceItem(this.inspectModal);
+    });
+    this.mountEl.querySelector('#brpg-do-reforge')?.addEventListener('click', () => {
+      if (this.inspectModal) this.handleReforgeItem(this.inspectModal);
+    });
+    this.mountEl.querySelector('#brpg-rf-keep')?.addEventListener('click', () => {
+      if (this.inspectModal) this.handleCommitReforge(this.inspectModal, false);
+    });
+    this.mountEl.querySelector('#brpg-rf-accept')?.addEventListener('click', () => {
+      if (this.inspectModal) this.handleCommitReforge(this.inspectModal, true);
     });
     this.mountEl.querySelector('#brpg-do-salvage')?.addEventListener('click', () => {
       if (this.inspectModal?.uid) this.handleSalvage({ uid: this.inspectModal.uid });
@@ -1402,17 +1706,36 @@ export class SuThiRealmUI {
       onComboChange: (count) => this.updateComboBadge(count),
       onPerfectDodge: async (aoeId) => {
         audioManager.play('bat_quai');
-        this.showCenterCallout('⚡ NÉ HOÀN HẢO! +30 NỘ!', 'buff');
         const res = await this.handlers.onPerfectDodge3D?.(aoeId);
+        if (res?.bootsSuperCrit) {
+          this.showCenterCallout('🥾 THẦN HÀI PHẢN KÍCH! +50 NỘ & ĐÒN KẾ +250% ST BẠO!', 'buff');
+        } else {
+          this.showCenterCallout('⚡ NÉ HOÀN HẢO! +30 NỘ!', 'buff');
+        }
         if (res?.ok && res.combat && this.state) {
           this.state.combat = res.combat;
           this.updateBattleHudDom();
         }
       },
       onAoeHit: async (aoeId) => {
-        audioManager.play('thien_thach');
-        this.localStunUntilMs = Date.now() + 2600;
         const res = await this.handlers.onAoeStun3D?.(aoeId);
+        if (res?.blockedByBell) {
+          audioManager.play('bat_quai');
+          this.localStunUntilMs = 0;
+          if (this.arena25d) this.arena25d.stunTimeLeft = 0;
+          this.showCenterCallout('🔔 ĐÔNG HOÀNG KIM CHUNG CHẶN SẠCH AOE!', 'buff');
+        } else if (res?.autoDodged || res?.immuneStun) {
+          audioManager.play('cong_khong_gian');
+          this.localStunUntilMs = 0;
+          if (this.arena25d) this.arena25d.stunTimeLeft = 0;
+          this.showCenterCallout(
+            res.autoDodged ? '💨 NÉ TRÁNH TỰ ĐỘNG!' : '👑 MIỄN NHIỄM CHOÁNG!',
+            'buff'
+          );
+        } else {
+          audioManager.play('thien_thach');
+          this.localStunUntilMs = Date.now() + (res?.stunMs || 2400);
+        }
         if (res?.ok && res.combat && this.state) {
           this.state.combat = res.combat;
           this.syncBossTimersFromState(null, res.combat);
@@ -1705,21 +2028,28 @@ export class SuThiRealmUI {
                     <span>💎 +${fmtNum(myLoot.enhanceStones)} Đá CH</span>
                   </div>
                   ${
+                    myLoot.helmLootBonus
+                      ? `<div class="brpg-helm-bonus-tag">👑 Nội tại Thần Khôi SSR: Đã cộng thêm +15% Hồn Boss & +20% EXP!</div>`
+                      : ''
+                  }
+                  ${
                     (myLoot.levelsGained || 0) > 0
                       ? `<div class="brpg-levelup-banner">🎉 LÊN CẤP! Đạt Lv.${myLoot.newLevel} (+${myLoot.levelsGained} 📘 Sách Kỹ Năng)</div>`
                       : ''
                   }
-                  <div class="brpg-loot-drops-title">🎁 TRANG BỊ RƠI TỪ BOSS (CHỈ N / R):</div>
+                  <div class="brpg-loot-drops-title">🎁 TRANG BỊ RƠI TỪ BOSS (CHỈ TRONG 60 MÓN N / R):</div>
                   <div class="brpg-loot-drops-grid">
                     ${drops
-                      .map((it) => {
+                      .map((rawIt) => {
+                        const it = hydrateBossItem(rawIt);
                         const r = ITEM_RARITIES[it.rarity] || ITEM_RARITIES.N;
-                        const s = EQUIP_SLOTS[it.slot] || EQUIP_SLOTS.weapon;
+                        const stLbl = STAT_LABELS[it.mainStat] || { icon: '⚔️' };
                         return `
                         <div class="brpg-drop-pill" style="border-color:${r.border}; background:${r.bg}; box-shadow:0 0 14px ${r.glow};">
+                          <img src="${it.icon}" alt="" class="brpg-drop-art" />
                           <span style="color:${r.color}; font-weight:900;">[${it.rarity}]</span>
-                          <span>${s.icon} ${escapeHtml(it.name)}</span>
-                          <small>${STAT_LABELS[s.mainStat].icon} +${formatStatValue(s.mainStat, it.mainValue)}</small>
+                          <span style="flex:1; text-align:left;">${escapeHtml(it.name)}</span>
+                          <small>${stLbl.icon} +${formatStatValue(it.mainStat, it.mainValue)}</small>
                         </div>
                       `;
                       })

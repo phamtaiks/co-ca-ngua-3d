@@ -1,9 +1,19 @@
 /**
- * shared/bossItems.js — Hệ thống Trang Bị 6 Ô, Phẩm Chất N/R/SR/SSR, Cường Hóa +0..+15,
- * Tách Đồ, Quy Tắc Drop Nghiêm Ngặt (Boss CHỈ rơi N 70% / R 30%) và Shop Boss Riêng (100% Hồn Boss).
+ * shared/bossItems.js — Hệ thống 120 Trang Bị RPG Chuyên Sâu (N / R / SR / SSR),
+ * 5 Bộ Trang Bị (Set 2/4/6), 30 Nội Tại Thần Binh SSR, Thức Tỉnh +10/+15,
+ * Tẩy Luyện Dòng Phụ (4 phẩm chất Trắng/Lam/Tím/Vàng MAX),
+ * Quy Tắc Drop Nghiêm Ngặt (Boss CHỈ rơi 60 món N 70% / R 30%)
+ * và Shop Boss Riêng (30 món SR + 30 Thần Binh SSR + Vật Phẩm, 100% Hồn Boss).
  */
 
 import { BOSS_CLASSES, getBaseClassStatsAtLevel } from './bossClasses.js';
+
+export const MAX_ENHANCE_BY_RARITY = {
+  N: 5,
+  R: 9,
+  SR: 12,
+  SSR: 15,
+};
 
 export const MAX_ENHANCE_LEVEL = 15;
 
@@ -11,9 +21,9 @@ export const EQUIP_SLOTS = {
   weapon: { id: 'weapon', name: 'Vũ Khí', icon: '⚔️', mainStat: 'atk', mainLabel: 'Tấn Công', side: 'left' },
   helmet: { id: 'helmet', name: 'Mũ / Khôi', icon: '🪖', mainStat: 'hp', mainLabel: 'Sinh Lực', side: 'left' },
   armor: { id: 'armor', name: 'Áo Giáp', icon: '🛡️', mainStat: 'def', mainLabel: 'Phòng Thủ', side: 'left' },
-  boots: { id: 'boots', name: 'Giày / Hài', icon: '🥾', mainStat: 'aspd', mainLabel: 'Tốc Đánh', side: 'right' },
+  boots: { id: 'boots', name: 'Giày / Hài', icon: '🥾', mainStat: 'aspdPct', mainLabel: 'Tốc Đánh', side: 'right' },
   ring: { id: 'ring', name: 'Nhẫn', icon: '💍', mainStat: 'critRate', mainLabel: 'Bạo Kích', side: 'right' },
-  artifact: { id: 'artifact', name: 'Pháp Bảo', icon: '🔮', mainStat: 'critDmg', mainLabel: 'ST Bạo', side: 'right' },
+  artifact: { id: 'artifact', name: 'Pháp Bảo', icon: '🔮', mainStat: 'armorPen', mainLabel: 'Xuyên Giáp', side: 'right' },
 };
 
 export const EQUIP_SLOT_LIST = Object.values(EQUIP_SLOTS);
@@ -23,51 +33,58 @@ export const ITEM_RARITIES = {
   N: {
     id: 'N',
     name: 'Thường',
-    color: '#9ca3af',
+    color: '#cbd5e1',
     border: '#6b7280',
-    bg: 'linear-gradient(135deg, rgba(55,65,81,0.75), rgba(17,24,39,0.92))',
+    bg: 'linear-gradient(135deg, rgba(55,65,81,0.8), rgba(17,24,39,0.95))',
     glow: 'rgba(156, 163, 175, 0.35)',
-    mainMult: 1.0,
+    maxEnhance: 5,
     subCount: 1,
-    salvageSouls: 18,
-    salvageStones: 2,
+    salvageSouls: 20,
+    salvageStones: 3,
   },
   R: {
     id: 'R',
     name: 'Hiếm',
     color: '#38bdf8',
     border: '#0ea5e9',
-    bg: 'linear-gradient(135deg, rgba(12,74,110,0.85), rgba(15,23,42,0.94))',
-    glow: 'rgba(56, 189, 248, 0.5)',
-    mainMult: 1.55,
+    bg: 'linear-gradient(135deg, rgba(12,74,110,0.88), rgba(15,23,42,0.96))',
+    glow: 'rgba(56, 189, 248, 0.55)',
+    maxEnhance: 9,
     subCount: 2,
-    salvageSouls: 48,
-    salvageStones: 6,
+    salvageSouls: 55,
+    salvageStones: 7,
   },
   SR: {
     id: 'SR',
     name: 'Sử Thi',
     color: '#c084fc',
     border: '#a855f7',
-    bg: 'linear-gradient(135deg, rgba(88,28,135,0.88), rgba(24,10,44,0.95))',
-    glow: 'rgba(168, 85, 247, 0.68)',
-    mainMult: 2.35,
+    bg: 'linear-gradient(135deg, rgba(88,28,135,0.9), rgba(24,10,44,0.96))',
+    glow: 'rgba(168, 85, 247, 0.72)',
+    maxEnhance: 12,
     subCount: 3,
-    salvageSouls: 165,
-    salvageStones: 18,
+    salvageSouls: 180,
+    salvageStones: 22,
   },
   SSR: {
     id: 'SSR',
     name: 'Truyền Thuyết',
     color: '#fde047',
     border: '#f59e0b',
-    bg: 'linear-gradient(135deg, rgba(146,64,14,0.9), rgba(45,14,8,0.96))',
-    glow: 'rgba(245, 158, 11, 0.85)',
-    mainMult: 3.45,
+    bg: 'linear-gradient(135deg, rgba(146,64,14,0.92), rgba(45,14,8,0.97))',
+    glow: 'rgba(245, 158, 11, 0.88)',
+    maxEnhance: 15,
     subCount: 4,
-    salvageSouls: 480,
-    salvageStones: 55,
+    salvageSouls: 550,
+    salvageStones: 65,
   },
+};
+
+export const SUBSTAT_QUALITIES = {
+  white: { id: 'white', label: 'Thường', color: '#d1d5db', mult: 0.78 },
+  blue: { id: 'blue', label: 'Tốt', color: '#38bdf8', mult: 0.94 },
+  purple: { id: 'purple', label: 'Hiếm', color: '#c084fc', mult: 1.12 },
+  gold: { id: 'gold', label: 'MAX', color: '#fde047', mult: 1.32 },
 };
 
 export const STAT_LABELS = {
@@ -77,258 +94,698 @@ export const STAT_LABELS = {
   critRate: { label: 'Bạo Kích', icon: '💥', suffix: '%' },
   critDmg: { label: 'ST Bạo', icon: '🔥', suffix: '%' },
   aspd: { label: 'Tốc Đánh', icon: '⚡', suffix: '' },
+  aspdPct: { label: 'Tốc Đánh', icon: '⚡', suffix: '%' },
   armorPen: { label: 'Xuyên Giáp', icon: '🔱', suffix: '%' },
+  cdr: { label: 'Giảm Hồi Chiêu', icon: '⏱️', suffix: '%' },
+  dmgReduction: { label: 'Giảm Sát Thương', icon: '💠', suffix: '%' },
+  dodgeRate: { label: 'Né Tránh', icon: '💨', suffix: '%' },
+  rageGain: { label: 'Tốc Độ Tích Nộ', icon: '🌀', suffix: '%' },
+  lifesteal: { label: 'Hút Máu', icon: '🩸', suffix: '%' },
+  bossDmgPct: { label: 'ST Lên Boss', icon: '🐉', suffix: '%' },
+  armorBreakPct: { label: 'Phá Giáp Boss', icon: '💥', suffix: '%' },
+  ultiDmgPct: { label: 'ST Tuyệt Kỹ', icon: '👑', suffix: '%' },
 };
 
-const BASE_MAIN_BY_SLOT = {
-  weapon: 240,
-  helmet: 1550,
-  armor: 145,
-  boots: 0.08,
-  ring: 5.5,
-  artifact: 18,
+// ===== 5 BỘ TRANG BỊ VIP (ÁP DỤNG CHO 30 MÓN SR & 30 THẦN TRANG SSR — KÍCH BỘ 2 / 4 / 6 MÓN) =====
+export const EQUIPMENT_SETS = {
+  set_1: {
+    id: 'set_1',
+    col: 1,
+    name: 'Phần Thiên Long Đế',
+    shortName: 'Phần Thiên',
+    theme: 'Hỏa Long • Phần Thiên',
+    icon: '🔥',
+    color: '#f97316',
+    bonuses: {
+      2: {
+        label: 'Bộ 2: +20% Tấn Công & +15% Phá Giáp Boss',
+        atkPct: 20,
+        armorBreakPct: 15,
+      },
+      4: {
+        label: 'Bộ 4: Đòn đánh gây Thiêu Đốt 4% Công/giây (tối đa 5 tầng)',
+        procId: 'set1_burn',
+      },
+      6: {
+        label: 'Bộ 6: Đủ 5 tầng Thiêu Đốt tự giáng Thiên Thạch Hỏa Long nổ 450% Công (hồi 4s)',
+        procId: 'set1_meteor',
+      },
+    },
+  },
+  set_2: {
+    id: 'set_2',
+    col: 2,
+    name: 'Cửu Tiêu Lôi Thần',
+    shortName: 'Cửu Tiêu',
+    theme: 'Thiên Lôi • Cửu Tiêu',
+    icon: '⚡',
+    color: '#38bdf8',
+    bonuses: {
+      2: {
+        label: 'Bộ 2: +22% Tốc Đánh & +10% Bạo Kích',
+        aspdPct: 22,
+        critRate: 10,
+      },
+      4: {
+        label: 'Bộ 4: Mỗi 4 đòn kích hoạt Sét Dây Chuyền 180% Công (100% Bạo Kích)',
+        procId: 'set2_chain_lightning',
+      },
+      6: {
+        label: 'Bộ 6: Chiêu 1 / Tuyệt Kỹ mở Lôi Vực 6s (+35% Tốc Đánh & tia sét giật liên tục)',
+        procId: 'set2_thunder_domain',
+      },
+    },
+  },
+  set_3: {
+    id: 'set_3',
+    col: 3,
+    name: 'Thái Cổ Thần Hoàng',
+    shortName: 'Thần Hoàng',
+    theme: 'Xích Long • Thần Hoàng',
+    icon: '🦅',
+    color: '#ef4444',
+    bonuses: {
+      2: {
+        label: 'Bộ 2: +25% Xuyên Giáp & +20% Sinh Lực',
+        armorPen: 25,
+        hpPct: 20,
+      },
+      4: {
+        label: 'Bộ 4: +45% Sát Thương khi Boss đang Vỡ Giáp',
+        procId: 'set3_broken_amp',
+        brokenBonusPct: 45,
+      },
+      6: {
+        label: 'Bộ 6: Khi Boss Vỡ Giáp lập tức hồi Chiêu 1 + hồi 50 Nộ + tăng 30% ST trong 8s',
+        procId: 'set3_break_reset',
+      },
+    },
+  },
+  set_4: {
+    id: 'set_4',
+    col: 4,
+    name: 'Vô Ảnh Ma Đế',
+    shortName: 'Vô Ảnh',
+    theme: 'U Minh • Ma Đế',
+    icon: '🌑',
+    color: '#a855f7',
+    bonuses: {
+      2: {
+        label: 'Bộ 2: +18% Bạo Kích & +40% ST Bạo',
+        critRate: 18,
+        critDmg: 40,
+      },
+      4: {
+        label: 'Bộ 4: Bạo Kích có 25% gọi Phân Thân Bóng Đêm chém thêm 160% Công',
+        procId: 'set4_shadow_clone',
+      },
+      6: {
+        label: 'Bộ 6: Boss dưới 40% HP: +30% Sát Thương Kết Liễu & +15% Hút Máu',
+        procId: 'set4_execute',
+        lifesteal: 15,
+      },
+    },
+  },
+  set_5: {
+    id: 'set_5',
+    col: 5,
+    name: 'Hỗn Nguyên Tiên Tôn',
+    shortName: 'Hỗn Nguyên',
+    theme: 'Thanh Ngọc • Tiên Tôn',
+    icon: '💎',
+    color: '#10b981',
+    bonuses: {
+      2: {
+        label: 'Bộ 2: +30% Tốc Độ Tích Nộ & +15% Giảm Hồi Chiêu',
+        rageGain: 30,
+        cdr: 15,
+      },
+      4: {
+        label: 'Bộ 4: +50% Sát Thương Tuyệt Kỹ (Ulti)',
+        ultiDmgPct: 50,
+      },
+      6: {
+        label: 'Bộ 6: Sau Tuyệt Kỹ triệu hồi 3 Kiếm Tiên Hộ Thân bắn 10s (85% Công/s mỗi thanh) + hoàn 25% Nộ',
+        procId: 'set5_immortal_swords',
+      },
+    },
+  },
 };
 
-const SUBSTAT_POOL = [
-  { key: 'atk', base: 46 },
-  { key: 'hp', base: 360 },
-  { key: 'def', base: 34 },
-  { key: 'critRate', base: 2.4 },
-  { key: 'critDmg', base: 6.5 },
-  { key: 'aspd', base: 0.03 },
-  { key: 'armorPen', base: 3.0 },
-];
+export const EQUIPMENT_SET_LIST = Object.values(EQUIPMENT_SETS);
 
-const DROP_NAMES = {
-  N: {
-    weapon: ['Trường Kiếm Thép Đen', 'Chiến Thương Rèn Thô', 'Cung Gỗ Dung Nham', 'Đoản Kiếm Hắc Thiết'],
-    helmet: ['Khôi Sắt Chiến Binh', 'Mũ Trùm Du Hiệp', 'Trâm Ngọc Hộ Thân'],
-    armor: ['Giáp Xích Hắc Diện', 'Áo Da Hỏa Thú', 'Đạo Bào Đá Cứng'],
-    boots: ['Hài Chiến Thép Đen', 'Ủng Hành Quân Nhanh', 'Hài Vải Luyện Khí'],
-    ring: ['Nhẫn Đá Dung Nham', 'Nhẫn Đồng Cổ', 'Nhẫn Bạc Hộ Mệnh'],
-    artifact: ['Ngọc Bội Hỏa Tinh', 'Ấn Đá Cổ Xưa', 'Bùa Luyện Công'],
+// ===== CHỈ SỐ GỐC THEO 6 Ô & 4 BẬC (Ở +0) =====
+const BASE_MAIN_TABLE = {
+  weapon: { stat: 'atk', N: 80, R: 180, SR: 420, SSR: 950, ssrMain2: { key: 'critRate', value: 12 } },
+  helmet: { stat: 'hp', N: 450, R: 1100, SR: 2600, SSR: 6000, ssrMain2: { key: 'cdr', value: 10 } },
+  armor: { stat: 'def', N: 60, R: 145, SR: 340, SSR: 780, ssrMain2: { key: 'dmgReduction', value: 12 } },
+  boots: { stat: 'aspdPct', N: 5, R: 10, SR: 18, SSR: 30, ssrMain2: { key: 'dodgeRate', value: 12 } },
+  ring: { stat: 'critRate', N: 3, R: 7, SR: 13, SSR: 22, ssrMain2: { key: 'critDmg', value: 45 } },
+  artifact: { stat: 'armorPen', N: 4, R: 9, SR: 16, SSR: 28, ssrMain2: { key: 'rageGain', value: 30 } },
+};
+
+// Dòng Thức Tỉnh ở +10 (SR & SSR) và +15 (SSR)
+export const AWAKENING_TABLE = {
+  weapon: {
+    10: { key: 'atkPct', value: 15, label: 'Thức Tỉnh +10: +15% Tấn Công tổng' },
+    15: { key: 'bossDmgPct', value: 25, label: 'Thức Tỉnh +15: +25% Sát Thương Lên Boss' },
   },
-  R: {
-    weapon: ['Hỏa Diệm Trọng Kiếm', 'Lôi Quang Tinh Cung', 'Huyết Long Chiến Thương', 'Tử Ảnh Song Nhận'],
-    helmet: ['Long Văn Chiến Khôi', 'Mũ Trùm Lôi Ảnh', 'Quán Miện Thanh Ngọc'],
-    armor: ['Hắc Long Lân Giáp', 'Áo Choàng Bão Tố', 'Tiên Vân Hộ Tâm Giáp'],
-    boots: ['Tật Phong Chiến Hài', 'Hài Đạp Hỏa', 'Bộ Pháp Lôi Điện'],
-    ring: ['Nhẫn Long Huyết', 'Nhẫn Tinh Lôi', 'Nhẫn Hư Không'],
-    artifact: ['Hỏa Châu Cửu Chuyển', 'Lôi Ấn Cổ Thần', 'Ngọc Bát Quái Linh'],
+  helmet: {
+    10: { key: 'hpPct', value: 18, label: 'Thức Tỉnh +10: +18% Sinh Lực tổng' },
+    15: { key: 'cdr', value: 15, label: 'Thức Tỉnh +15: +15% Giảm Hồi Chiêu' },
+  },
+  armor: {
+    10: { key: 'bossDmgPct', value: 12, label: 'Thức Tỉnh +10: +12% Sát Thương Lên Boss' },
+    15: { key: 'atkPct', value: 20, label: 'Thức Tỉnh +15: +20% Tấn Công tổng' },
+  },
+  boots: {
+    10: { key: 'aspdPct', value: 12, label: 'Thức Tỉnh +10: +12% Tốc Đánh' },
+    15: { key: 'critRate', value: 16, label: 'Thức Tỉnh +15: +16% Bạo Kích' },
+  },
+  ring: {
+    10: { key: 'critDmg', value: 28, label: 'Thức Tỉnh +10: +28% ST Bạo' },
+    15: { key: 'critDmg', value: 52, label: 'Thức Tỉnh +15: +52% ST Bạo' },
+  },
+  artifact: {
+    10: { key: 'armorPen', value: 15, label: 'Thức Tỉnh +10: +15% Xuyên Giáp' },
+    15: { key: 'ultiDmgPct', value: 35, label: 'Thức Tỉnh +15: +35% Sát Thương Tuyệt Kỹ' },
   },
 };
 
-// ===== SHOP BOSS RIÊNG: 6 MÓN SR + 6 THẦN BINH SSR + VẬT PHẨM (100% HỒN BOSS) =====
-export const BOSS_SHOP_SR_ITEMS = [
-  {
-    shopId: 'sr_weapon',
-    slot: 'weapon',
-    rarity: 'SR',
-    name: 'Phần Viêm Long Nha Kiếm',
-    priceSouls: 380,
-    setKey: 'sr_hellfire',
-    mainValue: Math.round(BASE_MAIN_BY_SLOT.weapon * ITEM_RARITIES.SR.mainMult),
-    substats: [
-      { key: 'critRate', value: 5.5 },
-      { key: 'critDmg', value: 16 },
-      { key: 'armorPen', value: 7 },
+// ===== 120 TÊN TIẾNG VIỆT ĐỘC NHẤT KHỚP 6 SPRITE SHEET (5 CỘT × 4 HÀNG × 6 Ô) =====
+const ITEM_NAMES_120 = {
+  weapon: {
+    N: [
+      'Đoản Kiếm Thép Rèn',
+      'Trường Cung Gỗ Sồi',
+      'Thiết Thương Tân Binh',
+      'Chủy Thủ Hắc Thiết',
+      'Quyền Sáo Da Thô',
+    ],
+    R: [
+      'Hàn Thiết Bạc Kiếm',
+      'Băng Tinh Liệp Cung',
+      'Huyền Thiết Chiến Kích',
+      'Ám Phong Song Nhận',
+      'Thanh Linh Ngọc Kiếm',
+    ],
+    SR: [
+      'Huyết Diễm Ma Kiếm',
+      'Tử Lôi Liệt Cung',
+      'Xích Long Huyết Thương',
+      'U Minh Tử Song Đao',
+      'Hắc Diện Dung Nham Quyền',
+    ],
+    SSR: [
+      'Phần Thiên Long Đế Kiếm',
+      'Cửu Tiêu Lôi Thần Cung',
+      'Thái Cổ Thần Hoàng Thương',
+      'Vô Ảnh Nhật Thực Song Nhận',
+      'Hỗn Nguyên Vạn Kiếm Tiên',
     ],
   },
-  {
-    shopId: 'sr_helmet',
-    slot: 'helmet',
-    rarity: 'SR',
-    name: 'Địa Ngục Ma Long Khôi',
-    priceSouls: 320,
-    setKey: 'sr_hellfire',
-    mainValue: Math.round(BASE_MAIN_BY_SLOT.helmet * ITEM_RARITIES.SR.mainMult),
-    substats: [
-      { key: 'def', value: 85 },
-      { key: 'atk', value: 110 },
-      { key: 'critRate', value: 4.0 },
+  helmet: {
+    N: [
+      'Mũ Trùm Vải Thô',
+      'Thiết Mão Bộ Binh',
+      'Khăn Chiến Luyện Khí',
+      'Đồng Khôi Cổ Điển',
+      'Bì Khôi Đinh Tán',
+    ],
+    R: [
+      'Ngân Thiết Kỵ Sĩ Khôi',
+      'Mũ Trùm Du Hiệp Lam',
+      'Nguyệt Ảnh Tinh Miện',
+      'Bạch Vũ Chiến Thần Khôi',
+      'Thanh Ngọc Đạo Quan',
+    ],
+    SR: [
+      'Hắc Giác Ma Long Khôi',
+      'Tử Điện U Linh Mão',
+      'Xích Long Lân Khôi',
+      'Vô Ảnh Thích Khách Diện',
+      'Bích Liên Tiên Tôn Quan',
+    ],
+    SSR: [
+      'Phần Thiên Viêm Đế Khôi',
+      'Cửu Tiêu Lôi Dực Chiến Khôi',
+      'Thái Cổ Thần Hoàng Miện',
+      'Vô Ảnh Ma Đế Vương Miện',
+      'Hỗn Nguyên Ngọc Đế Bình Thiên',
     ],
   },
-  {
-    shopId: 'sr_armor',
-    slot: 'armor',
-    rarity: 'SR',
-    name: 'Hắc Diệm Long Lân Giáp',
-    priceSouls: 340,
-    setKey: 'sr_hellfire',
-    mainValue: Math.round(BASE_MAIN_BY_SLOT.armor * ITEM_RARITIES.SR.mainMult),
-    substats: [
-      { key: 'hp', value: 1150 },
-      { key: 'atk', value: 105 },
-      { key: 'armorPen', value: 6 },
+  armor: {
+    N: [
+      'Bố Y Luyện Võ',
+      'Bì Giáp Săn Bắn',
+      'Tỏa Tử Thiết Giáp',
+      'Võ Phục Khởi Nguyên',
+      'Hộ Tâm Giáp Rỉ Sét',
+    ],
+    R: [
+      'Bạch Ngân Thánh Kỵ Giáp',
+      'Du Hiệp Lôi Văn Y',
+      'Hải Phong Chiến Bào',
+      'Thanh Vân Đạo Sĩ Bào',
+      'Huyền Thiết Đinh Giáp',
+    ],
+    SR: [
+      'Dung Nham Hắc Long Giáp',
+      'Tử Lôi Thánh Chiến Giáp',
+      'Xích Lân Phượng Vũ Giáp',
+      'Ám Ảnh Dạ Hành Bào',
+      'Thanh Ngọc Linh Tiêu Bào',
+    ],
+    SSR: [
+      'Phần Thiên Hắc Long Bất Diệt Giáp',
+      'Cửu Tiêu Thiên Lôi Thần Khải',
+      'Thái Cổ Song Long Hoàng Giáp',
+      'Vô Ảnh Thực Nhật Ma Khải',
+      'Hỗn Nguyên Thái Cực Tiên Bào',
     ],
   },
-  {
-    shopId: 'sr_boots',
-    slot: 'boots',
-    rarity: 'SR',
-    name: 'Truy Phong Liệt Hỏa Hài',
-    priceSouls: 300,
-    setKey: 'sr_hellfire',
-    mainValue: Number((BASE_MAIN_BY_SLOT.boots * ITEM_RARITIES.SR.mainMult).toFixed(2)),
-    substats: [
-      { key: 'atk', value: 115 },
-      { key: 'critRate', value: 4.5 },
-      { key: 'hp', value: 820 },
+  boots: {
+    N: [
+      'Hài Da Hành Quân',
+      'Thảo Hài Khinh Công',
+      'Ủng Thiết Tiền Tuyến',
+      'Hài Săn Thú Cổ',
+      'Thiết Hài Trấn Địa',
+    ],
+    R: [
+      'Ngân Lân Chiến Hài',
+      'Thanh Phong Liệp Hài',
+      'Dực Ngân Kỵ Sĩ Hài',
+      'Ngọc Vân Đạo Hài',
+      'Hắc Thiết Cương Hài',
+    ],
+    SR: [
+      'Hắc Diệm Long Trảo Hài',
+      'Tử Điện Lôi Dực Hài',
+      'Xích Long Liệt Hỏa Hài',
+      'U Minh Ảnh Bộ Hài',
+      'Bích Ngọc Đạp Vân Hài',
+    ],
+    SSR: [
+      'Phần Thiên Dung Nham Chiến Hài',
+      'Cửu Tiêu Thiên Dực Lôi Hài',
+      'Thái Cổ Phượng Hỏa Thần Hài',
+      'Vô Ảnh Hư Không Ma Hài',
+      'Hỗn Nguyên Kim Liên Tiên Hài',
     ],
   },
-  {
-    shopId: 'sr_ring',
-    slot: 'ring',
-    rarity: 'SR',
-    name: 'Nhẫn Ấn Long Hồn',
-    priceSouls: 360,
-    setKey: 'sr_hellfire',
-    mainValue: Number((BASE_MAIN_BY_SLOT.ring * ITEM_RARITIES.SR.mainMult).toFixed(1)),
-    substats: [
-      { key: 'atk', value: 130 },
-      { key: 'critDmg', value: 18 },
-      { key: 'aspd', value: 0.06 },
+  ring: {
+    N: [
+      'Nhẫn Thiết Thô',
+      'Nhẫn Đồng Cổ Xưa',
+      'Nhẫn Xương Thú',
+      'Nhẫn Ấn Đá Mộc',
+      'Nhẫn Bạc Tân Binh',
+    ],
+    R: [
+      'Nhẫn Lam Bảo Thạch',
+      'Nhẫn Khiên Kỵ Sĩ',
+      'Nhẫn Băng Tinh Lệ',
+      'Nhẫn Phỉ Thúy Linh',
+      'Nhẫn Khắc Phù Văn',
+    ],
+    SR: [
+      'Nhẫn Huyết Ngọc Long Trảo',
+      'Nhẫn Tử Lôi Tinh Thạch',
+      'Nhẫn Xích Xà Ma Hồn',
+      'Nhẫn Khô Lâu U Minh',
+      'Nhẫn Tử Liên Ngọc Bích',
+    ],
+    SSR: [
+      'Nhẫn Phần Thiên Dung Nham',
+      'Nhẫn Cửu Tiêu Tinh Hà',
+      'Nhẫn Thái Cổ Hoàng Long',
+      'Nhẫn Vô Ảnh Nhật Thực',
+      'Nhẫn Hỗn Nguyên Thái Cực',
     ],
   },
-  {
-    shopId: 'sr_artifact',
-    slot: 'artifact',
-    rarity: 'SR',
-    name: 'Hỏa Ngục Chấn Thiên Ấn',
-    priceSouls: 400,
-    setKey: 'sr_hellfire',
-    mainValue: Math.round(BASE_MAIN_BY_SLOT.artifact * ITEM_RARITIES.SR.mainMult),
-    substats: [
-      { key: 'atk', value: 140 },
-      { key: 'critRate', value: 5.0 },
-      { key: 'armorPen', value: 8 },
+  artifact: {
+    N: [
+      'Mộc Bài Hộ Thân',
+      'Hồ Lô Đất Cổ',
+      'Đạo Phù Khởi Nguyên',
+      'La Bàn Định Hướng',
+      'Linh Thạch Nguyên Khối',
+    ],
+    R: [
+      'Thanh Ngọc Bình An Bội',
+      'Linh Chung Trừ Tà',
+      'Bình Lam Linh Dịch',
+      'Đồng Đỉnh Luyện Đan',
+      'Long Nha Hộ Phù',
+    ],
+    SR: [
+      'Bát Quái Thái Cực Kính',
+      'Phượng Vũ Hỏa Linh Phiến',
+      'Tử Lôi Chấn Thiên Cổ',
+      'Sa Lậu Nghịch Thời Không',
+      'Bích Ngọc Tụ Linh Hồ Lô',
+    ],
+    SSR: [
+      'Phần Thiên Long Châu',
+      'Cửu Tiêu Linh Bảo Tháp',
+      'Thái Cổ Nhật Luân Ấn',
+      'Vô Ảnh Ma Đế Chi Tâm',
+      'Hỗn Nguyên Đông Hoàng Chung',
     ],
   },
+};
+
+// ===== 30 NỘI TẠI ĐẶC BIỆT ĐỘC NHẤT CHO 30 MÓN THẦN TRANG SSR =====
+const SSR_UNIQUE_PASSIVES = {
+  // 5 VŨ KHÍ SSR
+  weapon_SSR_1: {
+    procId: 'ssr_lava_wave',
+    name: 'Dung Nham Phá Thiên',
+    label: '🔥 Nội Tại Thần Binh: 35% mỗi đòn tung Sóng Dung Nham nổ thêm +120% Công!',
+    chance: 0.35,
+    bonusAtkPct: 1.2,
+  },
+  weapon_SSR_2: {
+    procId: 'ssr_homing_lightning',
+    name: 'Lôi Tiễn Truy Hồn',
+    label: '⚡ Nội Tại Thần Binh: Mỗi 3 đòn bắn thêm 2 Tia Sét Truy Hồn (95% Công, 100% Bạo)!',
+    everyHits: 3,
+    bonusAtkPct: 1.9,
+  },
+  weapon_SSR_3: {
+    procId: 'ssr_armor_shred',
+    name: 'Long Uy Phá Giáp',
+    label: '🔱 Nội Tại Thần Binh: +35% Phá Giáp Boss & mỗi đòn xuyên thêm +12% thủ (tối đa 5 tầng)!',
+    armorBreakBonusPct: 0.35,
+    shredPerStack: 0.04,
+  },
+  weapon_SSR_4: {
+    procId: 'ssr_eclipse_mark',
+    name: 'Dấu Ấn Nhật Thực',
+    label: '🌑 Nội Tại Thần Binh: Đòn thứ 4 kích nổ Ấn Nhật Thực gây thêm 240% Công sát thương chuẩn!',
+    everyHits: 4,
+    bonusAtkPct: 2.4,
+  },
+  weapon_SSR_5: {
+    procId: 'ssr_flying_swords',
+    name: 'Vạn Kiếm Tự Hành',
+    label: '🗡️ Nội Tại Thần Binh: Phi Kiếm Ngọc tự động bắn bồi thêm +45% Công trên mọi đòn đánh!',
+    bonusAtkPct: 0.45,
+  },
+
+  // 5 MŨ SSR (Miễn Choáng + +15% Hồn Boss & +20% EXP!)
+  helmet_SSR_1: {
+    procId: 'ssr_helm_loot',
+    name: 'Long Đế Ban Phúc',
+    label: '👑 Nội Tại Thần Khôi: Giảm 50% Choáng AoE, nhận thêm +15% Hồn Boss & +20% EXP khi hạ Boss!',
+    bossSoulsBonusPct: 0.15,
+    bossExpBonusPct: 0.2,
+    stunResistPct: 0.5,
+  },
+  helmet_SSR_2: {
+    procId: 'ssr_helm_loot',
+    name: 'Lôi Thần Giáng Thế',
+    label: '⚡ Nội Tại Thần Khôi: Miễn nhiễm Choáng 1 lần/20s, nhận thêm +15% Hồn Boss & +20% EXP!',
+    bossSoulsBonusPct: 0.15,
+    bossExpBonusPct: 0.2,
+    stunImmuneCdMs: 20000,
+  },
+  helmet_SSR_3: {
+    procId: 'ssr_helm_loot',
+    name: 'Thần Hoàng Chi Mệnh',
+    label: '🦅 Nội Tại Thần Khôi: +15% Sát Thương Boss, nhận thêm +15% Hồn Boss & +20% EXP khi hạ Boss!',
+    bossSoulsBonusPct: 0.15,
+    bossExpBonusPct: 0.2,
+    bossDmgPct: 15,
+  },
+  helmet_SSR_4: {
+    procId: 'ssr_helm_loot',
+    name: 'Ma Đế Bất Khuất',
+    label: '🌑 Nội Tại Thần Khôi: Miễn nhiễm Choáng khi Boss < 50% HP, +15% Hồn Boss & +20% EXP!',
+    bossSoulsBonusPct: 0.15,
+    bossExpBonusPct: 0.2,
+    stunResistPct: 0.5,
+  },
+  helmet_SSR_5: {
+    procId: 'ssr_helm_loot',
+    name: 'Tiên Tôn Chứng Đạo',
+    label: '💎 Nội Tại Thần Khôi: Miễn nhiễm Choáng khi Nộ ≥ 60%, nhận thêm +15% Hồn Boss & +20% EXP!',
+    bossSoulsBonusPct: 0.15,
+    bossExpBonusPct: 0.2,
+    stunResistPct: 0.6,
+  },
+
+  // 5 GIÁP SSR
+  armor_SSR_1: {
+    procId: 'ssr_auto_shield',
+    name: 'Hắc Long Bất Diệt',
+    label: '🛡️ Nội Tại Thần Giáp: Tự bật Khiên 40% HP khi HP < 30% & tăng +20% Tấn Công!',
+    atkBonusPct: 0.2,
+    shieldOnLowHp: true,
+  },
+  armor_SSR_2: {
+    procId: 'ssr_thunder_reflect',
+    name: 'Lôi Giáp Phản Chấn',
+    label: '⚡ Nội Tại Thần Giáp: Khi Né Thành Công hoặc bị đánh lập tức giật sét phản 180% Công!',
+    reflectAtkPct: 1.8,
+  },
+  armor_SSR_3: {
+    procId: 'ssr_emperor_guard',
+    name: 'Hoàng Kim Hộ Thể',
+    label: '🦅 Nội Tại Thần Giáp: Giảm 18% ST AoE & tăng +22% Sát Thương Phá Giáp Boss!',
+    armorBreakBonusPct: 0.22,
+  },
+  armor_SSR_4: {
+    procId: 'ssr_shadow_guard',
+    name: 'Hư Không Ma Khải',
+    label: '🌑 Nội Tại Thần Giáp: +15% ST Bạo & 25% tự hóa ảnh né sạch sát thương AoE!',
+    critDmgBonus: 15,
+    autoDodgeChance: 0.25,
+  },
+  armor_SSR_5: {
+    procId: 'ssr_immortal_guard',
+    name: 'Thái Cực Đạo Bào',
+    label: '💎 Nội Tại Thần Giáp: Hồi phục sinh lực liên tục & tăng +20% Sát Thương Tuyệt Kỹ!',
+    ultiBonusPct: 0.2,
+  },
+
+  // 5 GIÀY SSR (Né Hoàn Hảo hồi +20 Nộ + đòn kế +250% ST Bạo!)
+  boots_SSR_1: {
+    procId: 'ssr_dodge_super_crit',
+    name: 'Phần Thiên Long Bộ',
+    label: '🔥 Nội Tại Thần Hài: Né Hoàn Hảo hồi thêm +20 Nộ & đòn kế tiếp chắc chắn Bạo +250% ST Bạo!',
+    dodgeExtraRage: 20,
+    dodgeNextCritDmg: 250,
+  },
+  boots_SSR_2: {
+    procId: 'ssr_dodge_super_crit',
+    name: 'Cửu Tiêu Lôi Dực',
+    label: '⚡ Nội Tại Thần Hài: Né Hoàn Hảo hồi +20 Nộ, giảm 2s Chiêu 1 & đòn kế +250% ST Bạo!',
+    dodgeExtraRage: 20,
+    dodgeNextCritDmg: 250,
+    dodgeCdrMs: 2000,
+  },
+  boots_SSR_3: {
+    procId: 'ssr_dodge_super_crit',
+    name: 'Phượng Hỏa Thần Bộ',
+    label: '🦅 Nội Tại Thần Hài: Né Hoàn Hảo hồi +20 Nộ & đòn kế +250% ST Bạo nổ Hỏa Long!',
+    dodgeExtraRage: 20,
+    dodgeNextCritDmg: 250,
+  },
+  boots_SSR_4: {
+    procId: 'ssr_dodge_super_crit',
+    name: 'Vô Ảnh Thuấn Bộ',
+    label: '🌑 Nội Tại Thần Hài: Né Hoàn Hảo hồi +20 Nộ & đòn kế +250% ST Bạo (100% Xuyên Giáp)!',
+    dodgeExtraRage: 20,
+    dodgeNextCritDmg: 250,
+  },
+  boots_SSR_5: {
+    procId: 'ssr_dodge_super_crit',
+    name: 'Kim Liên Đạp Vân',
+    label: '💎 Nội Tại Thần Hài: Né Hoàn Hảo hồi +20 Nộ, tăng tốc đánh & đòn kế +250% ST Bạo!',
+    dodgeExtraRage: 20,
+    dodgeNextCritDmg: 250,
+  },
+
+  // 5 NHẪN SSR (SIÊU BẠO KÍCH!, Hút Máu, Combo...)
+  ring_SSR_1: {
+    procId: 'ssr_super_crit',
+    name: 'SIÊU BẠO KÍCH!',
+    label: '💥 Nội Tại Thần Giới: Đòn Bạo Kích có 32% kích nổ SIÊU BẠO KÍCH (x1.65 sát thương, chữ đỏ khổng lồ)!',
+    superCritChance: 0.32,
+    superCritMult: 1.65,
+  },
+  ring_SSR_2: {
+    procId: 'ssr_crit_chain',
+    name: 'Tinh Hà Liên Kích',
+    label: '⚡ Nội Tại Thần Giới: Bạo Kích tích tầng +12% ST Bạo (tối đa +60%) & 18% nổ SIÊU BẠO KÍCH!',
+    superCritChance: 0.18,
+    superCritMult: 1.55,
+    critChainBonus: 12,
+  },
+  ring_SSR_3: {
+    procId: 'ssr_combo_scale',
+    name: 'Hoàng Long Bá Khí',
+    label: '🐉 Nội Tại Thần Giới: Mỗi 5 Combo tăng +6% ST lên Boss (tối đa +36%) & 20% SIÊU BẠO KÍCH!',
+    superCritChance: 0.2,
+    superCritMult: 1.55,
+    comboScalePct: 0.06,
+  },
+  ring_SSR_4: {
+    procId: 'ssr_lifesteal_ring',
+    name: 'Thực Nhật Hút Hồn',
+    label: '🩸 Nội Tại Thần Giới: +15% Hút Máu, +22% ST khi HP > 60% & 22% nổ SIÊU BẠO KÍCH!',
+    superCritChance: 0.22,
+    superCritMult: 1.6,
+    lifesteal: 15,
+    highHpDmgPct: 0.22,
+  },
+  ring_SSR_5: {
+    procId: 'ssr_rage_on_crit',
+    name: 'Thái Cực Tụ Khí',
+    label: '🌀 Nội Tại Thần Giới: Mỗi đòn Bạo Kích hồi +10 Nộ, giảm 0.5s Chiêu 1 & 18% SIÊU BẠO KÍCH!',
+    superCritChance: 0.18,
+    superCritMult: 1.55,
+    rageOnCrit: 10,
+  },
+
+  // 5 PHÁP BẢO SSR
+  artifact_SSR_1: {
+    procId: 'ssr_fire_amp',
+    name: 'Long Châu Phần Thiên',
+    label: '🔥 Nội Tại Thần Bảo: Khuếch đại +28% toàn bộ sát thương Hỏa Long & Thiêu Đốt!',
+    allDmgBonusPct: 0.28,
+  },
+  artifact_SSR_2: {
+    procId: 'ssr_start_rage',
+    name: 'Linh Bảo Tụ Nguyên Tháp',
+    label: '⚡ Nội Tại Thần Bảo: Khởi đầu trận đấu với 50% Nộ sẵn sàng & hồi +14 Nộ mỗi Chiêu 1!',
+    startRage: 50,
+    extraSkill1Rage: 14,
+  },
+  artifact_SSR_3: {
+    procId: 'ssr_fire_ring',
+    name: 'Nhật Luân Hỏa Vòng',
+    label: '☀️ Nội Tại Thần Bảo: Triệu hồi Vòng Lửa xoay quanh Boss đốt thêm +55% Công mỗi đòn!',
+    bonusAtkPct: 0.55,
+  },
+  artifact_SSR_4: {
+    procId: 'ssr_blood_pact',
+    name: 'Ma Đế Huyết Thệ',
+    label: '❤️‍🔥 Nội Tại Thần Bảo: Hiến tế 5% sinh lực mỗi đòn để bùng nổ +35% Tấn Công & +35% ST Bạo!',
+    atkBonusPct: 0.35,
+    critDmgBonus: 35,
+  },
+  artifact_SSR_5: {
+    procId: 'ssr_golden_bell',
+    name: 'Đông Hoàng Kim Chung',
+    label: '🔔 Nội Tại Thần Bảo: Triệu hồi Chuông Vàng Tiên Đế tự động CHẶN 1 lần Thiên Thạch AoE (hồi 15s) & phản 220% Công!',
+    bellCdMs: 15000,
+    reflectAtkPct: 2.2,
+  },
+};
+
+// ===== DÒNG PHỤ (SUBSTAT POOL & GIÁ TRỊ THEO PHẨM CHẤT) =====
+const SUBSTAT_BASE_POOL = [
+  { key: 'atk', N: 22, R: 54, SR: 125, SSR: 270 },
+  { key: 'hp', N: 160, R: 400, SR: 920, SSR: 2050 },
+  { key: 'def', N: 18, R: 46, SR: 105, SSR: 230 },
+  { key: 'critRate', N: 1.5, R: 3.2, SR: 5.5, SSR: 9.0 },
+  { key: 'critDmg', N: 5, R: 10, SR: 18, SSR: 32 },
+  { key: 'aspdPct', N: 2, R: 4, SR: 7, SSR: 12 },
+  { key: 'armorPen', N: 2, R: 4, SR: 7, SSR: 12 },
+  { key: 'bossDmgPct', N: 2, R: 4, SR: 8, SSR: 14 },
+  { key: 'rageGain', N: 3, R: 6, SR: 10, SSR: 18 },
+  { key: 'cdr', N: 1.5, R: 3, SR: 5, SSR: 8.5 },
 ];
 
-export const BOSS_SHOP_SSR_ITEMS = [
-  {
-    shopId: 'ssr_weapon',
-    slot: 'weapon',
-    rarity: 'SSR',
-    name: 'Thần Binh: Phần Thiên Diệt Long Kiếm',
-    priceSouls: 1450,
-    setKey: 'ssr_emperor',
-    mainValue: Math.round(BASE_MAIN_BY_SLOT.weapon * ITEM_RARITIES.SSR.mainMult),
-    substats: [
-      { key: 'critRate', value: 8.5 },
-      { key: 'critDmg', value: 26 },
-      { key: 'armorPen', value: 12 },
-      { key: 'aspd', value: 0.09 },
-    ],
-    specialPassive: {
-      id: 'fire_burst',
-      label: '🔥 Nổ Hỏa Thần: Mọi đòn đánh có 35% tỷ lệ nổ thêm +25% Sát Thương Lửa!',
-      fireBurstChance: 0.35,
-      fireBurstPct: 0.25,
-    },
-  },
-  {
-    shopId: 'ssr_helmet',
-    slot: 'helmet',
-    rarity: 'SSR',
-    name: 'Thần Khôi: Viêm Đế Long Miện',
-    priceSouls: 1050,
-    setKey: 'ssr_emperor',
-    mainValue: Math.round(BASE_MAIN_BY_SLOT.helmet * ITEM_RARITIES.SSR.mainMult),
-    substats: [
-      { key: 'atk', value: 210 },
-      { key: 'def', value: 145 },
-      { key: 'critRate', value: 6.5 },
-      { key: 'critDmg', value: 18 },
-    ],
-    specialPassive: {
-      id: 'rage_surge',
-      label: '⚡ Hấp Thụ Chiến Ý: Mỗi đòn đánh hồi thêm +8 Nộ!',
-      extraRagePerHit: 8,
-    },
-  },
-  {
-    shopId: 'ssr_armor',
-    slot: 'armor',
-    rarity: 'SSR',
-    name: 'Thần Giáp: Bất Diệt Hắc Long Bào',
-    priceSouls: 1120,
-    setKey: 'ssr_emperor',
-    mainValue: Math.round(BASE_MAIN_BY_SLOT.armor * ITEM_RARITIES.SSR.mainMult),
-    substats: [
-      { key: 'hp', value: 2100 },
-      { key: 'atk', value: 195 },
-      { key: 'armorPen', value: 10 },
-      { key: 'critDmg', value: 20 },
-    ],
-    specialPassive: {
-      id: 'armor_shred',
-      label: '🛡️ Phá Hủy Hắc Diện: Tăng +25% Sát Thương Phá Giáp Boss!',
-      armorBreakBonusPct: 0.25,
-    },
-  },
-  {
-    shopId: 'ssr_boots',
-    slot: 'boots',
-    rarity: 'SSR',
-    name: 'Thần Hài: Cửu Thiên Lôi Bộ',
-    priceSouls: 980,
-    setKey: 'ssr_emperor',
-    mainValue: Number((BASE_MAIN_BY_SLOT.boots * ITEM_RARITIES.SSR.mainMult).toFixed(2)),
-    substats: [
-      { key: 'atk', value: 200 },
-      { key: 'critRate', value: 7.0 },
-      { key: 'critDmg', value: 16 },
-      { key: 'hp', value: 1500 },
-    ],
-    specialPassive: {
-      id: 'cdr_skill1',
-      label: '🌀 Thần Tốc: Giảm 18% thời gian hồi Chiêu 1!',
-      skill1CdrPct: 0.18,
-    },
-  },
-  {
-    shopId: 'ssr_ring',
-    slot: 'ring',
-    rarity: 'SSR',
-    name: 'Thần Giới: Nhẫn Chúa Tể Dung Nham',
-    priceSouls: 1220,
-    setKey: 'ssr_emperor',
-    mainValue: Number((BASE_MAIN_BY_SLOT.ring * ITEM_RARITIES.SSR.mainMult).toFixed(1)),
-    substats: [
-      { key: 'atk', value: 245 },
-      { key: 'critDmg', value: 28 },
-      { key: 'armorPen', value: 10 },
-      { key: 'aspd', value: 0.08 },
-    ],
-    specialPassive: {
-      id: 'broken_execute',
-      label: '💥 Hành Quyết: Gây thêm +22% Sát Thương khi Boss đang Vỡ Giáp!',
-      brokenBonusPct: 0.22,
-    },
-  },
-  {
-    shopId: 'ssr_artifact',
-    slot: 'artifact',
-    rarity: 'SSR',
-    name: 'Thần Bảo: Trấn Giới Long Ngọc',
-    priceSouls: 1350,
-    setKey: 'ssr_emperor',
-    mainValue: Math.round(BASE_MAIN_BY_SLOT.artifact * ITEM_RARITIES.SSR.mainMult),
-    substats: [
-      { key: 'atk', value: 260 },
-      { key: 'critRate', value: 8.0 },
-      { key: 'armorPen', value: 14 },
-      { key: 'hp', value: 1800 },
-    ],
-    specialPassive: {
-      id: 'ulti_overdrive',
-      label: '👑 Đỉnh Phong Tuyệt Kỹ: Tăng +25% Sát Thương Tuyệt Kỹ (Ulti)!',
-      ultiBonusPct: 0.25,
-    },
-  },
-];
+// ===== GIÁ SHOP BOSS RIÊNG (100% HỒN BOSS) =====
+const SHOP_PRICE_BASE = {
+  SR: { weapon: 420, helmet: 340, armor: 360, boots: 330, ring: 380, artifact: 410 },
+  SSR: { weapon: 1580, helmet: 1180, armor: 1250, boots: 1150, ring: 1380, artifact: 1480 },
+};
+
+function roundStatVal(key, val) {
+  if (key === 'aspd') return Number(Number(val).toFixed(2));
+  if (key === 'critRate' || key === 'cdr') return Number(Number(val).toFixed(1));
+  return Math.max(1, Math.round(Number(val)));
+}
+
+function makeFixedSubstats(slot, rarity, col) {
+  const count = ITEM_RARITIES[rarity]?.subCount || 1;
+  const mainStat = BASE_MAIN_TABLE[slot].stat;
+  const mainStat2 = rarity === 'SSR' ? BASE_MAIN_TABLE[slot].ssrMain2.key : null;
+  const preferredByCol = {
+    1: ['atk', 'bossDmgPct', 'critDmg', 'armorPen', 'critRate', 'hp'],
+    2: ['aspdPct', 'critRate', 'critDmg', 'atk', 'cdr', 'bossDmgPct'],
+    3: ['armorPen', 'bossDmgPct', 'hp', 'atk', 'def', 'critDmg'],
+    4: ['critRate', 'critDmg', 'atk', 'bossDmgPct', 'aspdPct', 'armorPen'],
+    5: ['rageGain', 'cdr', 'atk', 'critDmg', 'bossDmgPct', 'hp'],
+  };
+  const order = (preferredByCol[col] || preferredByCol[1]).filter(
+    (k) => k !== mainStat && k !== mainStat2
+  );
+  const subs = [];
+  for (let i = 0; i < count && i < order.length; i++) {
+    const key = order[i];
+    const baseEntry = SUBSTAT_BASE_POOL.find((p) => p.key === key) || SUBSTAT_BASE_POOL[0];
+    const qual = rarity === 'SSR' ? (i === 0 ? 'gold' : i < 3 ? 'purple' : 'blue') : rarity === 'SR' ? (i === 0 ? 'purple' : 'blue') : 'white';
+    const mult = SUBSTAT_QUALITIES[qual].mult;
+    subs.push({
+      key,
+      value: roundStatVal(key, baseEntry[rarity] * mult),
+      quality: qual,
+    });
+  }
+  return subs;
+}
+
+// ===== XÂY DỰNG TỰ ĐỘNG ĐÚNG 120 ĐỊNH NGHĨA TRANG BỊ (6 Ô × 4 BẬC × 5 CỘT) =====
+export const BOSS_ITEM_TEMPLATES = [];
+export const BOSS_ITEM_TEMPLATE_MAP = {};
+
+for (const slot of EQUIP_SLOT_IDS) {
+  const baseDef = BASE_MAIN_TABLE[slot];
+  for (const rarity of ['N', 'R', 'SR', 'SSR']) {
+    for (let col = 1; col <= 5; col++) {
+      const templateId = `${slot}_${rarity}_${col}`;
+      const name = ITEM_NAMES_120[slot][rarity][col - 1];
+      const setId = rarity === 'SR' || rarity === 'SSR' ? `set_${col}` : null;
+      const isShopExclusive = rarity === 'SR' || rarity === 'SSR';
+      const priceSouls = isShopExclusive
+        ? SHOP_PRICE_BASE[rarity][slot] + (col - 1) * (rarity === 'SSR' ? 30 : 15)
+        : 0;
+
+      const tpl = {
+        templateId,
+        shopId: isShopExclusive ? templateId : null,
+        slot,
+        rarity,
+        col,
+        name,
+        icon: `/images/boss_mode/items/${templateId}.png`,
+        setId,
+        maxEnhance: MAX_ENHANCE_BY_RARITY[rarity],
+        mainStat: baseDef.stat,
+        mainValue: baseDef[rarity],
+        mainStat2: rarity === 'SSR' ? { ...baseDef.ssrMain2 } : null,
+        substats: makeFixedSubstats(slot, rarity, col),
+        uniquePassive: rarity === 'SSR' ? { ...SSR_UNIQUE_PASSIVES[templateId] } : null,
+        awakening10: rarity === 'SR' || rarity === 'SSR' ? { ...AWAKENING_TABLE[slot][10] } : null,
+        awakening15: rarity === 'SSR' ? { ...AWAKENING_TABLE[slot][15] } : null,
+        priceSouls,
+      };
+      BOSS_ITEM_TEMPLATES.push(tpl);
+      BOSS_ITEM_TEMPLATE_MAP[templateId] = tpl;
+    }
+  }
+}
+
+export const BOSS_DROP_TEMPLATES_N = BOSS_ITEM_TEMPLATES.filter((t) => t.rarity === 'N'); // 30 món N
+export const BOSS_DROP_TEMPLATES_R = BOSS_ITEM_TEMPLATES.filter((t) => t.rarity === 'R'); // 30 món R
+export const BOSS_SHOP_SR_ITEMS = BOSS_ITEM_TEMPLATES.filter((t) => t.rarity === 'SR'); // 30 món SR
+export const BOSS_SHOP_SSR_ITEMS = BOSS_ITEM_TEMPLATES.filter((t) => t.rarity === 'SSR'); // 30 Thần Trang SSR
 
 export const BOSS_SHOP_CONSUMABLES = [
   {
@@ -338,7 +795,7 @@ export const BOSS_SHOP_CONSUMABLES = [
     icon: '💎',
     priceSouls: 90,
     grant: { enhanceStones: 10 },
-    desc: 'Nhận ngay 10 Đá Cường Hóa để đập đồ +0 → +15.',
+    desc: 'Nhận ngay 10 Đá Cường Hóa để đập đồ (+0 → +15) và Tẩy Luyện dòng phụ SR/SSR.',
   },
   {
     shopId: 'stone_pack_30',
@@ -347,7 +804,7 @@ export const BOSS_SHOP_CONSUMABLES = [
     icon: '💠',
     priceSouls: 240,
     grant: { enhanceStones: 30 },
-    desc: 'Gói tiết kiệm — nhận ngay 30 Đá Cường Hóa.',
+    desc: 'Gói tiết kiệm — nhận ngay 30 Đá Cường Hóa VIP.',
   },
   {
     shopId: 'skill_book_1',
@@ -365,12 +822,13 @@ export const BOSS_SHOP_CONSUMABLES = [
     icon: '📜',
     priceSouls: 500,
     grant: { classChangeCards: 1 },
-    desc: 'Cho phép chuyển sang 1 trong 6 Class khác mà vẫn GIỮ NGUYÊN Level, Túi đồ & Hồn Boss!',
+    desc: 'Cho phép chuyển sang 1 trong 6 Class khác mà vẫn GIỮ NGUYÊN Level, 120 Trang Bị & Hồn Boss!',
   },
 ];
 
 export function getShopItemById(shopId) {
   return (
+    BOSS_ITEM_TEMPLATE_MAP[shopId] ||
     BOSS_SHOP_SR_ITEMS.find((x) => x.shopId === shopId) ||
     BOSS_SHOP_SSR_ITEMS.find((x) => x.shopId === shopId) ||
     BOSS_SHOP_CONSUMABLES.find((x) => x.shopId === shopId) ||
@@ -378,113 +836,229 @@ export function getShopItemById(shopId) {
   );
 }
 
-export function getEnhanceCost(item) {
-  const lv = Math.max(0, Math.min(MAX_ENHANCE_LEVEL, Math.floor(Number(item?.enhanceLevel) || 0)));
-  if (lv >= MAX_ENHANCE_LEVEL) {
-    return { stones: 0, souls: 0, successRate: 0, isMax: true };
-  }
-  const rarMult =
-    item?.rarity === 'SSR' ? 1.8 : item?.rarity === 'SR' ? 1.4 : item?.rarity === 'R' ? 1.15 : 1.0;
-  const stones = Math.max(2, Math.round((2 + lv * 1.8) * rarMult));
-  const souls = Math.max(15, Math.round((18 + lv * 16) * rarMult));
-  const successRate = lv < 5 ? 100 : lv < 10 ? 90 - (lv - 5) * 6 : 60 - (lv - 10) * 5;
-  return { stones, souls, successRate: Math.max(35, successRate), isMax: false };
-}
+/**
+ * Chuẩn hóa tương thích ngược cho đồ đã lưu cũ (chưa có templateId/icon/awakening/quality).
+ */
+export function hydrateBossItem(item) {
+  if (!item || typeof item !== 'object') return null;
+  const slot = EQUIP_SLOTS[item.slot] ? item.slot : 'weapon';
+  const rarity = ITEM_RARITIES[item.rarity] ? item.rarity : 'N';
+  const col = Math.max(1, Math.min(5, Number(item.col) || 1));
+  const tplId = item.templateId && BOSS_ITEM_TEMPLATE_MAP[item.templateId]
+    ? item.templateId
+    : `${slot}_${rarity}_${col}`;
+  const tpl = BOSS_ITEM_TEMPLATE_MAP[tplId];
 
-export function getItemEffectiveMainValue(item) {
-  if (!item) return 0;
-  const slot = EQUIP_SLOTS[item.slot];
-  const base = Number(item.mainValue) || 0;
-  const enh = Math.max(0, Math.min(MAX_ENHANCE_LEVEL, Number(item.enhanceLevel) || 0));
-  const val = base * (1 + enh * 0.12);
-  if (slot?.mainStat === 'aspd') return Number(val.toFixed(2));
-  if (slot?.mainStat === 'critRate') return Number(val.toFixed(1));
-  return Math.round(val);
-}
+  const maxEnh = MAX_ENHANCE_BY_RARITY[rarity] || 15;
+  const enhanceLevel = Math.max(0, Math.min(maxEnh, Math.floor(Number(item.enhanceLevel) || 0)));
 
-export function getSalvageReward(item) {
-  const r = ITEM_RARITIES[item?.rarity] || ITEM_RARITIES.N;
-  const enh = Math.max(0, Number(item?.enhanceLevel) || 0);
   return {
-    bossSouls: Math.round(r.salvageSouls + enh * 12),
-    enhanceStones: Math.round(r.salvageStones + enh * 1.5),
+    ...item,
+    templateId: tplId,
+    slot,
+    rarity,
+    col: tpl.col,
+    icon: item.icon || tpl.icon,
+    maxEnhance: maxEnh,
+    enhanceLevel,
+    setId: item.setId || tpl.setId || null,
+    mainStat: item.mainStat || tpl.mainStat,
+    mainValue: Number.isFinite(Number(item.mainValue)) ? Number(item.mainValue) : tpl.mainValue,
+    mainStat2: item.mainStat2 !== undefined ? item.mainStat2 : tpl.mainStat2 ? { ...tpl.mainStat2 } : null,
+    uniquePassive:
+      item.uniquePassive !== undefined
+        ? item.uniquePassive
+        : tpl.uniquePassive
+        ? { ...tpl.uniquePassive }
+        : null,
+    awakening10:
+      item.awakening10 !== undefined
+        ? item.awakening10
+        : tpl.awakening10
+        ? { ...tpl.awakening10 }
+        : null,
+    awakening15:
+      item.awakening15 !== undefined
+        ? item.awakening15
+        : tpl.awakening15
+        ? { ...tpl.awakening15 }
+        : null,
+    substats: Array.isArray(item.substats)
+      ? item.substats.map((s) => ({
+          key: s.key,
+          value: Number(s.value) || 0,
+          quality: SUBSTAT_QUALITIES[s.quality] ? s.quality : rarity === 'SSR' ? 'purple' : rarity === 'SR' ? 'blue' : 'white',
+        }))
+      : tpl.substats.map((s) => ({ ...s })),
   };
 }
 
 /**
- * QUY TẮC DROP NGHIÊM NGẶT:
- * Boss chết CHỈ ĐƯỢC phép rơi trang bị phẩm chất N (70%) hoặc R (30%).
- * TUYỆT ĐỐI KHÔNG BAO GIỜ rơi SR hay SSR từ Boss!
+ * Hệ số tăng chỉ số chính khi Cường Hóa:
+ * +8% mỗi cấp từ +1..+10 (và +11..+12 trên SR);
+ * Riêng bậc SSR từ +11..+15 nhảy vọt +12% mỗi cấp!
  */
-export function rollBossDropItem(bossLevel = 1, randFn = Math.random, idPrefix = 'drop') {
-  const rRoll = randFn();
-  const rarity = rRoll < 0.7 ? 'N' : 'R'; // STRICT 70% N / 30% R!
-  const rarDef = ITEM_RARITIES[rarity];
-  const slotId = EQUIP_SLOT_IDS[Math.floor(randFn() * EQUIP_SLOT_IDS.length) % EQUIP_SLOT_IDS.length];
-  const slotDef = EQUIP_SLOTS[slotId];
+export function getEnhanceMultiplier(rarity, enhanceLevel) {
+  const lv = Math.max(0, Math.min(MAX_ENHANCE_BY_RARITY[rarity] || 15, Math.floor(Number(enhanceLevel) || 0)));
+  if (rarity === 'SSR' && lv > 10) {
+    return 1 + 10 * 0.08 + (lv - 10) * 0.12;
+  }
+  return 1 + lv * 0.08;
+}
 
-  const namePool = DROP_NAMES[rarity][slotId] || [`Trang Bị ${slotDef.name}`];
-  const name = namePool[Math.floor(randFn() * namePool.length) % namePool.length];
+export function getItemEffectiveMainValue(item) {
+  if (!item) return 0;
+  const h = hydrateBossItem(item);
+  const mult = getEnhanceMultiplier(h.rarity, h.enhanceLevel);
+  return roundStatVal(h.mainStat, (Number(h.mainValue) || 0) * mult);
+}
 
-  const lvScale = 1 + Math.min(12, Math.max(0, bossLevel - 1)) * 0.04;
-  const variance = 0.92 + randFn() * 0.16;
-  const rawMain = BASE_MAIN_BY_SLOT[slotId] * rarDef.mainMult * lvScale * variance;
-  const mainValue =
-    slotDef.mainStat === 'aspd'
-      ? Number(rawMain.toFixed(2))
-      : slotDef.mainStat === 'critRate'
-      ? Number(rawMain.toFixed(1))
-      : Math.round(rawMain);
+export function getItemEffectiveMain2Value(item) {
+  if (!item) return null;
+  const h = hydrateBossItem(item);
+  if (!h.mainStat2) return null;
+  // Dòng chính 2 của SSR tăng nhẹ +4% mỗi cấp cường hóa
+  const mult = 1 + (h.enhanceLevel || 0) * 0.04;
+  return {
+    key: h.mainStat2.key,
+    value: roundStatVal(h.mainStat2.key, (Number(h.mainStat2.value) || 0) * mult),
+  };
+}
 
-  // Random substats (1 cho N, 2 cho R)
-  const candidates = SUBSTAT_POOL.filter((s) => s.key !== slotDef.mainStat);
-  const picked = [];
+export function getEnhanceCost(item) {
+  const h = hydrateBossItem(item);
+  if (!h) return { stones: 0, souls: 0, successRate: 0, isMax: true, maxEnhance: 5 };
+  const maxEnh = MAX_ENHANCE_BY_RARITY[h.rarity] || 15;
+  const lv = Math.max(0, Math.min(maxEnh, h.enhanceLevel || 0));
+  if (lv >= maxEnh) {
+    return { stones: 0, souls: 0, successRate: 0, isMax: true, maxEnhance: maxEnh };
+  }
+  const rarMult = h.rarity === 'SSR' ? 1.85 : h.rarity === 'SR' ? 1.4 : h.rarity === 'R' ? 1.15 : 1.0;
+  const stones = Math.max(2, Math.round((2 + lv * 1.9) * rarMult));
+  const souls = Math.max(15, Math.round((18 + lv * 17) * rarMult));
+  const successRate = lv < 5 ? 100 : lv < 10 ? 92 - (lv - 5) * 6 : 62 - (lv - 10) * 5;
+  return { stones, souls, successRate: Math.max(38, successRate), isMax: false, maxEnhance: maxEnh };
+}
+
+export function getReforgeCost(item) {
+  const h = hydrateBossItem(item);
+  if (!h || (h.rarity !== 'SR' && h.rarity !== 'SSR')) {
+    return { allowed: false, stones: 0, souls: 0 };
+  }
+  return h.rarity === 'SSR'
+    ? { allowed: true, stones: 12, souls: 120 }
+    : { allowed: true, stones: 6, souls: 60 };
+}
+
+export function getSalvageReward(item) {
+  const h = hydrateBossItem(item);
+  const r = ITEM_RARITIES[h?.rarity] || ITEM_RARITIES.N;
+  const enh = Math.max(0, Number(h?.enhanceLevel) || 0);
+  return {
+    bossSouls: Math.round(r.salvageSouls + enh * 15),
+    enhanceStones: Math.round(r.salvageStones + enh * 2),
+  };
+}
+
+/**
+ * Random bộ dòng phụ mới có 4 phẩm chất (Trắng / Lam / Tím / Vàng MAX) cho Drop & Tẩy Luyện!
+ */
+export function rollSubstatsForItem(slot, rarity, randFn = Math.random) {
+  const rarDef = ITEM_RARITIES[rarity] || ITEM_RARITIES.N;
+  const baseDef = BASE_MAIN_TABLE[slot] || BASE_MAIN_TABLE.weapon;
+  const exclude = new Set([baseDef.stat]);
+  if (rarity === 'SSR' && baseDef.ssrMain2) exclude.add(baseDef.ssrMain2.key);
+
+  const candidates = SUBSTAT_BASE_POOL.filter((s) => !exclude.has(s.key));
   const used = new Set();
+  const picked = [];
+
   while (picked.length < rarDef.subCount && used.size < candidates.length) {
     const c = candidates[Math.floor(randFn() * candidates.length) % candidates.length];
     if (used.has(c.key)) continue;
     used.add(c.key);
-    const sv = c.base * rarDef.mainMult * (0.85 + randFn() * 0.3);
+
+    // Tỷ lệ phẩm chất dòng phụ: SR/SSR có cơ hội cao ra Tím & Vàng MAX!
+    const qRoll = randFn();
+    let qual = 'white';
+    if (rarity === 'SSR') {
+      qual = qRoll < 0.24 ? 'gold' : qRoll < 0.62 ? 'purple' : qRoll < 0.9 ? 'blue' : 'white';
+    } else if (rarity === 'SR') {
+      qual = qRoll < 0.14 ? 'gold' : qRoll < 0.45 ? 'purple' : qRoll < 0.8 ? 'blue' : 'white';
+    } else if (rarity === 'R') {
+      qual = qRoll < 0.1 ? 'purple' : qRoll < 0.45 ? 'blue' : 'white';
+    } else {
+      qual = qRoll < 0.2 ? 'blue' : 'white';
+    }
+
+    const qDef = SUBSTAT_QUALITIES[qual];
+    const jitter = 0.93 + randFn() * 0.14;
     picked.push({
       key: c.key,
-      value:
-        c.key === 'aspd'
-          ? Number(sv.toFixed(2))
-          : c.key === 'critRate'
-          ? Number(sv.toFixed(1))
-          : Math.round(sv),
+      value: roundStatVal(c.key, c[rarity] * qDef.mult * jitter),
+      quality: qual,
     });
   }
+  return picked;
+}
+
+/**
+ * QUY TẮC DROP NGHIÊM NGẶT:
+ * Boss chết CHỈ ĐƯỢC phép rơi trong 60 món phẩm chất N (70%) hoặc R (30%).
+ * TUYỆT ĐỐI KHÔNG BAO GIỜ rơi SR hay SSR từ Boss!
+ */
+export function rollBossDropItem(bossLevel = 1, randFn = Math.random, idPrefix = 'drop') {
+  const rarity = randFn() < 0.7 ? 'N' : 'R';
+  const pool = rarity === 'N' ? BOSS_DROP_TEMPLATES_N : BOSS_DROP_TEMPLATES_R;
+  const tpl = pool[Math.floor(randFn() * pool.length) % pool.length];
+
+  const lvScale = 1 + Math.min(12, Math.max(0, bossLevel - 1)) * 0.035;
+  const variance = 0.94 + randFn() * 0.12;
+  const mainValue = roundStatVal(tpl.mainStat, tpl.mainValue * lvScale * variance);
 
   return {
     uid: `${idPrefix}_${Date.now()}_${Math.floor(randFn() * 1e6)}`,
-    slot: slotId,
-    rarity,
-    name,
+    templateId: tpl.templateId,
+    slot: tpl.slot,
+    rarity: tpl.rarity,
+    col: tpl.col,
+    name: tpl.name,
+    icon: tpl.icon,
+    setId: null,
+    maxEnhance: tpl.maxEnhance,
     enhanceLevel: 0,
-    mainStat: slotDef.mainStat,
+    mainStat: tpl.mainStat,
     mainValue,
-    substats: picked,
-    setKey: null,
-    specialPassive: null,
+    mainStat2: null,
+    substats: rollSubstatsForItem(tpl.slot, tpl.rarity, randFn),
+    uniquePassive: null,
+    awakening10: null,
+    awakening15: null,
     createdAt: Date.now(),
   };
 }
 
 export function createItemInstanceFromShop(shopDef, randFn = Math.random) {
-  const slotDef = EQUIP_SLOTS[shopDef.slot];
+  const tpl = BOSS_ITEM_TEMPLATE_MAP[shopDef.templateId || shopDef.shopId] || shopDef;
   return {
-    uid: `shop_${shopDef.shopId}_${Date.now()}_${Math.floor(randFn() * 1e6)}`,
-    shopId: shopDef.shopId,
-    slot: shopDef.slot,
-    rarity: shopDef.rarity,
-    name: shopDef.name,
+    uid: `shop_${tpl.templateId}_${Date.now()}_${Math.floor(randFn() * 1e6)}`,
+    templateId: tpl.templateId,
+    shopId: tpl.shopId || tpl.templateId,
+    slot: tpl.slot,
+    rarity: tpl.rarity,
+    col: tpl.col || 1,
+    name: tpl.name,
+    icon: tpl.icon,
+    setId: tpl.setId || null,
+    maxEnhance: tpl.maxEnhance || MAX_ENHANCE_BY_RARITY[tpl.rarity] || 15,
     enhanceLevel: 0,
-    mainStat: slotDef.mainStat,
-    mainValue: shopDef.mainValue,
-    substats: (shopDef.substats || []).map((s) => ({ ...s })),
-    setKey: shopDef.setKey || null,
-    specialPassive: shopDef.specialPassive ? { ...shopDef.specialPassive } : null,
+    mainStat: tpl.mainStat,
+    mainValue: tpl.mainValue,
+    mainStat2: tpl.mainStat2 ? { ...tpl.mainStat2 } : null,
+    substats: rollSubstatsForItem(tpl.slot, tpl.rarity, randFn),
+    uniquePassive: tpl.uniquePassive ? { ...tpl.uniquePassive } : null,
+    awakening10: tpl.awakening10 ? { ...tpl.awakening10 } : null,
+    awakening15: tpl.awakening15 ? { ...tpl.awakening15 } : null,
     createdAt: Date.now(),
   };
 }
@@ -492,13 +1066,29 @@ export function createItemInstanceFromShop(shopDef, randFn = Math.random) {
 export function formatStatValue(key, val) {
   const n = Number(val) || 0;
   if (key === 'aspd') return n.toFixed(2);
-  if (key === 'critRate') return `${n.toFixed(1)}%`;
-  if (key === 'critDmg' || key === 'armorPen') return `${Math.round(n)}%`;
+  if (key === 'critRate' || key === 'cdr') return `${n.toFixed(1)}%`;
+  if (
+    key === 'critDmg' ||
+    key === 'armorPen' ||
+    key === 'aspdPct' ||
+    key === 'dmgReduction' ||
+    key === 'dodgeRate' ||
+    key === 'rageGain' ||
+    key === 'lifesteal' ||
+    key === 'bossDmgPct' ||
+    key === 'armorBreakPct' ||
+    key === 'ultiDmgPct' ||
+    key === 'atkPct' ||
+    key === 'hpPct'
+  ) {
+    return `${Math.round(n)}%`;
+  }
   return Math.floor(n).toLocaleString('vi-VN');
 }
 
 /**
- * Tính toán toàn bộ 6 Thuộc Tính + Xuyên Giáp + Set Bonus + Hào Quang + Lực Chiến (Combat Power).
+ * Tính toàn bộ chỉ số chiến đấu, 5 Bộ Trang Bị (2/4/6), Thức Tỉnh +10/+15,
+ * 30 Nội Tại Thần Binh SSR, 3 tầng Hào Quang VIP (SR / SSR / MYTHIC_6) và Lực Chiến!
  */
 export function computeBossCharacterStats(bossProfile = {}) {
   const classId = BOSS_CLASSES[bossProfile?.classId] ? bossProfile.classId : 'knight';
@@ -512,96 +1102,208 @@ export function computeBossCharacterStats(bossProfile = {}) {
     critRate: base.critRate,
     critDmg: base.critDmg,
     aspd: base.aspd,
+    aspdPct: 0,
     armorPen: base.armorPen,
+    cdr: 0,
+    dmgReduction: 0,
+    dodgeRate: 0,
+    rageGain: 0,
+    lifesteal: 0,
+    bossDmgPct: 0,
+    armorBreakPct: 0,
+    ultiDmgPct: 0,
   };
 
-  const equipped = bossProfile?.equipped && typeof bossProfile.equipped === 'object' ? bossProfile.equipped : {};
-  let srOrHigherCount = 0;
+  let atkPctBonus = 0;
+  let hpPctBonus = 0;
+
+  const equipped =
+    bossProfile?.equipped && typeof bossProfile.equipped === 'object' ? bossProfile.equipped : {};
+  let srCount = 0;
   let ssrCount = 0;
-  const ssrPassives = [];
+  const setCounts = {}; // { set_1: count, ... }
+  const activeSsrPassives = [];
+  const activeAwakenings = [];
+
+  const applyStat = (key, val) => {
+    const n = Number(val) || 0;
+    if (!n) return;
+    if (key === 'atkPct') {
+      atkPctBonus += n;
+    } else if (key === 'hpPct') {
+      hpPctBonus += n;
+    } else if (stats[key] !== undefined) {
+      stats[key] += n;
+    }
+  };
 
   for (const slotId of EQUIP_SLOT_IDS) {
-    const item = equipped[slotId];
-    if (!item) continue;
-    const slotDef = EQUIP_SLOTS[slotId];
-    const mainKey = item.mainStat || slotDef.mainStat;
-    const effMain = getItemEffectiveMainValue(item);
-    if (stats[mainKey] !== undefined) {
-      stats[mainKey] += effMain;
-    }
+    const raw = equipped[slotId];
+    if (!raw) continue;
+    const item = hydrateBossItem(raw);
 
+    // Dòng chính 1
+    applyStat(item.mainStat, getItemEffectiveMainValue(item));
+
+    // Dòng chính 2 (SSR)
+    const m2 = getItemEffectiveMain2Value(item);
+    if (m2) applyStat(m2.key, m2.value);
+
+    // Dòng phụ
     for (const sub of item.substats || []) {
-      if (stats[sub.key] !== undefined) {
-        stats[sub.key] += Number(sub.value) || 0;
-      }
+      applyStat(sub.key, sub.value);
     }
 
-    if (item.rarity === 'SR' || item.rarity === 'SSR') srOrHigherCount += 1;
+    // Thức Tỉnh +10 (SR/SSR) & +15 (SSR)
+    if (item.enhanceLevel >= 10 && item.awakening10) {
+      applyStat(item.awakening10.key, item.awakening10.value);
+      activeAwakenings.push({ itemName: item.name, ...item.awakening10 });
+    }
+    if (item.enhanceLevel >= 15 && item.awakening15) {
+      applyStat(item.awakening15.key, item.awakening15.value);
+      activeAwakenings.push({ itemName: item.name, ...item.awakening15 });
+    }
+
+    // Đếm bậc & Bộ
+    if (item.rarity === 'SR') srCount += 1;
     if (item.rarity === 'SSR') {
       ssrCount += 1;
-      if (item.specialPassive) ssrPassives.push(item.specialPassive);
+      if (item.uniquePassive) {
+        activeSsrPassives.push({ slot: slotId, itemName: item.name, ...item.uniquePassive });
+        if (item.uniquePassive.bossDmgPct) stats.bossDmgPct += item.uniquePassive.bossDmgPct;
+        if (item.uniquePassive.critDmgBonus) stats.critDmg += item.uniquePassive.critDmgBonus;
+        if (item.uniquePassive.lifesteal) stats.lifesteal += item.uniquePassive.lifesteal;
+      }
+    }
+    if (item.setId && EQUIPMENT_SETS[item.setId]) {
+      setCounts[item.setId] = (setCounts[item.setId] || 0) + 1;
     }
   }
 
-  // Kích hoạt Bộ 2 / Bộ 4 món (SR hoặc SSR đều tính cộng dồn bộ Sử Thi+)
+  // Kích hoạt 5 Bộ Trang Bị (2 / 4 / 6 món)
   const setBonuses = [];
-  if (srOrHigherCount >= 2) {
-    stats.atk = Math.round(stats.atk * 1.1);
-    stats.critRate += 5;
-    setBonuses.push('Bộ 2 món SR+: +10% Công, +5% Bạo Kích');
-  }
-  if (srOrHigherCount >= 4) {
-    stats.atk = Math.round(stats.atk * 1.12);
-    stats.critRate += 7;
-    stats.critDmg += 25;
-    setBonuses.push('Bộ 4 món SR+: +12% Công, +7% Bạo, +25% ST Bạo');
-  }
-  if (ssrCount >= 2) {
-    stats.atk = Math.round(stats.atk * 1.1);
-    stats.armorPen += 8;
-    setBonuses.push('Bộ 2 Thần Binh SSR: +10% Công, +8% Xuyên Giáp');
+  const activeSetProcs = new Set();
+  const activeSetSummary = [];
+
+  for (const [setId, count] of Object.entries(setCounts)) {
+    const def = EQUIPMENT_SETS[setId];
+    if (!def || count < 2) continue;
+    const tiers = [];
+    for (const req of [2, 4, 6]) {
+      if (count >= req) {
+        const b = def.bonuses[req];
+        tiers.push(req);
+        setBonuses.push(`${def.icon} ${def.shortName} (${req}/6): ${b.label.replace(/^Bộ \d: /, '')}`);
+        if (b.atkPct) atkPctBonus += b.atkPct;
+        if (b.hpPct) hpPctBonus += b.hpPct;
+        if (b.aspdPct) stats.aspdPct += b.aspdPct;
+        if (b.critRate) stats.critRate += b.critRate;
+        if (b.critDmg) stats.critDmg += b.critDmg;
+        if (b.armorPen) stats.armorPen += b.armorPen;
+        if (b.armorBreakPct) stats.armorBreakPct += b.armorBreakPct;
+        if (b.rageGain) stats.rageGain += b.rageGain;
+        if (b.cdr) stats.cdr += b.cdr;
+        if (b.ultiDmgPct) stats.ultiDmgPct += b.ultiDmgPct;
+        if (b.lifesteal) stats.lifesteal += b.lifesteal;
+        if (b.procId) activeSetProcs.add(b.procId);
+      }
+    }
+    activeSetSummary.push({
+      setId,
+      name: def.name,
+      shortName: def.shortName,
+      icon: def.icon,
+      color: def.color,
+      count,
+      tiers,
+    });
   }
 
-  // Cộng điểm từ cấp Kỹ Năng
+  // Áp dụng % cộng thêm Tấn Công, Sinh Lực & Tốc Đánh
+  stats.atk = Math.round(stats.atk * (1 + atkPctBonus / 100));
+  stats.hp = Math.round(stats.hp * (1 + hpPctBonus / 100));
+  stats.def = Math.round(stats.def);
+  stats.aspd = Number(Math.min(3.2, stats.aspd * (1 + stats.aspdPct / 100)).toFixed(2));
+  stats.critRate = Number(Math.min(95, stats.critRate).toFixed(1));
+  stats.critDmg = Math.round(stats.critDmg);
+  stats.armorPen = Math.min(90, Math.round(stats.armorPen));
+  stats.cdr = Math.min(55, Number(stats.cdr.toFixed(1)));
+  stats.dmgReduction = Math.min(60, Math.round(stats.dmgReduction));
+  stats.dodgeRate = Math.min(55, Math.round(stats.dodgeRate));
+  stats.rageGain = Math.round(stats.rageGain);
+  stats.lifesteal = Math.min(50, Math.round(stats.lifesteal));
+  stats.bossDmgPct = Math.round(stats.bossDmgPct);
+  stats.armorBreakPct = Math.round(stats.armorBreakPct);
+  stats.ultiDmgPct = Math.round(stats.ultiDmgPct);
+
+  // Cộng Lực Chiến từ cấp Kỹ Năng + Nội Tại Thần Binh + Bộ Set
   const sk = bossProfile?.skillLevels || { basic: 1, skill1: 1, passive: 1, ulti: 1 };
   const skillPowerBonus =
-    ((sk.basic || 1) - 1) * 420 +
-    ((sk.skill1 || 1) - 1) * 580 +
-    ((sk.passive || 1) - 1) * 950 +
-    ((sk.ulti || 1) - 1) * 1250;
+    ((sk.basic || 1) - 1) * 450 +
+    ((sk.skill1 || 1) - 1) * 620 +
+    ((sk.passive || 1) - 1) * 1050 +
+    ((sk.ulti || 1) - 1) * 1400;
 
-  // Chuẩn hóa làm tròn & trần hợp lý
-  stats.hp = Math.round(stats.hp);
-  stats.atk = Math.round(stats.atk);
-  stats.def = Math.round(stats.def);
-  stats.critRate = Number(Math.min(92, stats.critRate).toFixed(1));
-  stats.critDmg = Math.round(stats.critDmg);
-  stats.aspd = Number(Math.min(2.6, stats.aspd).toFixed(2));
-  stats.armorPen = Math.min(80, Math.round(stats.armorPen));
+  const setPowerBonus = activeSetSummary.reduce(
+    (sum, s) => sum + (s.tiers.includes(6) ? 6500 : s.tiers.includes(4) ? 2800 : 1200),
+    0
+  );
+  const passivePowerBonus = activeSsrPassives.length * 1650 + activeAwakenings.length * 900;
 
-  // Tổng Lực Chiến (Combat Power)
   const combatPower = Math.round(
     stats.hp * 0.48 +
-      stats.atk * 7.8 +
-      stats.def * 4.2 +
-      stats.critRate * 165 +
-      (stats.critDmg - 100) * 52 +
-      stats.aspd * 1850 +
-      stats.armorPen * 120 +
-      skillPowerBonus
+      stats.atk * 8.2 +
+      stats.def * 4.5 +
+      stats.critRate * 185 +
+      (stats.critDmg - 100) * 58 +
+      stats.aspd * 2100 +
+      stats.armorPen * 145 +
+      stats.cdr * 160 +
+      stats.dmgReduction * 130 +
+      stats.rageGain * 85 +
+      stats.bossDmgPct * 195 +
+      stats.ultiDmgPct * 110 +
+      skillPowerBonus +
+      setPowerBonus +
+      passivePowerBonus
   );
 
-  // Bậc hào quang nhân vật trên sân đấu
-  const auraTier = ssrCount >= 1 ? 'SSR' : srOrHigherCount >= 2 ? 'SR' : 'NONE';
+  // 3 Bậc Hào Quang VIP: 6/6 SSR = MYTHIC_6 | >=2 SSR = SSR | >=3 SR+ = SR | NONE
+  const srOrHigherCount = srCount + ssrCount;
+  const auraTier =
+    ssrCount >= 6 ? 'MYTHIC_6' : ssrCount >= 2 ? 'SSR' : srOrHigherCount >= 3 ? 'SR' : 'NONE';
 
   return {
     ...stats,
     combatPower,
-    srOrHigherCount,
+    srCount,
     ssrCount,
+    srOrHigherCount,
+    setCounts,
     setBonuses,
-    ssrPassives,
+    activeSetSummary,
+    activeSetProcs: Array.from(activeSetProcs),
+    ssrPassives: activeSsrPassives,
+    activeAwakenings,
     auraTier,
-    basicCooldownMs: Math.max(420, Math.round(1000 / Math.max(0.75, stats.aspd))),
+    basicCooldownMs: Math.max(320, Math.round(1000 / Math.max(0.75, stats.aspd))),
   };
+}
+
+/**
+ * Tính chính xác chênh lệch Lực Chiến (▲ +2,450 / ▼ -300) nếu mặc `candidateItem` vào ô tương ứng!
+ */
+export function computeItemDeltaCombatPower(bossProfile, candidateItem) {
+  if (!bossProfile || !candidateItem) return 0;
+  const h = hydrateBossItem(candidateItem);
+  const currentStats = computeBossCharacterStats(bossProfile);
+  const simulated = {
+    ...bossProfile,
+    equipped: {
+      ...(bossProfile.equipped || {}),
+      [h.slot]: h,
+    },
+  };
+  const nextStats = computeBossCharacterStats(simulated);
+  return nextStats.combatPower - currentStats.combatPower;
 }

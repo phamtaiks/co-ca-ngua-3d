@@ -32,11 +32,13 @@ import {
   buyFromBossShop,
   changeBossClassWithCard,
   chooseInitialBossClass,
+  commitReforgeBossItem,
   devGrantBossResources,
   enhanceBossItem,
   equipBossItem,
   getBossShopCatalog,
   getOrCreateBossRpgProfile,
+  reforgeBossItem,
   salvageBossItems,
   unequipBossSlot,
   upgradeBossSkill,
@@ -180,6 +182,35 @@ export function createSuthiRouter(io) {
     } catch (err) {
       console.error('[Suthi RPG] enhance error:', err);
       return res.status(500).json({ ok: false, error: 'Lỗi cường hóa trang bị.' });
+    }
+  });
+
+  router.post('/rpg/reforge', requireAuth, async (req, res) => {
+    try {
+      const { targetType, slot, uid } = req.body || {};
+      const result = await reforgeBossItem(req.playerId, { targetType, slot, uid });
+      if (!result.ok) return res.status(400).json(result);
+      return res.json(result);
+    } catch (err) {
+      console.error('[Suthi RPG] reforge error:', err);
+      return res.status(500).json({ ok: false, error: 'Lỗi tẩy luyện dòng phụ.' });
+    }
+  });
+
+  router.post('/rpg/reforge-commit', requireAuth, async (req, res) => {
+    try {
+      const { targetType, slot, uid, accept } = req.body || {};
+      const result = await commitReforgeBossItem(req.playerId, {
+        targetType,
+        slot,
+        uid,
+        accept: Boolean(accept),
+      });
+      if (!result.ok) return res.status(400).json(result);
+      return res.json(result);
+    } catch (err) {
+      console.error('[Suthi RPG] reforge-commit error:', err);
+      return res.status(500).json({ ok: false, error: 'Lỗi xác nhận tẩy luyện.' });
     }
   });
 
@@ -472,11 +503,11 @@ export function createSuthiRouter(io) {
   // 7. Dev test (?dev=1): Cộng nhanh Hồn Boss + Đá Cường Hóa + Sách KN (riêng Boss Mode!)
   router.post('/dev/add-souls', requireAuth, async (req, res) => {
     try {
-      const amount = Math.max(50, Math.min(10000, Number(req.body?.amount) || 2000));
+      const amount = Math.max(50, Math.min(20000, Number(req.body?.amount) || 5000));
       const result = await devGrantBossResources(req.playerId, {
         bossSouls: amount,
-        enhanceStones: 50,
-        skillBooks: 6,
+        enhanceStones: 150,
+        skillBooks: 10,
       });
       return res.json(result);
     } catch {

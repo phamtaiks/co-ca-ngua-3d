@@ -716,6 +716,22 @@ class AuthClient {
     });
   }
 
+  async bossRpgReforge(payload) {
+    return this.request('/api/suthi/rpg/reforge', {
+      method: 'POST',
+      auth: true,
+      body: payload,
+    });
+  }
+
+  async bossRpgReforgeCommit(payload) {
+    return this.request('/api/suthi/rpg/reforge-commit', {
+      method: 'POST',
+      auth: true,
+      body: payload,
+    });
+  }
+
   async bossRpgSalvage(payload) {
     return this.request('/api/suthi/rpg/salvage', {
       method: 'POST',

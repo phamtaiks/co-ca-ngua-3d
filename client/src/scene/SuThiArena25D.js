@@ -74,6 +74,9 @@ export class SuThiArena25D {
     this.dashCooldownLeft = 0;
     this.dodgeActiveTimer = 0;
     this.stunTimeLeft = 0;
+    this.goldenBellTimer = 0;
+    this.orbitSwordsTimer = 0;
+    this.thunderDomainTimer = 0;
     this.autoAttackEnabled = false;
     this.autoAttackTick = 0;
 
@@ -428,6 +431,14 @@ export class SuThiArena25D {
       this.bumpCombo(ev.actionType === 'ulti' ? 6 : ev.actionType === 'skill1' ? 2 : 1);
     }
 
+    // KÍCH HOẠT HIỆU ỨNG NỔ BỘ SET 4/6 & 30 NỘI TẠI THẦN BINH SSR!
+    if (Array.isArray(ev.procsTriggered) && ev.procsTriggered.length > 0) {
+      this.playSetAndSsrProcs(ev, unit, isMine);
+    }
+    if (ev.actionType === 'proc') {
+      return;
+    }
+
     // 1. TUYỆT KỸ (ULTI): Cut-in chữ thư pháp + Mưa VFX đặc trưng từng trong 6 Class + 6–8 nhịp sát thương!
     if (ev.actionType === 'ulti' || ev.actionType === 'skill') {
       if (isMine) {
@@ -470,9 +481,17 @@ export class SuThiArena25D {
               this.screenFlashAlpha = 0.28;
             }
             const kind =
-              isFinal && ev.justBrokeArmor ? 'break' : isFinal || ev.isCrit ? 'crit' : 'ult';
+              isFinal && ev.isSuperCrit
+                ? 'supercrit'
+                : isFinal && ev.justBrokeArmor
+                ? 'break'
+                : isFinal || ev.isCrit
+                ? 'crit'
+                : 'ult';
             const label =
-              isFinal && ev.justBrokeArmor
+              isFinal && ev.isSuperCrit
+                ? `💥 SIÊU BẠO KÍCH -${fmtNum(partDmg)}!`
+                : isFinal && ev.justBrokeArmor
                 ? `💥 VỠ GIÁP -${fmtNum(partDmg)}!`
                 : isFinal
                 ? `🔥 BẠO KÍCH -${fmtNum(partDmg)}!`
@@ -503,9 +522,18 @@ export class SuThiArena25D {
               this.hitStopTimer = 0.045;
               this.triggerShake(9, 0.2);
             }
-            const kind = isLast && ev.justBrokeArmor ? 'break' : ev.isCrit ? 'crit' : 'ult';
+            const kind =
+              isLast && ev.isSuperCrit
+                ? 'supercrit'
+                : isLast && ev.justBrokeArmor
+                ? 'break'
+                : ev.isCrit
+                ? 'crit'
+                : 'ult';
             const label =
-              isLast && ev.justBrokeArmor
+              isLast && ev.isSuperCrit
+                ? `💥 SIÊU BẠO KÍCH ${fmtNum(partDmg)}!`
+                : isLast && ev.justBrokeArmor
                 ? `💥 VỠ GIÁP -${fmtNum(partDmg)}!`
                 : isLast && ev.isCrit
                 ? `⚡ BẠO KÍCH ${fmtNum(partDmg)}!`
@@ -533,11 +561,26 @@ export class SuThiArena25D {
           this.triggerShake(3.8, 0.11);
         }
 
-        const kind = ev.justBrokeArmor ? 'break' : ev.isCrit ? 'crit' : isMine ? 'normal' : 'ally';
+        const kind = ev.isSuperCrit
+          ? 'supercrit'
+          : ev.justBrokeArmor
+          ? 'break'
+          : ev.isCrit
+          ? 'crit'
+          : isMine
+          ? 'normal'
+          : 'ally';
         let label = `-${fmtNum(ev.damage)}`;
-        if (ev.justBrokeArmor) label = `💥 VỠ GIÁP -${fmtNum(ev.damage)}!`;
+        if (ev.isSuperCrit) label = `💥 SIÊU BẠO KÍCH -${fmtNum(ev.damage)}!`;
+        else if (ev.justBrokeArmor) label = `💥 VỠ GIÁP -${fmtNum(ev.damage)}!`;
         else if (ev.isCrit) label = `⚡ ${fmtNum(ev.damage)}!`;
         if (ev.ssrFireBurstTriggered) label += ' 🔥';
+        if (ev.isSuperCrit) {
+          this.hitStopTimer = 0.065;
+          this.triggerShake(13, 0.25);
+          this.screenFlashColor = '#ef4444';
+          this.screenFlashAlpha = 0.22;
+        }
         this.addFloatingText(ox, oy - 28, label, kind, !isMine ? ev.playerName : '');
 
         if (ev.passiveTriggerNote && isMine) {
@@ -545,6 +588,129 @@ export class SuThiArena25D {
         }
       },
     });
+  }
+
+  /**
+   * Hiệu ứng VFX 2.5D riêng khi nổ 5 Bộ Set (4/6 món) & 30 Nội Tại Thần Binh SSR!
+   */
+  playSetAndSsrProcs(ev, unit, isMine) {
+    const bossPos = this.getBossCenterPos();
+    const heroPos = unit ? this.getUnitWorldPos(unit) : this.getSquadCenterPos();
+    let labelOffset = 0;
+
+    for (const proc of ev.procsTriggered || []) {
+      const pid = proc.procId;
+      if (pid === 'set1_meteor') {
+        // Thiên Thạch Hỏa Long giáng từ trời đập thẳng vào Boss!
+        this.projectiles.push({
+          kind: 'boss_meteor',
+          x: bossPos.x - 190,
+          y: -90,
+          startX: bossPos.x - 190,
+          startY: -90,
+          targetX: bossPos.x,
+          targetY: bossPos.y,
+          elapsed: 0,
+          duration: 0.24,
+          color: '#f97316',
+          exploded: false,
+        });
+        this.scheduledHits.push({
+          delay: 0.24,
+          fn: () => {
+            this.spawnExplosion(bossPos.x, bossPos.y, '#f97316', 155, 28);
+            this.triggerBossHit(22);
+            this.triggerShake(15, 0.35);
+            this.addFloatingText(bossPos.x, bossPos.y - 85 - labelOffset, proc.label, 'supercrit');
+          },
+        });
+        labelOffset += 28;
+      } else if (pid === 'set2_chain_lightning' || pid === 'ssr_homing_lightning') {
+        for (let k = 0; k < 3; k++) {
+          this.lightningBolts.push({
+            x: bossPos.x + (k - 1) * 58,
+            topY: 0,
+            bottomY: bossPos.y + 45,
+            color: k === 1 ? '#fde047' : '#38bdf8',
+            elapsed: -k * 0.04,
+            duration: 0.34,
+            width: 8,
+          });
+        }
+        this.spawnExplosion(bossPos.x, bossPos.y, '#38bdf8', 110, 18);
+        if (isMine) this.addFloatingText(bossPos.x, bossPos.y - 75 - labelOffset, proc.label, 'crit');
+        labelOffset += 26;
+      } else if (pid === 'set2_thunder_domain') {
+        if (isMine) this.thunderDomainTimer = 6.0;
+        this.lightningBolts.push({
+          x: bossPos.x + (Math.random() - 0.5) * 90,
+          topY: 0,
+          bottomY: bossPos.y + 30,
+          color: '#38bdf8',
+          elapsed: 0,
+          duration: 0.26,
+          width: 6,
+        });
+      } else if (pid === 'set4_shadow_clone') {
+        // Phân Thân Bóng Đêm lướt ra sau lưng Boss chém đôi chữ X tím!
+        if (unit) {
+          this.spawnAfterimages(unit, heroPos.x, heroPos.y, bossPos.x + 95, bossPos.y + 30, '#a855f7', 4);
+        }
+        this.spawnSlashArc(bossPos.x, bossPos.y, 140, '#a855f7', 0.6);
+        this.spawnSlashArc(bossPos.x, bossPos.y, 130, '#e879f9', -0.8);
+        if (isMine) this.addFloatingText(bossPos.x, bossPos.y - 78 - labelOffset, proc.label, 'ult');
+        labelOffset += 26;
+      } else if (pid === 'set5_immortal_swords' || pid === 'ssr_flying_swords') {
+        if (isMine && pid === 'set5_immortal_swords') this.orbitSwordsTimer = 10.0;
+        const cnt = pid === 'set5_immortal_swords' ? 3 : 2;
+        for (let k = 0; k < cnt; k++) {
+          this.projectiles.push({
+            kind: 'jade_sword',
+            x: heroPos.x + 25,
+            y: heroPos.y - 110 + k * 28,
+            startX: heroPos.x + 25,
+            startY: heroPos.y - 110 + k * 28,
+            targetX: bossPos.x + (k - 1) * 32,
+            targetY: bossPos.y + (k - 1) * 18,
+            elapsed: -k * 0.04,
+            duration: 0.18,
+            color: '#fde047',
+            exploded: false,
+          });
+        }
+        if (isMine && pid === 'set5_immortal_swords') {
+          this.addFloatingText(heroPos.x, heroPos.y - 140, proc.label, 'dodge');
+        }
+      } else if (pid === 'ssr_golden_bell') {
+        // Chuông Vàng Tiên Đế CHẶN AoE Boss & phản đòn ánh vàng!
+        if (isMine) {
+          this.goldenBellTimer = 1.8;
+          this.stunTimeLeft = 0;
+        }
+        this.spawnExplosion(heroPos.x, heroPos.y - 60, '#fde047', 120, 22);
+        this.spawnExplosion(bossPos.x, bossPos.y, '#f59e0b', 130, 24);
+        this.triggerBossHit(18);
+        this.screenFlashColor = '#fde047';
+        this.screenFlashAlpha = 0.3;
+        this.addFloatingText(heroPos.x, heroPos.y - 150, '🔔 KIM CHUNG CHẶN AOE!', 'crit');
+        this.addFloatingText(bossPos.x, bossPos.y - 65, `-${fmtNum(proc.bonusDmg)}!`, 'supercrit');
+      } else if (pid === 'ssr_lava_wave' || pid === 'ssr_fire_ring') {
+        this.spawnExplosion(bossPos.x, bossPos.y, '#f97316', 118, 18);
+        if (isMine && pid === 'ssr_lava_wave') {
+          this.addFloatingText(bossPos.x, bossPos.y - 72 - labelOffset, proc.label, 'ult');
+          labelOffset += 24;
+        }
+      } else if (pid === 'ssr_eclipse_mark') {
+        this.spawnExplosion(bossPos.x, bossPos.y, '#c084fc', 135, 22);
+        this.spawnSlashArc(bossPos.x, bossPos.y, 130, '#fde047', 0.25);
+        if (isMine) this.addFloatingText(bossPos.x, bossPos.y - 78 - labelOffset, proc.label, 'supercrit');
+        labelOffset += 26;
+      } else if (pid === 'set3_break_reset' || pid === 'ssr_dodge_super_crit') {
+        this.spawnExplosion(heroPos.x, heroPos.y - 65, '#fde047', 95, 16);
+        if (isMine) this.addFloatingText(heroPos.x, heroPos.y - 140 - labelOffset, proc.label, 'dodge');
+        labelOffset += 24;
+      }
+    }
   }
 
   /**
@@ -790,6 +956,9 @@ export class SuThiArena25D {
     if (this.dashCooldownLeft > 0) this.dashCooldownLeft = Math.max(0, this.dashCooldownLeft - dt);
     if (this.dodgeActiveTimer > 0) this.dodgeActiveTimer = Math.max(0, this.dodgeActiveTimer - dt);
     if (this.stunTimeLeft > 0) this.stunTimeLeft = Math.max(0, this.stunTimeLeft - dt);
+    if (this.goldenBellTimer > 0) this.goldenBellTimer = Math.max(0, this.goldenBellTimer - dt);
+    if (this.orbitSwordsTimer > 0) this.orbitSwordsTimer = Math.max(0, this.orbitSwordsTimer - dt);
+    if (this.thunderDomainTimer > 0) this.thunderDomainTimer = Math.max(0, this.thunderDomainTimer - dt);
 
     if (this.comboCount > 0) {
       this.comboResetTimer -= dt;
@@ -1248,33 +1417,60 @@ export class SuThiArena25D {
 
     ctx.save();
 
-    // Vòng trận pháp xoay theo màu Class + Hào Quang SR (Tím) / SSR (Vàng Kim rực lửa!)
+    // Vòng trận pháp xoay + 3 Bậc Hào Quang VIP:
+    // - SR (>=3 món SR+): Vòng trận pháp Tím xoay
+    // - SSR (>=2 món SSR): Hào quang Vàng Kim + hạt lửa bốc lên
+    // - MYTHIC_6 (Full 6/6 SSR): Hào quang Thần Thánh Vàng-Đỏ 2 vòng quỹ đạo thiên giới!
     ctx.save();
     ctx.translate(x, y + 4);
     ctx.scale(1, 0.34);
-    const ringR = drawW * (unit.isLocal ? 0.54 : 0.42);
-    const auraColor =
-      unit.auraTier === 'SSR'
-        ? '#facc15'
-        : unit.auraTier === 'SR'
-        ? '#c084fc'
-        : cls.color;
+    const isMythic6 = unit.auraTier === 'MYTHIC_6';
+    const isSsrAura = unit.auraTier === 'SSR' || isMythic6;
+    const isSrAura = unit.auraTier === 'SR';
+    const ringR = drawW * (unit.isLocal ? (isMythic6 ? 0.64 : 0.56) : 0.44);
+    const auraColor = isMythic6
+      ? '#fef08a'
+      : isSsrAura
+      ? '#facc15'
+      : isSrAura
+      ? '#c084fc'
+      : cls.color;
 
-    const g = ctx.createRadialGradient(0, 0, 8, 0, 0, ringR * 1.25);
-    g.addColorStop(0, unit.auraTier === 'SSR' ? 'rgba(250,204,21,0.58)' : unit.auraTier === 'SR' ? 'rgba(192,132,252,0.45)' : cls.glowRgba);
+    const g = ctx.createRadialGradient(0, 0, 8, 0, 0, ringR * 1.35);
+    g.addColorStop(
+      0,
+      isMythic6
+        ? 'rgba(254,240,138,0.78)'
+        : isSsrAura
+        ? 'rgba(250,204,21,0.58)'
+        : isSrAura
+        ? 'rgba(192,132,252,0.48)'
+        : cls.glowRgba
+    );
+    if (isMythic6) g.addColorStop(0.55, 'rgba(249,115,22,0.42)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(0, 0, ringR * 1.25, 0, Math.PI * 2);
+    ctx.arc(0, 0, ringR * 1.35, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.rotate(t * (unit.auraTier === 'SSR' ? 1.4 : 0.75) + unit.phase);
+    ctx.rotate(t * (isMythic6 ? 1.85 : isSsrAura ? 1.4 : 0.85) + unit.phase);
     ctx.strokeStyle = auraColor;
-    ctx.lineWidth = unit.auraTier === 'SSR' ? 4.5 : 2.8;
-    ctx.setLineDash(unit.auraTier === 'SSR' ? [18, 8] : [12, 10]);
+    ctx.lineWidth = isMythic6 ? 5.5 : isSsrAura ? 4.5 : 3.0;
+    ctx.setLineDash(isSsrAura ? [18, 8] : [12, 10]);
     ctx.beginPath();
     ctx.arc(0, 0, ringR, 0, Math.PI * 2);
     ctx.stroke();
+
+    if (isMythic6) {
+      ctx.setLineDash([]);
+      ctx.rotate(-t * 3.1);
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR * 0.78, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.restore();
 
     // Bóng tiếp đất
@@ -1283,18 +1479,99 @@ export class SuThiArena25D {
     ctx.ellipse(x, y + 4, drawW * 0.34, 13, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Hào quang đứng vàng kim khi mặc Thần Binh SSR
-    if (unit.auraTier === 'SSR') {
+    // Hào quang đứng Vàng Kim (>=2 SSR) & Hào Quang Thần Thánh + Hạt Lửa Bay Lên (6/6 SSR)!
+    if (isSsrAura) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      const pillar = ctx.createRadialGradient(x, y - drawH * 0.48, 12, x, y - drawH * 0.48, drawH * 0.62);
-      pillar.addColorStop(0, 'rgba(254, 240, 138, 0.24)');
-      pillar.addColorStop(0.6, 'rgba(245, 158, 11, 0.12)');
+      const pillarR = drawH * (isMythic6 ? 0.78 : 0.62);
+      const pillar = ctx.createRadialGradient(x, y - drawH * 0.48, 12, x, y - drawH * 0.48, pillarR);
+      pillar.addColorStop(0, isMythic6 ? 'rgba(254, 240, 138, 0.38)' : 'rgba(254, 240, 138, 0.24)');
+      pillar.addColorStop(0.55, isMythic6 ? 'rgba(249, 115, 22, 0.22)' : 'rgba(245, 158, 11, 0.12)');
       pillar.addColorStop(1, 'rgba(245, 158, 11, 0)');
       ctx.fillStyle = pillar;
       ctx.beginPath();
+      ctx.arc(x, y - drawH * 0.48, pillarR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Vòng hào quang thần thánh sau lưng khi mặc Full 6/6 SSR
+      if (isMythic6) {
+        ctx.save();
+        ctx.translate(x, y - drawH * 0.6);
+        ctx.rotate(t * 0.9);
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([14, 10]);
+        ctx.beginPath();
+        ctx.arc(0, 0, drawW * 0.52, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      // Hạt lửa / linh khí vàng bay lên liên tục quanh người
+      const pCount = isMythic6 ? 10 : 5;
+      for (let k = 0; k < pCount; k++) {
+        const cyc = (t * 0.85 + k / pCount + unit.phase) % 1;
+        const px = x + Math.sin(t * 3 + k * 1.7) * drawW * 0.42;
+        const py = y - cyc * drawH * 1.05;
+        ctx.globalAlpha = (1 - cyc) * 0.85;
+        ctx.fillStyle = k % 2 === 0 ? '#fef08a' : '#fb923c';
+        ctx.beginPath();
+        ctx.arc(px, py, isMythic6 ? 3.5 : 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 3 Kiếm Tiên Hộ Thân (Bộ 5 6 món — 10s sau Ulti!)
+    if (unit.isLocal && this.orbitSwordsTimer > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 3; i++) {
+        const a = t * 4.5 + (i * Math.PI * 2) / 3;
+        const sx = x + Math.cos(a) * drawW * 0.62;
+        const sy = y - drawH * 0.55 + Math.sin(a) * 32;
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(0.12);
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.moveTo(22, 0);
+        ctx.lineTo(-12, -5);
+        ctx.lineTo(-20, 0);
+        ctx.lineTo(-12, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // Vòng Lôi Vực quanh người (Bộ 2 6 món — 6s!)
+    if (unit.isLocal && this.thunderDomainTimer > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, y - drawH * 0.48, drawH * 0.54 + Math.sin(t * 16) * 5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Chuông Vàng Tiên Đế bảo hộ khi chặn AoE Boss!
+    if (unit.isLocal && this.goldenBellTimer > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const bellAlpha = Math.min(1, this.goldenBellTimer);
+      ctx.globalAlpha = bellAlpha * 0.85;
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
       ctx.arc(x, y - drawH * 0.48, drawH * 0.62, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
       ctx.restore();
     }
 
@@ -1365,7 +1642,14 @@ export class SuThiArena25D {
     const pillH = unit.isLocal ? 21 : 18;
 
     ctx.fillStyle = unit.isLocal ? 'rgba(120, 53, 15, 0.88)' : 'rgba(15, 23, 42, 0.74)';
-    ctx.strokeStyle = unit.auraTier === 'SSR' ? '#fde047' : unit.isLocal ? cls.accent : 'rgba(255,255,255,0.24)';
+    ctx.strokeStyle =
+      unit.auraTier === 'MYTHIC_6' || unit.auraTier === 'SSR'
+        ? '#fde047'
+        : unit.auraTier === 'SR'
+        ? '#c084fc'
+        : unit.isLocal
+        ? cls.accent
+        : 'rgba(255,255,255,0.24)';
     ctx.lineWidth = unit.isLocal ? 1.5 : 1;
     ctx.beginPath();
     ctx.roundRect(x - pillW / 2, labelY - pillH / 2, pillW, pillH, 9);
@@ -1630,7 +1914,11 @@ export class SuThiArena25D {
       const p = clamp(fn.elapsed / fn.duration, 0, 1);
       const alpha = p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3;
       const popScale =
-        fn.kind === 'crit' || fn.kind === 'break' || fn.kind === 'ult'
+        fn.kind === 'supercrit'
+          ? p < 0.18
+            ? 2.05 - (p / 0.18) * 0.85
+            : 1.15
+          : fn.kind === 'crit' || fn.kind === 'break' || fn.kind === 'ult'
           ? p < 0.16
             ? 1.65 - (p / 0.16) * 0.65
             : 1.0
@@ -1658,7 +1946,11 @@ export class SuThiArena25D {
       let fontSize = 23;
       let fill = '#fffbeb';
       let stroke = '#1c0a00';
-      if (fn.kind === 'crit') {
+      if (fn.kind === 'supercrit') {
+        fontSize = 42;
+        fill = '#ff3b30';
+        stroke = '#fef08a';
+      } else if (fn.kind === 'crit') {
         fontSize = 33;
         fill = '#fde047';
         stroke = '#991b1b';
