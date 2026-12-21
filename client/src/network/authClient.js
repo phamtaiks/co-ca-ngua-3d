@@ -566,6 +566,60 @@ class AuthClient {
     });
   }
 
+  // ===== TU TIÊN THẾ GIỚI MỞ 20KM² (ISOMETRIC MMORPG) APIs =====
+  async fetchTuTienWorldState() {
+    if (!this.getToken()) return { ok: false, unauthenticated: true };
+    return this.request('/api/tutien/world/state', { method: 'GET', auth: true });
+  }
+
+  async reportTuTienWorldKill(payload) {
+    return this.request('/api/tutien/world/kill', {
+      method: 'POST',
+      auth: true,
+      body: payload,
+    });
+  }
+
+  async triggerTuTienWorldQuest(payload) {
+    return this.request('/api/tutien/world/quest', {
+      method: 'POST',
+      auth: true,
+      body: payload,
+    });
+  }
+
+  async breakthroughTuTienRealm() {
+    return this.request('/api/tutien/world/breakthrough', {
+      method: 'POST',
+      auth: true,
+      body: {},
+    });
+  }
+
+  async actionTuTienElixir(payload) {
+    return this.request('/api/tutien/world/elixir', {
+      method: 'POST',
+      auth: true,
+      body: payload,
+    });
+  }
+
+  async saveTuTienStelePos(payload) {
+    return this.request('/api/tutien/world/stele', {
+      method: 'POST',
+      auth: true,
+      body: payload,
+    });
+  }
+
+  async devGrantTuTienWorld(tienNguyen = 1000) {
+    return this.request('/api/tutien/world/dev-grant', {
+      method: 'POST',
+      auth: true,
+      body: { tienNguyen },
+    });
+  }
+
   // ===== PHASE 16 ROBOT GIỚI — TECH TREE, MECHA HANGAR & GLOBAL WAR APIs =====
   async fetchRobotState() {
     if (!this.getToken()) return { ok: false, unauthenticated: true };

@@ -11,6 +11,8 @@ import {
 import { getOrCreateBossRpgProfile } from './bossRpgEngine.js';
 import { getOrCreateCyberProfile } from './robotCyberEngine.js';
 import { getOrCreateVutruProfile } from './vutruEngine.js';
+import { getOrCreateTuTienWorld } from './tutienWorldEngine.js';
+import { getCultivationSummary } from '../../shared/tutienWorld.js';
 import { EQUIP_SLOT_IDS } from '../../shared/bossItems.js';
 
 function getOptionalAuth(req) {
@@ -108,11 +110,12 @@ export function createMultiverseRouter(io) {
         });
       }
 
-      const [mvProf, bossProf, cyberProf, vutruProf] = await Promise.all([
+      const [mvProf, bossProf, cyberProf, vutruProf, tutienWorld] = await Promise.all([
         getOrCreateMultiverseProfile(auth.playerId),
         getOrCreateBossRpgProfile(auth.playerId),
         getOrCreateCyberProfile(auth.playerId),
         getOrCreateVutruProfile(auth.playerId),
+        getOrCreateTuTienWorld(auth.playerId),
       ]);
 
       // 1. Sử Thi: Lv.20+ và đang mặc ít nhất 1 món SSR hoặc UR
@@ -123,9 +126,15 @@ export function createMultiverseRouter(io) {
       const bossLv = Number(bossProf?.level) || 1;
       const condSuthi = bossLv >= 20 && equippedSsrOrUr >= 1;
 
-      // 2. Tu Tiên: Thu thập đủ 500 Tiên Nguyên (Linh Thạch)
+      // 2. Tu Tiên: Thu thập đủ 500 Tiên Nguyên HOẶC Đột Phá Cảnh Giới Hóa Thần Kỳ!
       const spiritStones = Number(mvProf?.spiritStones) || 0;
-      const condTutien = spiritStones >= 500;
+      const tienNguyen = Math.max(
+        spiritStones,
+        Number(tutienWorld?.tienNguyen) || 0,
+        Number(tutienWorld?.totalTienNguyenEarned) || 0
+      );
+      const cultSummary = getCultivationSummary(tutienWorld?.realmIndex || 0, tutienWorld?.realmStage || 1);
+      const condTutien = tienNguyen >= 500 || (tutienWorld?.realmIndex || 0) >= 4;
 
       // 3. Cơ Giới (Robot): Đã Thăng Hoa ít nhất 1 món SSR lên UR
       const ownedUrCount =
@@ -154,8 +163,8 @@ export function createMultiverseRouter(io) {
           realmId: 'tutien',
           realmName: 'Tu Tiên Giới',
           icon: '💎',
-          title: 'Tụ Tập Tiên Nguyên (≥ 500 Linh Thạch)',
-          progressText: `${spiritStones.toLocaleString('vi-VN')} / 500 Tiên Nguyên`,
+          title: 'Tụ Tập 500 Tiên Nguyên hoặc Đạt Cảnh Giới Hóa Thần',
+          progressText: `${tienNguyen.toLocaleString('vi-VN')} / 500 Tiên Nguyên • ${cultSummary.fullTitle}`,
           completed: condTutien,
         },
         {

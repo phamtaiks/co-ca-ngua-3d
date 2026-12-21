@@ -57,6 +57,7 @@ export function createDefaultBossRpgProfile() {
     inventory: [],
     totalBossDamage: 0,
     bossKills: 0,
+    cultivationBonus: { atk: 0, hp: 0, def: 0, bossDmgPct: 0 },
   };
 }
 
@@ -98,6 +99,12 @@ function normalizeBossRpgProfile(raw) {
     inventory,
     totalBossDamage: Math.max(0, Math.floor(Number(raw.totalBossDamage) || 0)),
     bossKills: Math.max(0, Math.floor(Number(raw.bossKills) || 0)),
+    cultivationBonus: {
+      atk: Math.max(0, Math.floor(Number(raw.cultivationBonus?.atk) || 0)),
+      hp: Math.max(0, Math.floor(Number(raw.cultivationBonus?.hp) || 0)),
+      def: Math.max(0, Math.floor(Number(raw.cultivationBonus?.def) || 0)),
+      bossDmgPct: Math.max(0, Math.floor(Number(raw.cultivationBonus?.bossDmgPct) || 0)),
+    },
   };
 }
 

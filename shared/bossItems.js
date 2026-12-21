@@ -1426,6 +1426,15 @@ export function computeBossCharacterStats(bossProfile = {}) {
     });
   }
 
+  // Cộng vĩnh viễn chỉ số từ Cảnh Giới Tu Tiên (Luyện Khí -> Độ Kiếp)
+  if (bossProfile?.cultivationBonus && typeof bossProfile.cultivationBonus === 'object') {
+    const cb = bossProfile.cultivationBonus;
+    stats.atk += Number(cb.atk) || 0;
+    stats.hp += Number(cb.hp) || 0;
+    stats.def += Number(cb.def) || 0;
+    stats.bossDmgPct += Number(cb.bossDmgPct) || 0;
+  }
+
   // Áp dụng % cộng thêm Tấn Công, Sinh Lực & Tốc Đánh
   stats.atk = Math.round(stats.atk * (1 + atkPctBonus / 100));
   stats.hp = Math.round(stats.hp * (1 + hpPctBonus / 100));

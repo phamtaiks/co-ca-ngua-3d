@@ -27,6 +27,16 @@ import {
   simulateTuTienBattle,
 } from './tutienBattleEngine.js';
 
+import {
+  breakthroughCultivation,
+  buildTuTienWorldBundle,
+  devGrantTuTienWorld,
+  handleElixirAction,
+  handleNpcQuestAction,
+  recordWorldMobKill,
+  unlockSteleAndSavePos,
+} from './tutienWorldEngine.js';
+
 const router = express.Router();
 
 // Fallback bộ nhớ RAM nếu chạy local chưa cấu hình Supabase hoặc chưa chạy phase15_tutien_schema.sql
@@ -679,6 +689,97 @@ router.post('/tutien/dev/add-stones', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('[TuTien] dev add-stones error:', err);
     return res.status(500).json({ ok: false, error: 'Lỗi cộng Linh Thạch test.' });
+  }
+});
+
+// ===== TU TIÊN THẾ GIỚI MỞ 20KM² (VÕ LÂM / KIẾM THẾ ISOMETRIC MMORPG) =====
+router.get('/tutien/world/state', requireAuth, async (req, res) => {
+  try {
+    const bundle = await buildTuTienWorldBundle(req.auth.playerId);
+    return res.json({ ok: true, ...bundle });
+  } catch (err) {
+    console.error('[TuTienWorld] state error:', err);
+    return res.status(500).json({ ok: false, error: 'Lỗi tải Thế Giới Mở Tu Tiên.' });
+  }
+});
+
+router.post('/tutien/world/kill', requireAuth, async (req, res) => {
+  try {
+    const { mobId, count, distanceBonus, x, y } = req.body || {};
+    const result = await recordWorldMobKill(req.auth.playerId, {
+      mobId: String(mobId || 'yeu_lang').trim(),
+      count: Number(count) || 1,
+      distanceBonus: Number(distanceBonus) || 1,
+      x,
+      y,
+    });
+    return res.json(result);
+  } catch (err) {
+    console.error('[TuTienWorld] kill error:', err);
+    return res.status(500).json({ ok: false, error: 'Lỗi ghi nhận diệt quái.' });
+  }
+});
+
+router.post('/tutien/world/quest', requireAuth, async (req, res) => {
+  try {
+    const { npcId, questId } = req.body || {};
+    const result = await handleNpcQuestAction(req.auth.playerId, {
+      npcId: npcId ? String(npcId).trim() : null,
+      questId: questId ? String(questId).trim() : null,
+    });
+    if (!result.ok) return res.status(400).json(result);
+    return res.json(result);
+  } catch (err) {
+    console.error('[TuTienWorld] quest error:', err);
+    return res.status(500).json({ ok: false, error: 'Lỗi xử lý nhiệm vụ.' });
+  }
+});
+
+router.post('/tutien/world/breakthrough', requireAuth, async (req, res) => {
+  try {
+    const result = await breakthroughCultivation(req.auth.playerId);
+    if (!result.ok) return res.status(400).json(result);
+    return res.json(result);
+  } catch (err) {
+    console.error('[TuTienWorld] breakthrough error:', err);
+    return res.status(500).json({ ok: false, error: 'Lỗi Đột Phá Cảnh Giới.' });
+  }
+});
+
+router.post('/tutien/world/elixir', requireAuth, async (req, res) => {
+  try {
+    const { elixirId, action } = req.body || {};
+    const result = await handleElixirAction(req.auth.playerId, {
+      elixirId: String(elixirId || '').trim(),
+      action: action === 'use' ? 'use' : 'buy',
+    });
+    if (!result.ok) return res.status(400).json(result);
+    return res.json(result);
+  } catch (err) {
+    console.error('[TuTienWorld] elixir error:', err);
+    return res.status(500).json({ ok: false, error: 'Lỗi Đan Dược.' });
+  }
+});
+
+router.post('/tutien/world/stele', requireAuth, async (req, res) => {
+  try {
+    const { steleId, x, y } = req.body || {};
+    const result = await unlockSteleAndSavePos(req.auth.playerId, { steleId, x, y });
+    return res.json(result);
+  } catch (err) {
+    console.error('[TuTienWorld] stele error:', err);
+    return res.status(500).json({ ok: false, error: 'Lỗi lưu Bia Truyền Tống.' });
+  }
+});
+
+router.post('/tutien/world/dev-grant', requireAuth, async (req, res) => {
+  try {
+    const result = await devGrantTuTienWorld(req.auth.playerId, {
+      tienNguyen: Number(req.body?.tienNguyen) || 1000,
+    });
+    return res.json(result);
+  } catch {
+    return res.status(500).json({ ok: false, error: 'Lỗi dev grant Tu Tiên.' });
   }
 });
 
