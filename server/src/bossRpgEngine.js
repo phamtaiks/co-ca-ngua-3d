@@ -19,7 +19,9 @@ import {
   getReforgeCost,
   getSalvageReward,
   getShopItemById,
+  getItemRecommendedClassesLabel,
   hydrateBossItem,
+  isItemMatchedForClass,
   ITEM_RARITIES,
   rollBossDropItem,
   rollSubstatsForItem,
@@ -292,10 +294,15 @@ export async function equipBossItem(playerId, uid) {
   prof.equipped[slotId] = item;
 
   await saveBossRpgProfile(playerId, prof);
+  const matched = isItemMatchedForClass(item, prof.classId);
+  const recLabel = getItemRecommendedClassesLabel(item);
   return {
     ok: true,
+    classMatched: matched,
     ...buildRpgClientBundle(prof),
-    message: `⚔️ Đã trang bị [${item.rarity}] ${item.name}!`,
+    message: matched
+      ? `⚔️ Đã trang bị [${item.rarity}] ${item.name} (100% sức mạnh)!`
+      : `⚠️ Đã trang bị [${item.rarity}] ${item.name} — KHÁC CLASS (dành cho ${recLabel}), hiệu quả bị GIẢM 20%!`,
   };
 }
 
@@ -573,11 +580,16 @@ export async function buyFromBossShop(playerId, shopId) {
   await saveBossRpgProfile(playerId, prof);
 
   const rarName = ITEM_RARITIES[newItem.rarity]?.name || newItem.rarity;
+  const matched = isItemMatchedForClass(newItem, prof.classId);
+  const recLabel = getItemRecommendedClassesLabel(newItem);
   return {
     ok: true,
+    classMatched: matched,
     purchasedItem: newItem,
     ...buildRpgClientBundle(prof),
-    message: `👑 Mua thành công [${newItem.rarity} - ${rarName}] ${newItem.name} (-${price} 🔥 Hồn Boss)!`,
+    message: matched
+      ? `👑 Mua thành công [${newItem.rarity} - ${rarName}] ${newItem.name} (-${price} 🔥 Hồn Boss)!`
+      : `⚠️ Đã mua [${newItem.rarity}] ${newItem.name} (-${price} 🔥) — Lưu ý: Đồ này dành cho ${recLabel}, bạn mặc sẽ bị GIẢM 20% hiệu quả!`,
   };
 }
 

@@ -16,6 +16,46 @@ export const MAX_ENHANCE_BY_RARITY = {
 };
 
 export const MAX_ENHANCE_LEVEL = 15;
+export const CLASS_MISMATCH_PENALTY_PCT = 20;
+export const CLASS_MISMATCH_MULT = 0.8;
+
+/**
+ * Xác định danh sách Class phù hợp (100% hiệu quả) cho từng món trong 120 trang bị
+ * theo đúng tạo hình vũ khí/giáp ở 5 cột. Mặc sai Class sẽ bị giảm 20% hiệu quả chỉ số!
+ */
+export function getPreferredClassesForTemplate(slot, rarity, col) {
+  if (col === 2) return ['archer']; // Cột 2: Cửu Tiêu Lôi Thần (Cung / Giáp Lôi) -> Lôi Đình Xạ Thủ
+  if (col === 3) return ['lancer']; // Cột 3: Thái Cổ Thần Hoàng (Thương / Giáp Long) -> Xích Long Thương Thần
+  if (col === 4) return ['assassin']; // Cột 4: Vô Ảnh Ma Đế (Song Đao / Giáp Ma) -> Ám Ảnh Sát Thần
+  if (col === 5) {
+    // Cột 5: Riêng Vũ Khí N_5 (Quyền Sáo) & SR_5 (Găng Dung Nham) là của Cuồng Chiến!
+    if (slot === 'weapon' && (rarity === 'N' || rarity === 'SR')) return ['berserker'];
+    return ['swordmage']; // Hỗn Nguyên Tiên Tôn -> Thanh Ngọc Kiếm Tiên
+  }
+  // Cột 1: Phần Thiên Long Đế (Hỏa Long / Dung Nham)
+  if (slot === 'weapon' && (rarity === 'N' || rarity === 'SR')) {
+    return ['knight', 'swordmage']; // Kiếm thép / Huyết Diễm Ma Kiếm hợp Kỵ Sĩ & Kiếm Tiên
+  }
+  return ['knight', 'berserker']; // Hỏa Long Kỵ Sĩ & Hổ Diệm Cuồng Chiến
+}
+
+export function isItemMatchedForClass(item, classId) {
+  if (!item || !classId || !BOSS_CLASSES[classId]) return true;
+  const h = hydrateBossItem(item);
+  const allowed = Array.isArray(h.preferredClasses) && h.preferredClasses.length > 0
+    ? h.preferredClasses
+    : getPreferredClassesForTemplate(h.slot, h.rarity, h.col || 1);
+  return allowed.includes(classId);
+}
+
+export function getItemRecommendedClassesLabel(item) {
+  if (!item) return '';
+  const h = hydrateBossItem(item);
+  const allowed = Array.isArray(h.preferredClasses) && h.preferredClasses.length > 0
+    ? h.preferredClasses
+    : getPreferredClassesForTemplate(h.slot, h.rarity, h.col || 1);
+  return allowed.map((cid) => BOSS_CLASSES[cid]?.name || cid).join(' / ');
+}
 
 export const EQUIP_SLOTS = {
   weapon: { id: 'weapon', name: 'Vũ Khí', icon: '⚔️', mainStat: 'atk', mainLabel: 'Tấn Công', side: 'left' },
@@ -766,6 +806,7 @@ for (const slot of EQUIP_SLOT_IDS) {
         name,
         icon: `/images/boss_mode/items/${templateId}.png`,
         setId,
+        preferredClasses: getPreferredClassesForTemplate(slot, rarity, col),
         maxEnhance: MAX_ENHANCE_BY_RARITY[rarity],
         mainStat: baseDef.stat,
         mainValue: baseDef[rarity],
@@ -859,6 +900,10 @@ export function hydrateBossItem(item) {
     rarity,
     col: tpl.col,
     icon: item.icon || tpl.icon,
+    preferredClasses:
+      Array.isArray(item.preferredClasses) && item.preferredClasses.length > 0
+        ? item.preferredClasses
+        : [...tpl.preferredClasses],
     maxEnhance: maxEnh,
     enhanceLevel,
     setId: item.setId || tpl.setId || null,
@@ -1124,9 +1169,10 @@ export function computeBossCharacterStats(bossProfile = {}) {
   const setCounts = {}; // { set_1: count, ... }
   const activeSsrPassives = [];
   const activeAwakenings = [];
+  const mismatchedSlots = [];
 
-  const applyStat = (key, val) => {
-    const n = Number(val) || 0;
+  const applyStat = (key, val, mult = 1.0) => {
+    const n = (Number(val) || 0) * mult;
     if (!n) return;
     if (key === 'atkPct') {
       atkPctBonus += n;
@@ -1142,25 +1188,36 @@ export function computeBossCharacterStats(bossProfile = {}) {
     if (!raw) continue;
     const item = hydrateBossItem(raw);
 
+    // Kiểm tra tương thích Class: nếu mặc sai Class -> GIẢM 20% hiệu quả toàn bộ chỉ số món đồ đó!
+    const classMatched = isItemMatchedForClass(item, classId);
+    const effMult = classMatched ? 1.0 : CLASS_MISMATCH_MULT;
+    if (!classMatched) {
+      mismatchedSlots.push({
+        slot: slotId,
+        name: item.name,
+        recommended: getItemRecommendedClassesLabel(item),
+      });
+    }
+
     // Dòng chính 1
-    applyStat(item.mainStat, getItemEffectiveMainValue(item));
+    applyStat(item.mainStat, getItemEffectiveMainValue(item), effMult);
 
     // Dòng chính 2 (SSR)
     const m2 = getItemEffectiveMain2Value(item);
-    if (m2) applyStat(m2.key, m2.value);
+    if (m2) applyStat(m2.key, m2.value, effMult);
 
     // Dòng phụ
     for (const sub of item.substats || []) {
-      applyStat(sub.key, sub.value);
+      applyStat(sub.key, sub.value, effMult);
     }
 
     // Thức Tỉnh +10 (SR/SSR) & +15 (SSR)
     if (item.enhanceLevel >= 10 && item.awakening10) {
-      applyStat(item.awakening10.key, item.awakening10.value);
+      applyStat(item.awakening10.key, item.awakening10.value, effMult);
       activeAwakenings.push({ itemName: item.name, ...item.awakening10 });
     }
     if (item.enhanceLevel >= 15 && item.awakening15) {
-      applyStat(item.awakening15.key, item.awakening15.value);
+      applyStat(item.awakening15.key, item.awakening15.value, effMult);
       activeAwakenings.push({ itemName: item.name, ...item.awakening15 });
     }
 
@@ -1285,6 +1342,7 @@ export function computeBossCharacterStats(bossProfile = {}) {
     activeSetProcs: Array.from(activeSetProcs),
     ssrPassives: activeSsrPassives,
     activeAwakenings,
+    mismatchedSlots,
     auraTier,
     basicCooldownMs: Math.max(320, Math.round(1000 / Math.max(0.75, stats.aspd))),
   };

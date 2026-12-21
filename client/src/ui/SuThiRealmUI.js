@@ -19,9 +19,11 @@ import {
   getEnhanceCost,
   getItemEffectiveMain2Value,
   getItemEffectiveMainValue,
+  getItemRecommendedClassesLabel,
   getReforgeCost,
   getSalvageReward,
   hydrateBossItem,
+  isItemMatchedForClass,
   ITEM_RARITIES,
   STAT_LABELS,
   SUBSTAT_QUALITIES,
@@ -71,6 +73,8 @@ export class SuThiRealmUI {
     this.shopTab = 'sr'; // 'sr' | 'ssr' | 'consumable'
     this.shopSlotFilter = 'ALL'; // 'ALL' | 'weapon' | ...
     this.shopSetFilter = 'ALL'; // 'ALL' | 'set_1'..'set_5'
+    this.shopOnlyMyClass = false;
+    this.pendingMismatchBuyShopId = null; // Hiện modal cảnh báo khi bấm Mua đồ khác Class!
     this.bagFilter = 'ALL'; // 'ALL' | 'SSR' | 'SR' | 'R' | 'N'
     this.previewClassId = 'knight';
     this.skillsViewClassId = null; // Class đang xem trong Tab Kỹ Năng (hỗ trợ Xem Thử cả 6 Class!)
@@ -553,8 +557,24 @@ export class SuThiRealmUI {
     }
   }
 
-  async handleBuyShopItem(shopId) {
+  async handleBuyShopItem(shopId, confirmedMismatch = false) {
     if (this.busyAction) return;
+    const prof = this.state?.rpgProfile;
+    const shopTpl = BOSS_ITEM_TEMPLATE_MAP[shopId];
+    if (
+      !confirmedMismatch &&
+      shopTpl &&
+      prof?.classId &&
+      !isItemMatchedForClass(shopTpl, prof.classId)
+    ) {
+      audioManager.play('click');
+      this.pendingMismatchBuyShopId = shopId;
+      this.inspectModal = null;
+      this.renderHubView();
+      return;
+    }
+
+    this.pendingMismatchBuyShopId = null;
     this.busyAction = true;
     const res = await authClient.bossRpgShopBuy(shopId);
     this.busyAction = false;
@@ -562,7 +582,7 @@ export class SuThiRealmUI {
       audioManager.play('victory');
       this.applyRpgResponse(res);
       this.renderCurrentView();
-      this.setMessage(res.message, false);
+      this.setMessage(res.message, res.classMatched === false);
     } else {
       this.setMessage(res?.error || 'Không đủ Hồn Boss.', true);
     }
@@ -813,6 +833,8 @@ export class SuThiRealmUI {
 
         <!-- MODAL SOI / SO SÁNH / CƯỜNG HÓA ĐỒ -->
         ${this.inspectModal ? this.buildInspectModalHtml(prof) : ''}
+        <!-- MODAL CẢNH BÁO MUA ĐỒ KHÁC CLASS (-20% HIỆU QUẢ) -->
+        ${this.pendingMismatchBuyShopId ? this.buildMismatchBuyConfirmModalHtml(prof) : ''}
         <!-- MODAL CHIẾN LỢI PHẨM BOSS CHẾT -->
         ${this.victoryModalReport ? this.buildVictoryLootModalHtml() : ''}
       </div>
@@ -875,7 +897,7 @@ export class SuThiRealmUI {
     return '';
   }
 
-  buildEquipSlotHtml(slotDef, rawItem) {
+  buildEquipSlotHtml(slotDef, rawItem, classId = null) {
     const item = rawItem ? hydrateBossItem(rawItem) : null;
     const rar = item ? ITEM_RARITIES[item.rarity] || ITEM_RARITIES.N : null;
     if (!item) {
@@ -886,13 +908,15 @@ export class SuThiRealmUI {
         </button>
       `;
     }
+    const isMatched = isItemMatchedForClass(item, classId);
     const enhCls = item.enhanceLevel >= 15 ? 'enh-15' : item.enhanceLevel >= 10 ? 'enh-10' : '';
     return `
-      <button type="button" class="brpg-eq-slot rarity-${item.rarity} ${enhCls}" data-eq-slot="${slotDef.id}" style="border-color:${rar.border}; background:${rar.bg};" title="${escapeHtml(item.name)}">
+      <button type="button" class="brpg-eq-slot rarity-${item.rarity} ${enhCls} ${!isMatched ? 'mismatch-warn' : ''}" data-eq-slot="${slotDef.id}" style="border-color:${rar.border}; background:${rar.bg};" title="${escapeHtml(item.name)}${!isMatched ? ' (⚠️ Khác Class -20% hiệu quả!)' : ''}">
         ${this.buildItemGlowOverlayHtml(item.rarity, item.enhanceLevel)}
         <img src="${item.icon}" alt="${escapeHtml(item.name)}" class="brpg-eq-art" loading="lazy" />
         <span class="brpg-eq-rar" style="color:${rar.color};">${item.rarity}</span>
         ${item.enhanceLevel > 0 ? `<span class="brpg-eq-enh">+${item.enhanceLevel}</span>` : ''}
+        ${!isMatched ? `<span class="brpg-eq-mismatch" title="Khác Class: giảm 20% hiệu quả!">⚠️-20%</span>` : ''}
         <span class="brpg-eq-subname">${escapeHtml(slotDef.name)}</span>
       </button>
     `;
@@ -931,6 +955,14 @@ export class SuThiRealmUI {
           </div>
 
           ${
+            (stats.mismatchedSlots || []).length > 0
+              ? `<div class="brpg-mismatch-alert-box">
+                  ⚠️ Đang mặc <strong>${stats.mismatchedSlots.length} món khác Class</strong> (bị giảm <strong>-20% hiệu quả</strong> các món đó)! Hãy đổi sang đồ hợp Class <strong>${escapeHtml(cls.name)}</strong>.
+                 </div>`
+              : ''
+          }
+
+          ${
             stats.setBonuses.length > 0
               ? `<div class="brpg-set-box">
                   ${stats.setBonuses.map((b) => `<div>✨ ${escapeHtml(b)}</div>`).join('')}
@@ -942,7 +974,7 @@ export class SuThiRealmUI {
         <!-- CHÍNH GIỮA: 6 Ô TRANG BỊ + NHÂN VẬT TRÊN ĐÀI TRẬN PHÁP XOAY 2.5D -->
         <div class="brpg-center-showcase aura-${stats.auraTier.toLowerCase()}">
           <div class="brpg-eq-col left">
-            ${leftSlots.map((s) => this.buildEquipSlotHtml(s, prof.equipped?.[s.id])).join('')}
+            ${leftSlots.map((s) => this.buildEquipSlotHtml(s, prof.equipped?.[s.id], prof.classId)).join('')}
           </div>
 
           <div class="brpg-hero-pedestal main">
@@ -961,7 +993,7 @@ export class SuThiRealmUI {
           </div>
 
           <div class="brpg-eq-col right">
-            ${rightSlots.map((s) => this.buildEquipSlotHtml(s, prof.equipped?.[s.id])).join('')}
+            ${rightSlots.map((s) => this.buildEquipSlotHtml(s, prof.equipped?.[s.id], prof.classId)).join('')}
           </div>
         </div>
 
@@ -1208,12 +1240,13 @@ export class SuThiRealmUI {
                     const deltaCp = computeItemDeltaCombatPower(prof, it);
                     const setInfo = it.setId ? EQUIPMENT_SETS[it.setId] : null;
                     const enhCls = it.enhanceLevel >= 15 ? 'enh-15' : it.enhanceLevel >= 10 ? 'enh-10' : '';
+                    const isMatched = isItemMatchedForClass(it, prof.classId);
                     return `
                     <button type="button" class="brpg-bag-item rarity-${it.rarity} ${enhCls}" data-bag-uid="${it.uid}" style="border-color:${rar.border}; background:${rar.bg};">
                       ${this.buildItemGlowOverlayHtml(it.rarity, it.enhanceLevel)}
                       <div class="brpg-bag-top">
                         <span class="brpg-eq-rar" style="color:${rar.color};">${it.rarity}</span>
-                        ${it.enhanceLevel > 0 ? `<span class="brpg-eq-enh">+${it.enhanceLevel}</span>` : ''}
+                        ${!isMatched ? `<span class="brpg-mismatch-pill">⚠️ -20%</span>` : it.enhanceLevel > 0 ? `<span class="brpg-eq-enh">+${it.enhanceLevel}</span>` : ''}
                       </div>
                       <div class="brpg-bag-art-wrap">
                         <img src="${it.icon}" alt="${escapeHtml(it.name)}" class="brpg-bag-art" loading="lazy" />
@@ -1237,11 +1270,16 @@ export class SuThiRealmUI {
   }
 
   buildShopTabHtml(prof) {
-    const catalog = this.state.shopCatalog || {
-      sr: BOSS_SHOP_SR_ITEMS,
-      ssr: BOSS_SHOP_SSR_ITEMS,
-      consumables: BOSS_SHOP_CONSUMABLES,
+    const srvCat = this.state.shopCatalog;
+    const catalog = {
+      sr: Array.isArray(srvCat?.sr) && srvCat.sr.length >= 30 ? srvCat.sr : BOSS_SHOP_SR_ITEMS,
+      ssr: Array.isArray(srvCat?.ssr) && srvCat.ssr.length >= 30 ? srvCat.ssr : BOSS_SHOP_SSR_ITEMS,
+      consumables:
+        Array.isArray(srvCat?.consumables) && srvCat.consumables.length > 0
+          ? srvCat.consumables
+          : BOSS_SHOP_CONSUMABLES,
     };
+    const myCls = BOSS_CLASSES[prof.classId] || BOSS_CLASSES.knight;
 
     let itemsHtml = '';
     const isEquipTab = this.shopTab === 'sr' || this.shopTab === 'ssr';
@@ -1274,6 +1312,7 @@ export class SuThiRealmUI {
       const list = rawList.filter((item) => {
         if (this.shopSlotFilter !== 'ALL' && item.slot !== this.shopSlotFilter) return false;
         if (this.shopSetFilter !== 'ALL' && item.setId !== this.shopSetFilter) return false;
+        if (this.shopOnlyMyClass && !isItemMatchedForClass(item, prof.classId)) return false;
         return true;
       });
 
@@ -1290,6 +1329,8 @@ export class SuThiRealmUI {
                 const setInfo = item.setId ? EQUIPMENT_SETS[item.setId] : null;
                 const deltaCp = computeItemDeltaCombatPower(prof, item);
                 const canAfford = prof.bossSouls >= rawItem.priceSouls;
+                const isMatched = isItemMatchedForClass(item, prof.classId);
+                const recClasses = getItemRecommendedClassesLabel(item);
                 return `
                 <div class="brpg-panel brpg-shop-card rarity-${item.rarity}" style="border-color:${rar.border};">
                   ${this.buildItemGlowOverlayHtml(item.rarity, 0)}
@@ -1300,6 +1341,13 @@ export class SuThiRealmUI {
                     <div style="min-width:0; flex:1;">
                       <div class="brpg-shop-rar-tag" style="color:${rar.color};">[${item.rarity}] ${slot.name} ${setInfo ? `• ${setInfo.icon} ${setInfo.shortName}` : ''}</div>
                       <strong class="brpg-shop-title">${escapeHtml(item.name)}</strong>
+                      <div class="brpg-class-fit-tag ${isMatched ? 'match' : 'mismatch'}">
+                        ${
+                          isMatched
+                            ? `✓ Hợp Class ${escapeHtml(myCls.name)} (100%)`
+                            : `⚠️ Khác Class (-20% Hiệu Quả) • Cho: ${escapeHtml(recClasses)}`
+                        }
+                      </div>
                       <div class="brpg-delta-inline ${deltaCp >= 0 ? 'up' : 'down'}">
                         ${deltaCp >= 0 ? `▲ +${fmtNum(deltaCp)}` : `▼ ${fmtNum(deltaCp)}`} Lực Chiến
                       </div>
@@ -1369,6 +1417,9 @@ export class SuThiRealmUI {
                     (st) =>
                       `<button type="button" class="brpg-mini-chip ${this.shopSetFilter === st.id ? 'active' : ''}" data-shop-set="${st.id}" style="--chip-col:${st.color};">${st.icon} ${st.shortName}</button>`
                   ).join('')}
+                  <button id="brpg-shop-only-myclass" type="button" class="brpg-mini-chip fit-toggle ${this.shopOnlyMyClass ? 'active' : ''}">
+                    ${this.shopOnlyMyClass ? '✅ Đang lọc: Hợp Class Tôi' : `🎯 Chỉ hiện đồ hợp ${escapeHtml(myCls.name)}`}
+                  </button>
                 </div>
               </div>`
             : ''
@@ -1466,6 +1517,9 @@ export class SuThiRealmUI {
     const diffMain = currentEq && currentEq.mainStat === item.mainStat ? effMain - getItemEffectiveMainValue(currentEq) : null;
 
     const pendingReforge = Array.isArray(rawItem.pendingReforge) && rawItem.pendingReforge.length > 0 ? rawItem.pendingReforge : null;
+    const isClassMatched = isItemMatchedForClass(item, prof.classId);
+    const recClassNames = getItemRecommendedClassesLabel(item);
+    const myClassName = BOSS_CLASSES[prof.classId]?.name || 'Bạn';
 
     return `
       <div id="brpg-modal-bg" class="brpg-modal-overlay">
@@ -1483,12 +1537,21 @@ export class SuThiRealmUI {
               ${
                 m.targetType !== 'equipped'
                   ? `<div class="brpg-tt-cp-delta ${deltaCp >= 0 ? 'up' : 'down'}">
-                      ${deltaCp >= 0 ? `▲ +${fmtNum(deltaCp)}` : `▼ ${fmtNum(deltaCp)}`} Lực Chiến so với ô đang mặc
+                      ${deltaCp >= 0 ? `▲ +${fmtNum(deltaCp)}` : `▼ ${fmtNum(deltaCp)}`} Lực Chiến so với ô đang mặc${!isClassMatched ? ' (đã trừ -20%)' : ''}
                     </div>`
                   : `<div class="brpg-tt-cp-delta eq">✓ ĐANG TRANG BỊ TRÊN NHÂN VẬT</div>`
               }
             </div>
             <button id="brpg-modal-close" type="button" class="brpg-btn-ghost">✕</button>
+          </div>
+
+          <!-- CẢNH BÁO TƯƠNG THÍCH CLASS (100% HOẶC GIẢM 20%) -->
+          <div class="brpg-tt-class-banner ${isClassMatched ? 'match' : 'mismatch'}">
+            ${
+              isClassMatched
+                ? `✅ <strong>PHÙ HỢP CLASS ${escapeHtml(myClassName.toUpperCase())}</strong> — Phát huy <strong>100% sức mạnh</strong> trang bị!`
+                : `⚠️ <strong>CẢNH BÁO KHÁC CLASS (-20% HIỆU QUẢ)!</strong> Món này dành cho <strong>${escapeHtml(recClassNames)}</strong>. Nếu <strong>${escapeHtml(myClassName)}</strong> mua/mặc sẽ chỉ phát huy <strong>80% chỉ số</strong>!`
+            }
           </div>
 
           <!-- 1. DÒNG CHÍNH (1 HOẶC 2 DÒNG VỚI SSR) -->
@@ -1662,6 +1725,36 @@ export class SuThiRealmUI {
     `;
   }
 
+  buildMismatchBuyConfirmModalHtml(prof) {
+    const tpl = BOSS_ITEM_TEMPLATE_MAP[this.pendingMismatchBuyShopId];
+    if (!tpl) return '';
+    const myCls = BOSS_CLASSES[prof.classId] || BOSS_CLASSES.knight;
+    const recNames = getItemRecommendedClassesLabel(tpl);
+    const rar = ITEM_RARITIES[tpl.rarity] || ITEM_RARITIES.SR;
+    return `
+      <div id="brpg-mismatch-bg" class="brpg-modal-overlay">
+        <div class="brpg-panel brpg-modal-card brpg-warn-modal">
+          <div class="brpg-warn-head">⚠️ CẢNH BÁO MUA TRANG BỊ KHÁC CLASS!</div>
+          <div class="brpg-warn-item-row">
+            <img src="${tpl.icon}" alt="" class="brpg-tt-art" style="width:62px; height:62px;" />
+            <div>
+              <strong style="color:${rar.color};">[${tpl.rarity}] ${escapeHtml(tpl.name)}</strong>
+              <div style="font-size:12px; color:#fed7aa; margin-top:2px;">Dành cho: <b>${escapeHtml(recNames)}</b></div>
+              <div style="font-size:12px; color:#93c5fd;">Class hiện tại của bạn: <b>${escapeHtml(myCls.name)}</b></div>
+            </div>
+          </div>
+          <p class="brpg-warn-desc">
+            Trang bị này <strong>không khớp nghề nghiệp ${escapeHtml(myCls.name)}</strong>! Nếu bạn mua và mặc lên người, toàn bộ chỉ số của món đồ này sẽ bị <strong>GIẢM 20% hiệu quả</strong> (chỉ nhận 80% sức mạnh).
+          </p>
+          <div class="brpg-warn-actions">
+            <button id="brpg-mismatch-cancel" type="button" class="brpg-btn-enter-boss sm">✕ Hủy, Chọn Đồ Đúng Class</button>
+            <button id="brpg-mismatch-confirm" type="button" class="brpg-btn-ghost">⚠️ Vẫn Mua (${fmtNum(tpl.priceSouls)} 🔥)</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   bindHubEvents() {
     this.mountEl.querySelectorAll('.brpg-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1742,6 +1835,27 @@ export class SuThiRealmUI {
         this.shopSetFilter = btn.dataset.shopSet;
         this.renderHubView();
       });
+    });
+
+    this.mountEl.querySelector('#brpg-shop-only-myclass')?.addEventListener('click', () => {
+      audioManager.play('click');
+      this.shopOnlyMyClass = !this.shopOnlyMyClass;
+      this.renderHubView();
+    });
+
+    this.mountEl.querySelector('#brpg-mismatch-cancel')?.addEventListener('click', () => {
+      this.pendingMismatchBuyShopId = null;
+      this.renderHubView();
+    });
+    this.mountEl.querySelector('#brpg-mismatch-bg')?.addEventListener('click', (e) => {
+      if (e.target.id === 'brpg-mismatch-bg') {
+        this.pendingMismatchBuyShopId = null;
+        this.renderHubView();
+      }
+    });
+    this.mountEl.querySelector('#brpg-mismatch-confirm')?.addEventListener('click', () => {
+      const sid = this.pendingMismatchBuyShopId;
+      if (sid) this.handleBuyShopItem(sid, true);
     });
 
     this.mountEl.querySelectorAll('[data-inspect-shop]').forEach((btn) => {
