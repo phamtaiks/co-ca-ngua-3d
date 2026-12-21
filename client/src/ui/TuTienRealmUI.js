@@ -42,6 +42,17 @@ const MM_SVG_TOWN = `<svg viewBox="0 0 24 24" fill="none"><path d="M3 10.5L12 4l
 const MM_SVG_COMPASS = `<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/><polygon points="15.5,8.5 13.5,13.5 8.5,15.5 10.5,10.5" fill="#5eead4" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
 const WM_SVG_SKULL = `<svg viewBox="0 0 24 24" fill="none"><path d="M12 3C7.58 3 4 6.3 4 10.4c0 2.38 1.24 4.49 3.16 5.83V19a1.5 1.5 0 001.5 1.5h6.68a1.5 1.5 0 001.5-1.5v-2.77C18.76 14.89 20 12.78 20 10.4 20 6.3 16.42 3 12 3z" fill="#dc2626" stroke="#fde047" stroke-width="1.7"/><circle cx="9.2" cy="10.8" r="1.7" fill="#fef08a"/><circle cx="14.8" cy="10.8" r="1.7" fill="#fef08a"/><path d="M10 16.5v3M12 16.5v3M14 16.5v3" stroke="#fde047" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 const WM_SVG_STELE = `<svg viewBox="0 0 24 24" fill="none"><path d="M12 2.5L16.5 8v10.5H7.5V8L12 2.5z" fill="rgba(34,211,238,0.28)" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 6.5v8M9.5 10.5h5" stroke="#fef08a" stroke-width="1.7" stroke-linecap="round"/><path d="M5.5 20.5h13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+const HUD_SVG_CHAT = `<svg viewBox="0 0 24 24" fill="none"><path d="M4 11.5C4 7.36 7.58 4 12 4s8 3.36 8 7.5S16.42 19 12 19c-1.22 0-2.38-.26-3.42-.72L4.5 19.8l1.12-3.45C4.59 15.05 4 13.34 4 11.5z" fill="#fde047" stroke="#78350f" stroke-width="1.4"/><circle cx="9" cy="11.5" r="1.2" fill="#451a03"/><circle cx="12" cy="11.5" r="1.2" fill="#451a03"/><circle cx="15" cy="11.5" r="1.2" fill="#451a03"/></svg>`;
+const HUD_SVG_ARROW = `<svg viewBox="0 0 20 20" fill="none"><path d="M4 10h11M11 5.5L15.5 10 11 14.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const HUD_SVG_LOCK = `<svg viewBox="0 0 24 24" fill="none"><rect x="5" y="11" width="14" height="10" rx="2.5" stroke="currentColor" stroke-width="1.9" fill="rgba(253,224,71,0.12)"/><path d="M8 11V8a4 4 0 018 0v3" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="16" r="1.5" fill="currentColor"/></svg>`;
+const HUD_SVG_DRAGON_L = `<svg class="ttw-dock-dragon left" viewBox="0 0 72 64" fill="none" aria-hidden="true"><path d="M66 52C44 52 24 44 12 26C18 22 24 24 28 28C22 18 24 10 34 8C30 14 34 18 42 18C52 18 60 28 66 42Z" fill="url(#ttwDrgL)" stroke="#fef08a" stroke-width="1.4"/><path d="M18 32C10 36 8 44 16 50C24 56 44 56 64 54" stroke="#f59e0b" stroke-width="2" stroke-linecap="round"/><circle cx="29" cy="19" r="2.2" fill="#5eead4"/><defs><linearGradient id="ttwDrgL" x1="12" y1="8" x2="66" y2="52"><stop stop-color="#fef08a"/><stop offset="0.55" stop-color="#d97706"/><stop offset="1" stop-color="#78350f"/></linearGradient></defs></svg>`;
+const HUD_SVG_DRAGON_R = `<svg class="ttw-dock-dragon right" viewBox="0 0 72 64" fill="none" aria-hidden="true"><path d="M6 52C28 52 48 44 60 26C54 22 48 24 44 28C50 18 48 10 38 8C42 14 38 18 30 18C20 18 12 28 6 42Z" fill="url(#ttwDrgR)" stroke="#fef08a" stroke-width="1.4"/><path d="M54 32C62 36 64 44 56 50C48 56 28 56 8 54" stroke="#f59e0b" stroke-width="2" stroke-linecap="round"/><circle cx="43" cy="19" r="2.2" fill="#5eead4"/><defs><linearGradient id="ttwDrgR" x1="60" y1="8" x2="6" y2="52"><stop stop-color="#fef08a"/><stop offset="0.55" stop-color="#d97706"/><stop offset="1" stop-color="#78350f"/></linearGradient></defs></svg>`;
+
+const ELIXIR_ICON_MAP = {
+  hp_pill: '/images/tutien_world/ui/icon_pill_hp.png',
+  mp_pill: '/images/tutien_world/ui/icon_pill_mp.png',
+  speed_pill: '/images/tutien_world/ui/icon_pill_speed.png',
+};
 
 /**
  * Giao diện Thế Giới Mở Tu Tiên 20km² (Phong cách Võ Lâm Truyền Kỳ / Kiếm Thế 45° Isometric MMORPG):
@@ -100,6 +111,10 @@ export class TuTienRealmUI {
   }
 
   destroyActiveBattle() {
+    if (this._onElixirKey) {
+      window.removeEventListener('keydown', this._onElixirKey);
+      this._onElixirKey = null;
+    }
     if (this.worldEngine) {
       this.worldEngine.dispose();
       this.worldEngine = null;
@@ -130,10 +145,10 @@ export class TuTienRealmUI {
     this.mountEl.innerHTML = `
       <div class="ttw-screen ttw-login-gate">
         <div class="ttw-gate-card">
-          <div class="ttw-gate-ic">⚔️</div>
+          <div class="ttw-gate-ic"><img src="/images/tutien_world/ui/icon_auto_battle.png" alt="" style="width:68px;height:68px;object-fit:contain;" /></div>
           <h2>TU TIÊN GIỚI — THẾ GIỚI MỞ 20KM²</h2>
           <p>Đăng nhập để phiêu du Thanh Vân Trấn, làm chuỗi nhiệm vụ Võ Lâm, nhảy Khinh Công, săn Boss Dã Ngoại và Đột Phá Độ Kiếp!</p>
-          <button type="button" id="ttw-btn-login" class="ttw-btn-jade">🔐 Đăng Nhập Ngay</button>
+          <button type="button" id="ttw-btn-login" class="ttw-btn-jade">Đăng Nhập Ngay</button>
         </div>
       </div>
     `;
@@ -154,50 +169,75 @@ export class TuTienRealmUI {
       <div class="ttw-screen">
         <canvas id="ttw-world-canvas" class="ttw-world-canvas"></canvas>
 
-        <!-- 1. GÓC TRÁI TRÊN: PORTRAIT + CẢNH GIỚI + HP / MP / TIÊN NGUYÊN -->
-        <div class="ttw-top-left-hud">
+        <!-- CỘT TRÁI HỢP NHẤT (FLEX COLUMN GAP 10PX — TUYỆT ĐỐI KHÔNG BAO GIỜ ĐÈ BẢNG NHIỆM VỤ!) -->
+        <div class="ttw-left-rail">
+          <!-- CỤM 1: KHUNG THÔNG TIN NHÂN VẬT NGỌC BÍCH – KIM LONG -->
           <div class="ttw-char-frame">
-            <div class="ttw-avatar-hex">
-              <img src="/images/tutien_world/heroes/iso_${cls.id}.png" alt="${cls.name}" />
+            <div class="ttw-avatar-orb">
+              <div class="ttw-avatar-aura" aria-hidden="true"></div>
+              <div class="ttw-avatar-circle">
+                <img src="/images/tutien_world/heroes/iso_${cls.id}.png" alt="${cls.name}" />
+              </div>
               <span class="ttw-lv-pill">Lv.${b?.bossRpg?.profile?.level || 1}</span>
             </div>
-            <div class="ttw-bars-col">
+            <div class="ttw-stats-plaque">
               <div id="ttw-realm-banner" class="ttw-realm-banner" style="color:${cult.color};">${cult.fullTitle}</div>
               <div class="ttw-bar-row hp">
-                <span class="ttw-bar-lbl">HP</span>
                 <div class="ttw-bar-track"><div id="ttw-hp-fill" class="ttw-bar-fill" style="width:100%"></div></div>
+                <span class="ttw-bar-lbl">HP</span>
                 <span id="ttw-hp-val" class="ttw-bar-num">--</span>
               </div>
               <div class="ttw-bar-row mp">
-                <span class="ttw-bar-lbl">MP</span>
                 <div class="ttw-bar-track"><div id="ttw-mp-fill" class="ttw-bar-fill" style="width:100%"></div></div>
+                <span class="ttw-bar-lbl">MP</span>
                 <span id="ttw-mp-val" class="ttw-bar-num">--</span>
               </div>
               <div class="ttw-bar-row tn">
-                <span class="ttw-bar-lbl">Tiên Nguyên</span>
                 <div class="ttw-bar-track"><div id="ttw-tn-fill" class="ttw-bar-fill" style="width:50%"></div></div>
+                <span class="ttw-bar-lbl">Tiên Nguyên</span>
                 <span id="ttw-tn-val" class="ttw-bar-num">${fmtNum(world.tienNguyen)} / ${fmtNum(cult.nextCost || 500)}</span>
               </div>
             </div>
           </div>
 
+          <!-- HÀNG NÚT CHỨC NĂNG NHANH (THẺ NGỌC VÁT GÓC VIỀN VÀNG KIM — 0 EMOJI!) -->
           <div class="ttw-quick-pills">
-            <button type="button" id="ttw-btn-cultivation" class="ttw-mini-pill gold">⚡ Tu Luyện / Đột Phá</button>
-            <button type="button" id="ttw-btn-open-map" class="ttw-mini-pill jade">🗺️ Bản Đồ (M)</button>
+            <button type="button" id="ttw-btn-cultivation" class="ttw-jade-plaque-btn">
+              <img src="/images/tutien_world/ui/icon_hud_cultivate.png" alt="" />
+              <span>Tu Luyện</span>
+            </button>
+            <button type="button" id="ttw-btn-open-map" class="ttw-jade-plaque-btn">
+              <img src="/images/tutien_world/ui/icon_hud_map.png" alt="" />
+              <span>Bản Đồ</span>
+            </button>
             ${
               isDevMode()
-                ? `<button type="button" id="ttw-btn-dev-grant" class="ttw-mini-pill dev">⚡ +1000 Tiên Nguyên</button>`
+                ? `<button type="button" id="ttw-btn-dev-grant" class="ttw-jade-plaque-btn dev"><span>+1000 TN</span></button>`
                 : ''
             }
           </div>
-        </div>
 
-        <!-- 2. BẢNG NHIỆM VỤ GIẤY CỔ TRANG BÊN TRÁI (CLICK TỰ TÌM ĐƯỜNG!) -->
-        <aside class="ttw-quest-scroll">
-          <div class="ttw-qs-header">📜 NHIỆM VỤ <small>(Bấm để tự chạy)</small></div>
-          <div id="ttw-quest-list" class="ttw-qs-list"></div>
-          <div id="ttw-caps-foot" class="ttw-qs-caps"></div>
-        </aside>
+          <!-- CỤM 2: BẢNG NHIỆM VỤ CUỘN TRÚC NGỌC (NỀN TỐI SANG TRỌNG + SCROLLBAR VÀNG KIM 4PX) -->
+          <aside id="ttw-quest-scroll" class="ttw-quest-scroll">
+            <div class="ttw-scroll-roller top">
+              <span class="ttw-roller-cap l"></span>
+              <div class="ttw-scroll-title-plaque">
+                <img src="/images/tutien_world/ui/icon_hud_quest.png" alt="" />
+                <span>NHIỆM VỤ</span>
+              </div>
+              <button type="button" id="ttw-qs-toggle" class="ttw-qs-collapse-btn" title="Thu gọn / Mở rộng Bảng Nhiệm Vụ">▾</button>
+              <span class="ttw-roller-cap r"></span>
+            </div>
+            <div class="ttw-scroll-body">
+              <div id="ttw-quest-list" class="ttw-qs-list"></div>
+              <div id="ttw-caps-foot" class="ttw-qs-caps"></div>
+            </div>
+            <div class="ttw-scroll-roller bottom">
+              <span class="ttw-roller-cap l"></span>
+              <span class="ttw-roller-cap r"></span>
+            </div>
+          </aside>
+        </div>
 
         <!-- 3. GÓC PHẢI TRÊN: MINI-MAP LA BÀN RỒNG NGỌC PHÓNG TO + TỌA ĐỘ + 3 NÚT SVG VÀNG-NGỌC -->
         <div class="ttw-top-right-map">
@@ -222,9 +262,10 @@ export class TuTienRealmUI {
           </div>
         </div>
 
-        <!-- GỢI Ý TƯƠNG TÁC NPC [F] -->
+        <!-- CỤM 3: BANNER TƯƠNG TÁC [F] & BỆ ĐỠ KIM LONG THANH KỸ NĂNG ĐÁY MÀN HÌNH -->
         <button type="button" id="ttw-npc-prompt" class="ttw-npc-prompt hidden">
-          💬 [F] Trò chuyện với <strong id="ttw-npc-prompt-name">NPC</strong>
+          <span class="ttw-prompt-ic">${HUD_SVG_CHAT}</span>
+          <span>[F] Trò chuyện với <strong id="ttw-npc-prompt-name">NPC</strong></span>
         </button>
 
         <!-- JOYSTICK ẢO CHO MOBILE (GÓC DƯỚI TRÁI) -->
@@ -234,48 +275,72 @@ export class TuTienRealmUI {
           </div>
         </div>
 
-        <!-- 4. THANH KỸ NĂNG CỔ TRANG PHÍA DƯỚI (ĐAN DƯỢC + 4 SKILL PNG + KHINH CÔNG + AUTO + NGỰ KIẾM) -->
+        <!-- BỆ ĐỠ KIM LONG THANH KỸ NĂNG (3 ĐAN DƯỢC 1/2/3 + 3 KỸ NĂNG Q/R/J + 3 TIỆN ÍCH KHINH CÔNG/AUTO/NGỰ KIẾM) -->
         <div class="ttw-bottom-bar">
+          <span class="ttw-dock-mist left" aria-hidden="true"></span>
+          <span class="ttw-dock-mist right" aria-hidden="true"></span>
+          ${HUD_SVG_DRAGON_L}
+          ${HUD_SVG_DRAGON_R}
+
+          <!-- NHÓM TRÁI: 3 HUY HIỆU ĐAN DƯỢC TRÒN PHÁT SÁNG (PHÍM 1, 2, 3) -->
           <div class="ttw-potions-col">
-            <button type="button" class="ttw-pot-btn hp" data-use-elixir="hp_pill" title="Dùng Hồi Huyết Đan (+45% HP)">
-              <span>🔴</span><em id="ttw-pot-hp">${world.elixirs?.hp_pill ?? 0}</em>
+            <button type="button" class="ttw-pot-btn hp" data-use-elixir="hp_pill" title="Cửu Chuyển Hồi Huyết Đan — Phím 1 (+45% HP)">
+              <img src="/images/tutien_world/ui/icon_pill_hp.png" alt="Hồi Huyết Đan" />
+              <span class="ttw-pot-key">1</span>
+              <em id="ttw-pot-hp">x${world.elixirs?.hp_pill ?? 0}</em>
+              <span class="ttw-pot-cd"></span>
             </button>
-            <button type="button" class="ttw-pot-btn mp" data-use-elixir="mp_pill" title="Dùng Tụ Linh Đan (+60% MP & +35 Nộ)">
-              <span>🔵</span><em id="ttw-pot-mp">${world.elixirs?.mp_pill ?? 0}</em>
+            <button type="button" class="ttw-pot-btn mp" data-use-elixir="mp_pill" title="Thanh Tâm Tụ Linh Đan — Phím 2 (+60% MP & +35 Nộ)">
+              <img src="/images/tutien_world/ui/icon_pill_mp.png" alt="Tụ Linh Đan" />
+              <span class="ttw-pot-key">2</span>
+              <em id="ttw-pot-mp">x${world.elixirs?.mp_pill ?? 0}</em>
+              <span class="ttw-pot-cd"></span>
             </button>
-            <button type="button" class="ttw-pot-btn sp" data-use-elixir="speed_pill" title="Dùng Thần Hành Đan (+40% Tốc 60s)">
-              <span>💨</span><em id="ttw-pot-sp">${world.elixirs?.speed_pill ?? 0}</em>
+            <button type="button" class="ttw-pot-btn sp" data-use-elixir="speed_pill" title="Thần Hành Đằng Vân Đan — Phím 3 (+40% Tốc 60s)">
+              <img src="/images/tutien_world/ui/icon_pill_speed.png" alt="Thần Hành Đan" />
+              <span class="ttw-pot-key">3</span>
+              <em id="ttw-pot-sp">x${world.elixirs?.speed_pill ?? 0}</em>
+              <span class="ttw-pot-cd"></span>
             </button>
           </div>
 
+          <!-- NHÓM GIỮA: 3 HUY HIỆU KỸ NĂNG CHÍNH (Q, R TRUNG TÂM LỚN, J) -->
           <div class="ttw-skills-deck">
             <button type="button" class="ttw-skill-orb" data-ttw-atk="skill1" title="${cls.skills.skill1.name} (Phím Q)">
-              <img src="${cls.skills.skill1.iconImage}" alt="${cls.skills.skill1.name}" />
+              <span class="ttw-orb-inner"><img src="${cls.skills.skill1.iconImage}" alt="${cls.skills.skill1.name}" /></span>
               <span class="ttw-sk-key">Q</span>
               <span class="ttw-sk-cd" id="ttw-cd-skill1"></span>
             </button>
-            <button type="button" class="ttw-skill-orb ulti" data-ttw-atk="ulti" title="${cls.skills.ulti.name} (Phím R • 100 Nộ)">
-              <img src="${cls.skills.ulti.iconImage}" alt="${cls.skills.ulti.name}" />
+            <button type="button" class="ttw-skill-orb ulti" data-ttw-atk="ulti" title="${cls.skills.ulti.name} (Phím R • 100% Nộ)">
+              <span class="ttw-ulti-halo" aria-hidden="true"></span>
+              <span class="ttw-orb-inner"><img src="${cls.skills.ulti.iconImage}" alt="${cls.skills.ulti.name}" /></span>
               <span class="ttw-sk-key">R</span>
               <span class="ttw-sk-rage" id="ttw-rage-pill">30%</span>
               <span class="ttw-sk-cd" id="ttw-cd-ulti"></span>
             </button>
             <button type="button" class="ttw-basic-orb" data-ttw-atk="basic" title="${cls.skills.basic.name} (Phím J)">
-              <img src="${cls.skills.basic.iconImage}" alt="${cls.skills.basic.name}" />
+              <span class="ttw-orb-inner"><img src="${cls.skills.basic.iconImage}" alt="${cls.skills.basic.name}" /></span>
               <span class="ttw-sk-key">J</span>
             </button>
           </div>
 
+          <!-- NHÓM PHẢI: 3 HUY HIỆU TIỆN ÍCH (KHINH CÔNG / AUTO / NGỰ KIẾM — 0 EMOJI, 0 Ô VUÔNG!) -->
           <div class="ttw-utility-orbs">
-            <button type="button" id="ttw-btn-khinhcong" class="ttw-util-orb kc" title="Nhảy Khinh Công (Space)">
-              <span>🪽</span><small>KHINH CÔNG</small>
+            <button type="button" id="ttw-btn-khinhcong" class="ttw-util-orb kc" title="Nhảy Khinh Công (Phím Space)">
+              <span class="ttw-util-halo" aria-hidden="true"></span>
+              <img src="/images/tutien_world/ui/icon_khinh_cong.png" alt="Khinh Công" />
+              <small>KHINH CÔNG</small>
               <span class="ttw-sk-cd" id="ttw-cd-kc"></span>
             </button>
-            <button type="button" id="ttw-btn-auto" class="ttw-util-orb auto" title="Bật/Tắt Tự Động Đánh Quái">
-              <span>⚔️</span><small>AUTO</small>
+            <button type="button" id="ttw-btn-auto" class="ttw-util-orb auto" title="Bật / Tắt Tự Động Đánh Quái">
+              <span class="ttw-util-halo" aria-hidden="true"></span>
+              <img src="/images/tutien_world/ui/icon_auto_battle.png" alt="Auto" />
+              <small>AUTO</small>
             </button>
-            <button type="button" id="ttw-btn-fly" class="ttw-util-orb fly" title="Bật/Tắt Ngự Kiếm Phi Hành (+35% tốc)">
-              <span>✨</span><small>NGỰ KIẾM</small>
+            <button type="button" id="ttw-btn-fly" class="ttw-util-orb fly" title="Bật / Tắt Ngự Kiếm Phi Hành (+35% tốc)">
+              <span class="ttw-util-halo" aria-hidden="true"></span>
+              <img src="/images/tutien_world/ui/icon_ngu_kiem.png" alt="Ngự Kiếm" />
+              <small>NGỰ KIẾM</small>
             </button>
           </div>
         </div>
@@ -371,22 +436,50 @@ export class TuTienRealmUI {
       this.worldEngine?.setFlyingMode(next);
     });
 
-    this.mountEl.querySelectorAll('[data-use-elixir]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        if (this.busy) return;
-        const elixirId = btn.dataset.useElixir;
-        this.busy = true;
-        const res = await authClient.actionTuTienElixir({ elixirId, action: 'use' });
-        this.busy = false;
-        if (res?.ok) {
-          this.applyBundle(res);
-          this.worldEngine?.applyElixirEffect(elixirId);
-          audioManager.play('event');
-        } else {
-          this.showToast(res?.error || 'Đã hết đan dược! Hãy gặp Tiên Dược Sư.', true);
-        }
-      });
+    // Thu gọn / Mở rộng Bảng Nhiệm Vụ Cuộn Trúc Ngọc
+    this.mountEl.querySelector('#ttw-qs-toggle')?.addEventListener('click', () => {
+      const box = this.mountEl.querySelector('#ttw-quest-scroll');
+      const btn = this.mountEl.querySelector('#ttw-qs-toggle');
+      if (!box) return;
+      const collapsed = box.classList.toggle('is-collapsed');
+      if (btn) btn.textContent = collapsed ? '▸' : '▾';
     });
+
+    const drinkElixir = async (elixirId, btnEl = null) => {
+      if (this.busy) return;
+      this.busy = true;
+      const res = await authClient.actionTuTienElixir({ elixirId, action: 'use' });
+      this.busy = false;
+      if (res?.ok) {
+        this.applyBundle(res);
+        this.worldEngine?.applyElixirEffect(elixirId);
+        audioManager.play('event');
+        const targetBtn = btnEl || this.mountEl.querySelector(`[data-use-elixir="${elixirId}"]`);
+        if (targetBtn) {
+          targetBtn.classList.remove('cooling');
+          void targetBtn.offsetWidth;
+          targetBtn.classList.add('cooling');
+          setTimeout(() => targetBtn.classList.remove('cooling'), 1400);
+        }
+      } else {
+        this.showToast(res?.error || 'Đã hết đan dược! Hãy gặp Tiên Dược Sư.', true);
+      }
+    };
+
+    this.mountEl.querySelectorAll('[data-use-elixir]').forEach((btn) => {
+      btn.addEventListener('click', () => drinkElixir(btn.dataset.useElixir, btn));
+    });
+
+    // Phím tắt 1 / 2 / 3 uống nhanh 3 loại Đan Dược
+    if (this._onElixirKey) window.removeEventListener('keydown', this._onElixirKey);
+    this._onElixirKey = (e) => {
+      if (['INPUT', 'TEXTAREA'].includes(e.target?.tagName)) return;
+      if (this.activeModal) return;
+      if (e.key === '1') drinkElixir('hp_pill');
+      else if (e.key === '2') drinkElixir('mp_pill');
+      else if (e.key === '3') drinkElixir('speed_pill');
+    };
+    window.addEventListener('keydown', this._onElixirKey);
 
     // Virtual Joystick cho Mobile
     const joyZone = this.mountEl.querySelector('#ttw-joystick-zone');
@@ -461,11 +554,11 @@ export class TuTienRealmUI {
     const hpPot = this.mountEl.querySelector('#ttw-pot-hp');
     const mpPot = this.mountEl.querySelector('#ttw-pot-mp');
     const spPot = this.mountEl.querySelector('#ttw-pot-sp');
-    if (hpPot) hpPot.textContent = String(elx.hp_pill ?? 0);
-    if (mpPot) mpPot.textContent = String(elx.mp_pill ?? 0);
-    if (spPot) spPot.textContent = String(elx.speed_pill ?? 0);
+    if (hpPot) hpPot.textContent = `x${elx.hp_pill ?? 0}`;
+    if (mpPot) mpPot.textContent = `x${elx.mp_pill ?? 0}`;
+    if (spPot) spPot.textContent = `x${elx.speed_pill ?? 0}`;
 
-    // Bảng Nhiệm Vụ Cổ Trang bên trái (click để Tự Tìm Đường!)
+    // Bảng Nhiệm Vụ Cuộn Trúc Ngọc nền tối sang trọng (click để Tự Tìm Đường!)
     const qListEl = this.mountEl.querySelector('#ttw-quest-list');
     if (qListEl) {
       const items = [];
@@ -475,15 +568,22 @@ export class TuTienRealmUI {
       }
       qListEl.innerHTML =
         items.length === 0
-          ? `<div class="ttw-qs-done-all">✨ Đã hoàn thành toàn bộ nhiệm vụ hôm nay!</div>`
+          ? `<div class="ttw-qs-done-all">Đã hoàn thành toàn bộ nhiệm vụ hôm nay</div>`
           : items
               .map(
                 (q) => `
-              <button type="button" class="ttw-qs-item ${q.readyToClaim ? 'ready' : ''}" data-auto-quest="${q.id}">
-                <div class="ttw-qs-tag ${q.isMain ? 'main' : q.category === 'Săn Boss' ? 'boss' : 'daily'}">
-                  • [${q.category}] ${q.readyToClaim ? '✅ TRẢ NGAY' : `+${q.rewardTienNguyen} Tiên Nguyên`}
+              <button type="button" class="ttw-qs-item ${q.isMain ? 'is-main' : 'is-side'} ${q.readyToClaim ? 'ready' : ''}" data-auto-quest="${q.id}">
+                <div class="ttw-qs-item-body">
+                  <div class="ttw-qs-tag ${q.isMain ? 'main' : q.category === 'Săn Boss' ? 'boss' : 'daily'}">
+                    • [${q.category}] ${q.readyToClaim ? 'TRẢ NGAY' : `+${q.rewardTienNguyen} Tiên Nguyên`}
+                  </div>
+                  <div class="ttw-qs-title">${q.title} ${q.targetCount > 1 ? `(${q.progress}/${q.targetCount})` : ''}</div>
                 </div>
-                <div class="ttw-qs-title">${q.title} ${q.targetCount > 1 ? `(${q.progress}/${q.targetCount})` : ''}</div>
+                ${
+                  q.isMain
+                    ? `<span class="ttw-qs-diamond" aria-hidden="true">${q.readyToClaim ? '?' : '!'}</span>`
+                    : `<span class="ttw-qs-go-arrow" aria-hidden="true">${HUD_SVG_ARROW}</span>`
+                }
               </button>
             `
               )
@@ -503,6 +603,7 @@ export class TuTienRealmUI {
     if (capsEl && caps) {
       capsEl.innerHTML = `
         <span>Quái hôm nay: <b>${fmtNum(caps.mobTienNguyenUsed)}/${fmtNum(caps.mobTienNguyenMax)}</b></span>
+        <i class="ttw-caps-sep"></i>
         <span>Boss: <b>${caps.fieldBossUsed}/${caps.fieldBossMax}</b></span>
       `;
     }
@@ -637,36 +738,46 @@ export class TuTienRealmUI {
     const { mainQuest, dailyQuests } = this.bundle || {};
     const myDaily = (dailyQuests || []).filter((q) => q.npcId === npc.id);
     const isMainHere = mainQuest && mainQuest.npcId === npc.id;
+    const npcPortrait = npc.image || '/images/tutien_world/ui/icon_alchemy_gourd.png';
 
     return `
-      <div class="ttw-modal-card npc">
-        <div class="ttw-m-head">
+      <div class="ttw-modal-card npc ornate-jade">
+        <div class="ttw-m-head ornate">
           <div class="ttw-npc-head-l">
-            <span class="ttw-npc-ic">${npc.icon}</span>
+            <div class="ttw-npc-portrait-ring">
+              <img src="${npcPortrait}" alt="${npc.name}" />
+            </div>
             <div>
-              <h3>${npc.name}</h3>
+              <h3 class="ttw-serif-gold">${npc.name}</h3>
               <div class="ttw-npc-sub">${npc.title}</div>
             </div>
           </div>
-          <button type="button" class="ttw-m-close" data-close-modal="1">✕</button>
+          <button type="button" class="ttw-m-close ornate" data-close-modal="1">✕</button>
         </div>
 
-        <div class="ttw-npc-speech">“${npc.greeting}”</div>
+        <div class="ttw-npc-speech-scroll">
+          <span class="ttw-speech-roller l"></span>
+          <div class="ttw-npc-speech-txt">“${npc.greeting}”</div>
+          <span class="ttw-speech-roller r"></span>
+        </div>
 
         <div class="ttw-npc-actions">
           ${
             isMainHere
               ? `
-            <div class="ttw-q-card">
-              <div>
-                <div class="ttw-q-kicker">[CHÍNH TUYẾN] ${mainQuest.title}</div>
-                <p>${mainQuest.desc}</p>
-                <small>Tiến độ: ${mainQuest.progress}/${mainQuest.targetCount} • Thưởng: +${mainQuest.rewardTienNguyen} Tiên Nguyên</small>
+            <div class="ttw-q-card ornate">
+              <div class="ttw-q-card-l">
+                <img src="/images/tutien_world/ui/icon_quest_scroll.png" class="ttw-modal-badge-ic" alt="" />
+                <div>
+                  <div class="ttw-q-kicker">[CHÍNH TUYẾN] ${mainQuest.title}</div>
+                  <p>${mainQuest.desc}</p>
+                  <small>Tiến độ: ${mainQuest.progress}/${mainQuest.targetCount} • Thưởng: +${mainQuest.rewardTienNguyen} Tiên Nguyên</small>
+                </div>
               </div>
               ${
                 mainQuest.readyToClaim || mainQuest.objectiveType === 'talk'
-                  ? `<button type="button" class="ttw-btn-gold" data-claim-quest="${mainQuest.id}" data-npc-id="${npc.id}">🎁 Hoàn Thành &amp; Nhận Thưởng</button>`
-                  : `<button type="button" class="ttw-btn-jade" data-go-quest="${mainQuest.id}">🧭 Tự Tìm Đường</button>`
+                  ? `<button type="button" class="ttw-btn-gold" data-claim-quest="${mainQuest.id}" data-npc-id="${npc.id}">Hoàn Thành &amp; Nhận Thưởng</button>`
+                  : `<button type="button" class="ttw-btn-jade" data-go-quest="${mainQuest.id}">Tự Tìm Đường</button>`
               }
             </div>
           `
@@ -676,18 +787,21 @@ export class TuTienRealmUI {
           ${myDaily
             .map(
               (dq) => `
-            <div class="ttw-q-card ${dq.claimed ? 'done' : ''}">
-              <div>
-                <div class="ttw-q-kicker">[${dq.category.toUpperCase()}] ${dq.title}</div>
-                <p>${dq.desc}</p>
-                <small>Tiến độ: ${dq.progress}/${dq.targetCount} • Thưởng: +${dq.rewardTienNguyen} Tiên Nguyên</small>
+            <div class="ttw-q-card ornate ${dq.claimed ? 'done' : ''}">
+              <div class="ttw-q-card-l">
+                <img src="/images/tutien_world/ui/icon_hud_quest.png" class="ttw-modal-badge-ic" alt="" />
+                <div>
+                  <div class="ttw-q-kicker">[${dq.category.toUpperCase()}] ${dq.title}</div>
+                  <p>${dq.desc}</p>
+                  <small>Tiến độ: ${dq.progress}/${dq.targetCount} • Thưởng: +${dq.rewardTienNguyen} Tiên Nguyên</small>
+                </div>
               </div>
               ${
                 dq.claimed
-                  ? `<span class="ttw-done-tag">✅ ĐÃ NHẬN</span>`
+                  ? `<span class="ttw-done-tag">ĐÃ NHẬN</span>`
                   : dq.readyToClaim
-                  ? `<button type="button" class="ttw-btn-gold" data-claim-quest="${dq.id}" data-npc-id="${npc.id}">🎁 Trả Nhiệm Vụ</button>`
-                  : `<button type="button" class="ttw-btn-jade" data-go-quest="${dq.id}">🧭 Đi Làm Ngay</button>`
+                  ? `<button type="button" class="ttw-btn-gold" data-claim-quest="${dq.id}" data-npc-id="${npc.id}">Trả Nhiệm Vụ</button>`
+                  : `<button type="button" class="ttw-btn-jade" data-go-quest="${dq.id}">Đi Làm Ngay</button>`
               }
             </div>
           `
@@ -697,18 +811,22 @@ export class TuTienRealmUI {
           ${
             npc.id === 'tien_duoc'
               ? `
-            <div class="ttw-elixir-grid">
-              ${ELIXIR_SHOP_ITEMS.map(
-                (el) => `
-                <div class="ttw-elx-card">
-                  <div class="ttw-elx-top"><span>${el.icon}</span><strong>${el.name}</strong></div>
-                  <p>${el.desc}</p>
-                  <button type="button" class="ttw-btn-jade sm" data-buy-elixir="${el.id}">
+            <div class="ttw-elixir-rows">
+              ${ELIXIR_SHOP_ITEMS.map((el) => {
+                const iconUrl = ELIXIR_ICON_MAP[el.id] || '/images/tutien_world/ui/icon_alchemy_gourd.png';
+                return `
+                <div class="ttw-elx-row ${el.id}">
+                  <img src="${iconUrl}" class="ttw-elx-medallion" alt="${el.name}" />
+                  <div class="ttw-elx-info">
+                    <strong>${el.name}</strong>
+                    <p>${el.desc}</p>
+                  </div>
+                  <button type="button" class="ttw-btn-jade ornate-buy" data-buy-elixir="${el.id}">
                     Đổi (${el.costTienNguyen} Tiên Nguyên)
                   </button>
                 </div>
-              `
-              ).join('')}
+              `;
+              }).join('')}
             </div>
           `
               : ''
@@ -733,29 +851,39 @@ export class TuTienRealmUI {
     const canBreak = !cult.isMax && tn >= cult.nextCost;
 
     return `
-      <div class="ttw-modal-card cult">
-        <div class="ttw-m-head">
-          <div>
-            <h3>⚡ TU LUYỆN CẢNH GIỚI &amp; ĐỘ THIÊN KIẾP</h3>
-            <div class="ttw-npc-sub">Chỉ số Cảnh Giới cộng vĩnh viễn cho CẢ Sử Thi Giới &amp; Tu Tiên Giới!</div>
-          </div>
-          <button type="button" class="ttw-m-close" data-close-modal="1">✕</button>
+      <div class="ttw-modal-card cult ornate-jade">
+        <!-- NHÂN VẬT TỌA THIỀN TRÊN ĐÀI SEN + VÒNG BÁT QUÁI PHÁT SÁNG -->
+        <div class="ttw-cult-meditate-stage">
+          <div class="ttw-cult-meditate-glow" aria-hidden="true"></div>
+          <img src="/images/tutien_world/ui/cultivation_meditate.png" class="ttw-cult-meditate-img" alt="Tọa Thiền Tu Luyện" />
         </div>
 
-        <div class="ttw-cult-hero-box">
+        <div class="ttw-m-head ornate">
+          <div class="ttw-npc-head-l">
+            <img src="/images/tutien_world/ui/icon_breakthrough.png" class="ttw-modal-badge-ic lg" alt="" />
+            <div>
+              <h3 class="ttw-serif-gold">TU LUYỆN CẢNH GIỚI &amp; ĐỘ THIÊN KIẾP</h3>
+              <div class="ttw-npc-sub">Chỉ số Cảnh Giới cộng vĩnh viễn cho CẢ Sử Thi Giới &amp; Tu Tiên Giới!</div>
+            </div>
+          </div>
+          <button type="button" class="ttw-m-close ornate" data-close-modal="1">✕</button>
+        </div>
+
+        <div class="ttw-cult-hero-box ornate">
           <div class="ttw-cult-badge" style="color:${cult.color}; border-color:${cult.color};">${cult.fullTitle}</div>
           <div class="ttw-cult-bonuses">
-            <span>⚔️ +${fmtNum(cult.bonuses.atk)} Công</span>
-            <span>❤️ +${fmtNum(cult.bonuses.hp)} Sinh Lực</span>
-            <span>🛡️ +${fmtNum(cult.bonuses.def)} Thủ</span>
-            <span>🐉 +${cult.bonuses.bossDmgPct}% ST Boss</span>
+            <span>+${fmtNum(cult.bonuses.atk)} Công</span>
+            <span>+${fmtNum(cult.bonuses.hp)} Sinh Lực</span>
+            <span>+${fmtNum(cult.bonuses.def)} Thủ</span>
+            <span>+${cult.bonuses.bossDmgPct}% ST Boss</span>
           </div>
           <div class="ttw-outer-seal-pill ${b.outerSealReady ? 'ok' : ''}">
-            ${
+            <img src="/images/tutien_world/ui/icon_spirit_orb.png" class="ttw-seal-mini-ic" alt="" />
+            <span>${
               b.outerSealReady
-                ? '✨ ẤN KÝ TU TIÊN ĐÃ SÁNG XANH TRÊN CÁNH CỔNG NGOẠI GIỚI!'
-                : `🔒 Tích đủ ${fmtNum(b.outerReqTienNguyen || 500)} Tiên Nguyên hoặc đạt Hóa Thần Kỳ để mở Ấn Ký Ngoại Giới.`
-            }
+                ? 'ẤN KÝ TU TIÊN ĐÃ SÁNG XANH TRÊN CÁNH CỔNG NGOẠI GIỚI!'
+                : `Tích đủ ${fmtNum(b.outerReqTienNguyen || 500)} Tiên Nguyên hoặc đạt Hóa Thần Kỳ để mở Ấn Ký Ngoại Giới.`
+            }</span>
           </div>
         </div>
 
@@ -764,9 +892,18 @@ export class TuTienRealmUI {
             const passed = r.index < cult.realmIndex;
             const current = r.index === cult.realmIndex;
             return `
-              <div class="ttw-realm-step ${passed ? 'passed' : current ? 'current' : ''}" style="--rc:${r.color};">
-                <strong>${r.name}</strong>
-                <span>${passed ? '✅ Tầng 9/9' : current ? `🔥 Tầng ${cult.realmStage}/9` : '🔒 Chưa đạt'}</span>
+              <div class="ttw-realm-step ${passed ? 'passed' : current ? 'current' : 'locked'}" style="--rc:${r.color};">
+                <div class="ttw-realm-step-txt">
+                  <strong>${r.name}</strong>
+                  <span>${passed ? 'Đạt Đỉnh Tầng 9/9' : current ? `Tầng ${cult.realmStage}/9` : 'Chưa đạt'}</span>
+                </div>
+                <div class="ttw-realm-step-ic">
+                  ${
+                    passed || current
+                      ? `<img src="/images/tutien_world/ui/${current ? 'icon_lotus_dais.png' : 'icon_breakthrough.png'}" alt="" />`
+                      : `<span class="ttw-realm-lock-badge">${HUD_SVG_LOCK}</span>`
+                  }
+                </div>
               </div>
             `;
           }).join('')}
@@ -777,14 +914,15 @@ export class TuTienRealmUI {
             Tiên Nguyên hiện có: <strong>${fmtNum(tn)}</strong>
             ${!cult.isMax ? ` &nbsp;|&nbsp; Đột phá <b>${cult.nextTitle}</b> cần: <strong>${fmtNum(cult.nextCost)}</strong>` : ''}
           </div>
-          <button type="button" id="ttw-btn-do-breakthrough" class="ttw-btn-gold big" ${!canBreak || this.busy ? 'disabled' : ''}>
-            ${
+          <button type="button" id="ttw-btn-do-breakthrough" class="ttw-btn-gold big ornate-break" ${!canBreak || this.busy ? 'disabled' : ''}>
+            <img src="/images/tutien_world/ui/icon_hud_cultivate.png" alt="" />
+            <span>${
               cult.isMax
-                ? '👑 ĐÃ ĐẠT ĐỈNH PHONG ĐỘ KIẾP'
+                ? 'ĐÃ ĐẠT ĐỈNH PHONG ĐỘ KIẾP'
                 : cult.isMajorBreakthrough
-                ? `⚡ ĐỘ THIÊN KIẾP LÊN ${cult.nextTitle.toUpperCase()} (${fmtNum(cult.nextCost)} Tiên Nguyên)`
-                : `⚡ ĐỘT PHÁ TẦNG KẾ TIẾP (${fmtNum(cult.nextCost)} Tiên Nguyên)`
-            }
+                ? `ĐỘ THIÊN KIẾP LÊN ${cult.nextTitle.toUpperCase()} (${fmtNum(cult.nextCost)} Tiên Nguyên)`
+                : `ĐỘT PHÁ TẦNG KẾ TIẾP (${fmtNum(cult.nextCost)} Tiên Nguyên)`
+            }</span>
           </button>
         </div>
       </div>
