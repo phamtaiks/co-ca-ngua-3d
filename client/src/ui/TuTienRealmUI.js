@@ -1,5 +1,6 @@
 import { BOSS_CLASSES } from '../../../shared/bossClasses.js';
 import {
+  CORE_WORLD_RADIUS,
   CULTIVATION_REALMS,
   ELIXIR_SHOP_ITEMS,
   TELEPORT_STELES,
@@ -22,6 +23,25 @@ function isDevMode() {
 function fmtNum(n) {
   return Math.max(0, Math.round(Number(n) || 0)).toLocaleString('vi-VN');
 }
+
+function clampPct(v) {
+  return Math.max(2, Math.min(98, v));
+}
+
+function worldToMapPct(wx, wy) {
+  const span = CORE_WORLD_RADIUS * 2;
+  return {
+    x: clampPct(((Number(wx) + CORE_WORLD_RADIUS) / span) * 100),
+    y: clampPct(((Number(wy) + CORE_WORLD_RADIUS) / span) * 100),
+  };
+}
+
+// Bộ icon SVG tông Vàng-Ngọc sắc nét cho Mini-Map & Bản Đồ Tiên Giới (xóa sạch emoji cũ!)
+const MM_SVG_MAP = `<svg viewBox="0 0 24 24" fill="none"><path d="M3 6.5L9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20V6.5z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M9 4v13.5M15 6.5V20" stroke="#5eead4" stroke-width="1.6"/></svg>`;
+const MM_SVG_TOWN = `<svg viewBox="0 0 24 24" fill="none"><path d="M3 10.5L12 4l9 6.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 10.5v9h13v-9M9.5 19.5v-5h5v5" stroke="#5eead4" stroke-width="1.7" stroke-linejoin="round"/><path d="M7 7.5h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+const MM_SVG_COMPASS = `<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/><polygon points="15.5,8.5 13.5,13.5 8.5,15.5 10.5,10.5" fill="#5eead4" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
+const WM_SVG_SKULL = `<svg viewBox="0 0 24 24" fill="none"><path d="M12 3C7.58 3 4 6.3 4 10.4c0 2.38 1.24 4.49 3.16 5.83V19a1.5 1.5 0 001.5 1.5h6.68a1.5 1.5 0 001.5-1.5v-2.77C18.76 14.89 20 12.78 20 10.4 20 6.3 16.42 3 12 3z" fill="#dc2626" stroke="#fde047" stroke-width="1.7"/><circle cx="9.2" cy="10.8" r="1.7" fill="#fef08a"/><circle cx="14.8" cy="10.8" r="1.7" fill="#fef08a"/><path d="M10 16.5v3M12 16.5v3M14 16.5v3" stroke="#fde047" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+const WM_SVG_STELE = `<svg viewBox="0 0 24 24" fill="none"><path d="M12 2.5L16.5 8v10.5H7.5V8L12 2.5z" fill="rgba(34,211,238,0.28)" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 6.5v8M9.5 10.5h5" stroke="#fef08a" stroke-width="1.7" stroke-linecap="round"/><path d="M5.5 20.5h13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
 
 /**
  * Giao diện Thế Giới Mở Tu Tiên 20km² (Phong cách Võ Lâm Truyền Kỳ / Kiếm Thế 45° Isometric MMORPG):
@@ -179,21 +199,26 @@ export class TuTienRealmUI {
           <div id="ttw-caps-foot" class="ttw-qs-caps"></div>
         </aside>
 
-        <!-- 3. GÓC PHẢI TRÊN: MINI-MAP TRÒN + TỌA ĐỘ (X, Y) + TÊN VÙNG -->
+        <!-- 3. GÓC PHẢI TRÊN: MINI-MAP LA BÀN RỒNG NGỌC PHÓNG TO + TỌA ĐỘ + 3 NÚT SVG VÀNG-NGỌC -->
         <div class="ttw-top-right-map">
           <div class="ttw-region-plaque">
             <div id="ttw-region-name" class="ttw-region-name">Thanh Vân Trấn</div>
             <div id="ttw-coords" class="ttw-coords">(0, 110)</div>
           </div>
-          <div class="ttw-minimap-ring">
-            <span class="ttw-compass n">N</span>
-            <span class="ttw-compass s">S</span>
-            <span class="ttw-compass e">E</span>
-            <span class="ttw-compass w">W</span>
-            <canvas id="ttw-minimap-canvas" width="144" height="144"></canvas>
-            <button type="button" id="ttw-mm-map-btn" class="ttw-mm-rim-btn b1" title="Bản Đồ Lớn (M)">🗺️</button>
-            <button type="button" id="ttw-mm-town-btn" class="ttw-mm-rim-btn b2" title="Hồi Thành Thanh Vân Trấn">🏠</button>
-            <button type="button" id="ttw-mm-cult-btn" class="ttw-mm-rim-btn b3" title="Tu Luyện Cảnh Giới">⚡</button>
+          <div class="ttw-minimap-ornate" id="ttw-minimap-trigger" title="Bấm mở Bản Đồ Tiên Giới (Phím M)">
+            <canvas id="ttw-minimap-canvas" width="160" height="160"></canvas>
+            <img src="/images/tutien_world/env/minimap_frame.png" class="ttw-minimap-frame-img" alt="" aria-hidden="true" />
+          </div>
+          <div class="ttw-mm-svg-bar">
+            <button type="button" id="ttw-mm-map-btn" class="ttw-mm-svg-btn" title="Mở Bản Đồ Tiên Giới (Phím M)">
+              ${MM_SVG_MAP}<span>Bản Đồ</span>
+            </button>
+            <button type="button" id="ttw-mm-town-btn" class="ttw-mm-svg-btn" title="Hồi Thành Thanh Vân Trấn">
+              ${MM_SVG_TOWN}<span>Về Trấn</span>
+            </button>
+            <button type="button" id="ttw-mm-quest-btn" class="ttw-mm-svg-btn accent" title="Tự Tìm Đường Nhiệm Vụ Hiện Tại">
+              ${MM_SVG_COMPASS}<span>Tìm Đường</span>
+            </button>
           </div>
         </div>
 
@@ -296,12 +321,23 @@ export class TuTienRealmUI {
 
   bindHudEvents() {
     this.mountEl.querySelector('#ttw-btn-cultivation')?.addEventListener('click', () => this.openCultivationModal());
-    this.mountEl.querySelector('#ttw-mm-cult-btn')?.addEventListener('click', () => this.openCultivationModal());
     this.mountEl.querySelector('#ttw-btn-open-map')?.addEventListener('click', () => this.openWorldMapModal());
     this.mountEl.querySelector('#ttw-mm-map-btn')?.addEventListener('click', () => this.openWorldMapModal());
+    this.mountEl.querySelector('#ttw-minimap-trigger')?.addEventListener('click', () => this.openWorldMapModal());
     this.mountEl.querySelector('#ttw-mm-town-btn')?.addEventListener('click', () => {
       this.worldEngine?.teleportTo(0, 110, 'Thanh Vân Trấn');
       audioManager.play('event');
+    });
+    this.mountEl.querySelector('#ttw-mm-quest-btn')?.addEventListener('click', () => {
+      const mq = this.bundle?.mainQuest;
+      const dq = (this.bundle?.dailyQuests || []).find((q) => !q.claimed);
+      const q = mq || dq;
+      if (q) {
+        this.worldEngine?.startAutoQuest(q);
+        audioManager.play('click');
+      } else {
+        this.showToast('✨ Bạn đã hoàn thành toàn bộ nhiệm vụ hôm nay!');
+      }
     });
 
     this.mountEl.querySelector('#ttw-btn-dev-grant')?.addEventListener('click', async () => {
@@ -757,61 +793,191 @@ export class TuTienRealmUI {
 
   buildWorldMapModalHtml() {
     const unlocked = new Set(this.bundle?.world?.unlockedSteles || ['stele_town']);
+    const snap = this.worldEngine?.getWorldMapSnapshot?.() || {
+      player: { x: 0, y: 110, moveAngle: 0 },
+      npcs: WORLD_NPCS,
+      bosses: ['boss_cuu_vi', 'boss_kiem_ma', 'boss_van_hai', 'boss_huyet_ma'].map((bid) => {
+        const d = WORLD_MOB_TYPES[bid];
+        return { id: bid, name: d.name, level: d.level, color: d.color, tienNguyenDrop: d.tienNguyenDrop, x: d.spawnPos.x, y: d.spawnPos.y, alive: true, respawnSec: 0 };
+      }),
+      objective: null,
+    };
+
+    const pPct = worldToMapPct(snap.player.x, snap.player.y);
+    const pDeg = Math.round(((snap.player.moveAngle || 0) * 180) / Math.PI);
+    const objPct = snap.objective ? worldToMapPct(snap.objective.x, snap.objective.y) : null;
+
+    // 5 Nhãn Địa Danh Thư Pháp đặt đúng vị trí trên tranh Bản Đồ Tiên Giới
+    const REGION_LABELS = [
+      { name: 'Thanh Vân Trấn', sub: 'Khu An Toàn • Trung Tâm', x: 50, y: 49, color: '#fde047' },
+      { name: 'Trúc Lâm Kiếm Cốc', sub: 'Lv.20–40', x: 24, y: 19, color: '#34d399' },
+      { name: 'Đào Hoa Lâm', sub: 'Lv.1–20', x: 76, y: 20, color: '#f9a8d4' },
+      { name: 'Vân Hải Tiên Sơn', sub: 'Lv.40–65', x: 77, y: 78, color: '#7dd3fc' },
+      { name: 'U Minh Huyết Cốc', sub: 'Lv.65–99', x: 23, y: 78, color: '#f87171' },
+    ];
+
     return `
-      <div class="ttw-modal-card worldmap">
+      <div class="ttw-modal-card worldmap-painted">
         <div class="ttw-m-head">
           <div>
-            <h3>🗺️ BẢN ĐỒ ĐẠI LỤC TU TIÊN 20KM² — BIA TRUYỀN TỐNG</h3>
-            <div class="ttw-npc-sub">Dịch chuyển tức thì tới các Bia Truyền Tống đã mở khóa hoặc xem vị trí 2 Đại Boss Dã Ngoại.</div>
+            <h3>🗺️ BẢN ĐỒ TIÊN GIỚI — THANH VÂN ĐẠI LỤC (20KM²)</h3>
+            <div class="ttw-npc-sub">Bấm vào bất kỳ điểm nào trên bản đồ để tự động chạy &amp; Khinh Công tới thẳng đó • Bấm Bia Xanh để Dịch Chuyển Tức Thì!</div>
           </div>
           <button type="button" class="ttw-m-close" data-close-modal="1">✕</button>
         </div>
 
-        <div class="ttw-map-regions-grid">
-          ${WORLD_REGION_LIST.map(
-            (r) => `
-            <div class="ttw-reg-card" style="border-color:${r.accent}66;">
-              <strong style="color:${r.accent};">${r.name}</strong>
-              <span>${r.subtitle}</span>
-              <small>Cấp độ: ${r.levelRange}</small>
-            </div>
-          `
-          ).join('')}
-        </div>
+        <div class="ttw-wm-split">
+          <!-- CỘT TRÁI: TRANH BẢN ĐỒ TƯƠNG TÁC TRỰC TIẾP -->
+          <div class="ttw-wm-canvas-wrap">
+            <div id="ttw-wm-interactive-stage" class="ttw-wm-stage" title="Bấm bất kỳ vị trí nào để đặt cờ & tự chạy tới!">
+              <img src="/images/tutien_world/env/world_map_tutien.jpg" class="ttw-wm-bg-img" alt="Bản Đồ Tiên Giới" draggable="false" />
 
-        <div class="ttw-stele-list">
-          <h4>🌀 5 BIA TRUYỀN TỐNG &amp; 4 ĐẠI BOSS DÃ NGOẠI</h4>
-          ${TELEPORT_STELES.map((st) => {
-            const isOpen = unlocked.has(st.id);
-            return `
-              <div class="ttw-stele-row">
-                <div>
-                  <strong>${isOpen ? '🌀' : '🔒'} ${st.name}</strong>
-                  <small>Tọa độ (${st.x}, ${st.y})</small>
+              <!-- Đường nét đứt Tự Tìm Đường nối Nhân Vật tới Mục Tiêu Nhiệm Vụ -->
+              ${
+                objPct
+                  ? `
+                <svg class="ttw-wm-path-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                  <line x1="${pPct.x.toFixed(2)}" y1="${pPct.y.toFixed(2)}" x2="${objPct.x.toFixed(2)}" y2="${objPct.y.toFixed(2)}" class="ttw-wm-dash-line" />
+                </svg>
+                <div class="ttw-wm-pin objective" style="left:${objPct.x.toFixed(2)}%; top:${objPct.y.toFixed(2)}%;" title="Mục tiêu: ${snap.objective.label}">
+                  <span class="ttw-wm-obj-pulse"></span>
+                  <span class="ttw-wm-obj-core"></span>
+                  <span class="ttw-wm-tip">${snap.objective.label}</span>
                 </div>
-                ${
-                  isOpen
-                    ? `<button type="button" class="ttw-btn-jade sm" data-tp-x="${st.x}" data-tp-y="${st.y}" data-tp-name="${st.name}">Dịch Chuyển</button>`
-                    : `<button type="button" class="ttw-btn-gold sm" data-walk-x="${st.x}" data-walk-y="${st.y}" data-walk-name="${st.name}">🧭 Tự Chạy Mở Khóa</button>`
-                }
+              `
+                  : ''
+              }
+
+              <!-- Nhãn tên 5 Vùng Địa Danh chữ cổ trang viền tối nổi bật -->
+              ${REGION_LABELS.map(
+                (rl) => `
+                <div class="ttw-wm-region-lbl" style="left:${rl.x}%; top:${rl.y}%; --reg-col:${rl.color};">
+                  <strong>${rl.name}</strong>
+                  <small>${rl.sub}</small>
+                </div>
+              `
+              ).join('')}
+
+              <!-- 5 Bia Truyền Tống (Click để Dịch Chuyển Tức Thì hoặc Tự Chạy Mở Khóa) -->
+              ${TELEPORT_STELES.map((st) => {
+                const pos = worldToMapPct(st.x, st.y);
+                const isOpen = unlocked.has(st.id);
+                return `
+                  <button type="button"
+                    class="ttw-wm-pin stele ${isOpen ? 'unlocked' : 'locked'}"
+                    style="left:${pos.x.toFixed(2)}%; top:${pos.y.toFixed(2)}%;"
+                    ${isOpen ? `data-tp-x="${st.x}" data-tp-y="${st.y}" data-tp-name="${st.name}"` : `data-walk-x="${st.x}" data-walk-y="${st.y}" data-walk-name="${st.name}"`}
+                    title="${st.name} — ${isOpen ? 'Bấm để Dịch Chuyển Tức Thì' : 'Chưa mở khóa (Bấm để tự chạy tới)'}">
+                    ${WM_SVG_STELE}
+                    <span class="ttw-wm-tip">${isOpen ? '🌀 ' : '🔒 '}${st.name}</span>
+                  </button>
+                `;
+              }).join('')}
+
+              <!-- 6 NPC tại Thanh Vân Trấn (Chấm vàng + Tooltip khi rê chuột) -->
+              ${snap.npcs
+                .map((npc) => {
+                  const pos = worldToMapPct(npc.x, npc.y);
+                  return `
+                    <button type="button"
+                      class="ttw-wm-pin npc"
+                      style="left:${pos.x.toFixed(2)}%; top:${pos.y.toFixed(2)}%;"
+                      data-walk-x="${npc.x}" data-walk-y="${npc.y}" data-walk-name="${npc.name}"
+                      title="${npc.name}">
+                      <span class="ttw-wm-npc-dot"></span>
+                      <span class="ttw-wm-tip">${npc.name}</span>
+                    </button>
+                  `;
+                })
+                .join('')}
+
+              <!-- 4 Đại Boss Dã Ngoại (Icon Đầu Lâu Đỏ-Vàng + Trạng Thái Xuất Hiện / Hồi Sinh) -->
+              ${snap.bosses
+                .map((b) => {
+                  const pos = worldToMapPct(b.x, b.y);
+                  const statusTxt = b.alive ? 'Đang Xuất Hiện' : `Hồi sinh sau ${b.respawnSec}s`;
+                  return `
+                    <button type="button"
+                      class="ttw-wm-pin boss ${b.alive ? 'alive' : 'respawning'}"
+                      style="left:${pos.x.toFixed(2)}%; top:${pos.y.toFixed(2)}%;"
+                      data-walk-x="${b.x}" data-walk-y="${b.y}" data-walk-name="${b.name}"
+                      title="${b.name} (${statusTxt})">
+                      <span class="ttw-wm-boss-halo"></span>
+                      ${WM_SVG_SKULL}
+                      <span class="ttw-wm-tip"><b>${b.name} (Lv.${b.level})</b><br/>${statusTxt}</span>
+                    </button>
+                  `;
+                })
+                .join('')}
+
+              <!-- Vị Trí Nhân Vật Chính -->
+              <div class="ttw-wm-pin player" style="left:${pPct.x.toFixed(2)}%; top:${pPct.y.toFixed(2)}%;" title="Vị trí của bạn (${snap.player.x}, ${snap.player.y})">
+                <span class="ttw-wm-player-arrow" style="transform:rotate(${pDeg}deg);"></span>
+                <span class="ttw-wm-tip">Bạn (${snap.player.x}, ${snap.player.y})</span>
               </div>
-            `;
-          }).join('')}
+            </div>
+          </div>
 
-          ${['boss_cuu_vi', 'boss_kiem_ma', 'boss_van_hai', 'boss_huyet_ma']
-            .map((bid) => {
-              const b = WORLD_MOB_TYPES[bid];
-              return `
-                <div class="ttw-stele-row boss">
-                  <div>
-                    <strong>👑 ${b.name} (Lv.${b.level})</strong>
-                    <small>Tọa độ (${b.spawnPos.x}, ${b.spawnPos.y}) • Thưởng +${b.tienNguyenDrop} Tiên Nguyên</small>
+          <!-- CỘT PHẢI: CHÚ GIẢI & DỊCH CHUYỂN NHANH + 4 ĐẠI BOSS -->
+          <div class="ttw-wm-sidebar">
+            <div class="ttw-wm-legend">
+              <div class="ttw-wm-sec-title">CHÚ GIẢI BẢN ĐỒ</div>
+              <div class="ttw-wm-legend-grid">
+                <span><i class="lg-dot player"></i> Nhân Vật</span>
+                <span><i class="lg-dot npc"></i> 6 NPC Trấn</span>
+                <span><i class="lg-dot stele"></i> Bia Truyền Tống</span>
+                <span><i class="lg-dot boss"></i> 4 Đại Boss</span>
+                <span><i class="lg-dot obj"></i> Mục Tiêu NV</span>
+              </div>
+            </div>
+
+            <div class="ttw-wm-side-block">
+              <div class="ttw-wm-sec-title">BIA TRUYỀN TỐNG (DỊCH CHUYỂN NHANH)</div>
+              <div class="ttw-wm-list">
+                ${TELEPORT_STELES.map((st) => {
+                  const isOpen = unlocked.has(st.id);
+                  return `
+                    <div class="ttw-wm-item">
+                      <div>
+                        <strong>${st.name}</strong>
+                        <small>(${st.x}, ${st.y})</small>
+                      </div>
+                      ${
+                        isOpen
+                          ? `<button type="button" class="ttw-btn-jade sm" data-tp-x="${st.x}" data-tp-y="${st.y}" data-tp-name="${st.name}">Dịch Chuyển</button>`
+                          : `<button type="button" class="ttw-btn-gold sm" data-walk-x="${st.x}" data-walk-y="${st.y}" data-walk-name="${st.name}">Tự Chạy</button>`
+                      }
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <div class="ttw-wm-side-block">
+              <div class="ttw-wm-sec-title">4 ĐẠI BOSS DÃ NGOẠI</div>
+              <div class="ttw-wm-list">
+                ${snap.bosses
+                  .map(
+                    (b) => `
+                  <div class="ttw-wm-item boss">
+                    <div>
+                      <strong>${b.name} <em class="ttw-wm-lv">Lv.${b.level}</em></strong>
+                      <small class="${b.alive ? 'status-alive' : 'status-cd'}">${
+                        b.alive ? '● Đang Xuất Hiện' : `⏳ Hồi sinh sau ${b.respawnSec}s`
+                      } • +${b.tienNguyenDrop} TN</small>
+                    </div>
+                    <button type="button" class="ttw-btn-gold sm" data-walk-x="${b.x}" data-walk-y="${b.y}" data-walk-name="${b.name}">Săn Boss</button>
                   </div>
-                  <button type="button" class="ttw-btn-gold sm" data-walk-x="${b.spawnPos.x}" data-walk-y="${b.spawnPos.y}" data-walk-name="${b.name}">⚔️ Tự Chạy Săn Boss</button>
-                </div>
-              `;
-            })
-            .join('')}
+                `
+                  )
+                  .join('')}
+              </div>
+            </div>
+
+            <div class="ttw-wm-hint">
+              💡 <b>Mẹo Võ Lâm:</b> Bấm thẳng vào bất kỳ vùng đất nào trên tranh bản đồ bên trái để đặt cờ và tự động Khinh Công tới đó!
+            </div>
+          </div>
         </div>
       </div>
     `;
@@ -893,7 +1059,8 @@ export class TuTienRealmUI {
 
     // Dịch chuyển Bia Truyền Tống
     host.querySelectorAll('[data-tp-x]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
         const x = Number(btn.dataset.tpX);
         const y = Number(btn.dataset.tpY);
         const name = btn.dataset.tpName;
@@ -903,20 +1070,33 @@ export class TuTienRealmUI {
       });
     });
 
-    // Tự chạy tới Bia chưa mở khóa hoặc Đại Boss Dã Ngoại
+    // Tự chạy tới Bia chưa mở khóa, NPC hoặc Đại Boss Dã Ngoại
     host.querySelectorAll('[data-walk-x]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
         const x = Number(btn.dataset.walkX);
         const y = Number(btn.dataset.walkY);
         const name = btn.dataset.walkName;
         this.closeModal();
-        this.worldEngine?.startAutoQuest({
-          title: name,
-          targetPos: { x, y },
-          objectiveType: 'kill',
-          readyToClaim: false,
-        });
+        this.worldEngine?.startAutoMoveTo(x, y, name);
+        audioManager.play('click');
       });
     });
+
+    // Click vào BẤT KỲ ĐIỂM NÀO trên mặt tranh Bản Đồ Lớn -> đặt cờ, đóng bản đồ & tự chạy/Khinh Công tới thẳng đó!
+    const mapStage = host.querySelector('#ttw-wm-interactive-stage');
+    if (mapStage) {
+      mapStage.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        const rect = mapStage.getBoundingClientRect();
+        const u = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+        const v = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
+        const wx = Math.round((u - 0.5) * CORE_WORLD_RADIUS * 2);
+        const wy = Math.round((v - 0.5) * CORE_WORLD_RADIUS * 2);
+        this.closeModal();
+        this.worldEngine?.startAutoMoveTo(wx, wy, `(${wx}, ${wy})`);
+        audioManager.play('click');
+      });
+    }
   }
 }

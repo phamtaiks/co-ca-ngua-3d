@@ -126,6 +126,7 @@ export class TuTienOpenWorld {
       vx: 0,
       vy: 0,
       facing: 1,
+      moveAngle: 0,
       speed: 265,
       hp: 15000,
       maxHp: 15000,
@@ -179,6 +180,8 @@ export class TuTienOpenWorld {
     this.thunderBolts = [];
     this.bossTelegraphs = [];
     this.enemyProjectiles = [];
+    this.bossRespawnAt = {};
+    this.mapWaypoint = null;
     this.activeDialogNpcId = null;
 
     // 6 NPC runtime có vật lý 2.5D, vùng tuần tra riêng & tương tác quay mặt tự nhiên
@@ -230,6 +233,7 @@ export class TuTienOpenWorld {
       npcs: {},
       mobs: {},
       tiles: {},
+      worldMap: null,
       artifact: null,
     };
     this.tilePatterns = {};
@@ -364,6 +368,11 @@ export class TuTienOpenWorld {
         });
       }
     }
+
+    // 6. Nạp ảnh Bản Đồ Thế Giới Lớn cho Radar Mini-Map phóng to
+    loadImg('/images/tutien_world/env/world_map_tutien.jpg').then((img) => {
+      if (img) this.images.worldMap = img;
+    });
   }
 
   syncHeroProfile({ displayName, bossRpg, world, cultivation, mainQuest, dailyQuests } = {}) {
@@ -540,10 +549,90 @@ export class TuTienOpenWorld {
       mobIds: quest.targetMobIds || [],
       title: quest.title,
     };
+    this.mapWaypoint = null;
     this.clickTarget = null;
     this.player.flyingMode = true;
     this.spawnFloatText(this.player.x, this.player.y - 82, `🧭 Tự tìm đường: ${quest.title}`, '#fde047', 17);
     this.emitHud(true);
+  }
+
+  /**
+   * Click vào bất kỳ điểm nào trên Bản Đồ Lớn (M) -> đặt cờ mục tiêu & tự chạy/Khinh Công tới thẳng đó!
+   */
+  startAutoMoveTo(wx, wy, label = '') {
+    const tx = Math.round(Number(wx) || 0);
+    const ty = Math.round(Number(wy) || 0);
+    const title = label || `(${tx}, ${ty})`;
+    this.mapWaypoint = { x: tx, y: ty, label: title };
+    this.autoQuestTarget = {
+      x: tx,
+      y: ty,
+      mode: 'waypoint',
+      npcId: null,
+      mobIds: [],
+      title,
+    };
+    this.clickTarget = null;
+    this.player.flyingMode = true;
+    this.shockwaves.push({ x: this.player.x, y: this.player.y, r: 10, maxR: 86, color: '#2dd4bf', life: 0, maxLife: 0.36 });
+    this.spawnFloatText(this.player.x, this.player.y - 86, `🚩 Đang chạy tới: ${title}`, '#5eead4', 18);
+    this.emitHud(true);
+  }
+
+  getActiveMapObjective() {
+    if (this.autoQuestTarget) {
+      return { x: this.autoQuestTarget.x, y: this.autoQuestTarget.y, label: this.autoQuestTarget.title || 'Mục tiêu' };
+    }
+    if (this.mapWaypoint) {
+      return { x: this.mapWaypoint.x, y: this.mapWaypoint.y, label: this.mapWaypoint.label };
+    }
+    const mq = this.questHints?.mainQuest;
+    if (mq && mq.targetPos) {
+      if (mq.readyToClaim || mq.objectiveType === 'talk' || mq.objectiveType === 'realm') {
+        const npc = this.npcs.find((n) => n.id === mq.npcId);
+        if (npc) return { x: npc.x, y: npc.y, label: mq.title };
+      }
+      return { x: mq.targetPos.x, y: mq.targetPos.y, label: mq.title };
+    }
+    return null;
+  }
+
+  getWorldMapSnapshot() {
+    const now = Date.now();
+    const bosses = ['boss_cuu_vi', 'boss_kiem_ma', 'boss_van_hai', 'boss_huyet_ma'].map((bid) => {
+      const def = WORLD_MOB_TYPES[bid];
+      const live = this.mobs.find((m) => m.typeId === bid && m.hp > 0);
+      const respawnAt = this.bossRespawnAt[bid] || 0;
+      const respawnSec = respawnAt > now ? Math.ceil((respawnAt - now) / 1000) : 0;
+      return {
+        id: bid,
+        name: def.name,
+        level: def.level,
+        color: def.color,
+        tienNguyenDrop: def.tienNguyenDrop,
+        x: live ? Math.round(live.x) : def.spawnPos.x,
+        y: live ? Math.round(live.y) : def.spawnPos.y,
+        alive: respawnSec === 0,
+        respawnSec,
+      };
+    });
+    return {
+      player: {
+        x: Math.round(this.player.x),
+        y: Math.round(this.player.y),
+        moveAngle: this.player.moveAngle || 0,
+      },
+      npcs: this.npcs.map((n) => ({
+        id: n.id,
+        name: n.name,
+        title: n.title,
+        color: n.color,
+        x: Math.round(n.x),
+        y: Math.round(n.y),
+      })),
+      bosses,
+      objective: this.getActiveMapObjective(),
+    };
   }
 
   interactNearestNpc() {
@@ -768,6 +857,7 @@ export class TuTienOpenWorld {
       maxSpd: 280,
     });
     if (mob.isBoss) {
+      this.bossRespawnAt[mob.typeId] = Date.now() + 90_000;
       this.shockwaves.push({ x: mob.x, y: mob.y, r: 20, maxR: 220, color: '#fde047', life: 0, maxLife: 0.65 });
       this.shakeMag = 14;
       this.shakeTime = 0.45;
@@ -889,8 +979,10 @@ export class TuTienOpenWorld {
       (m) => m.hp > 0 && (m.isBoss || Math.hypot(m.x - this.player.x, m.y - this.player.y) < 1750)
     );
 
-    // 4 Đại Boss Dã Ngoại luôn xuất hiện tại 4 phương!
+    // 4 Đại Boss Dã Ngoại luôn xuất hiện tại 4 phương (tôn trọng thời gian hồi sinh nếu vừa bị hạ!)
+    const nowMs = Date.now();
     for (const bossId of ['boss_cuu_vi', 'boss_kiem_ma', 'boss_van_hai', 'boss_huyet_ma']) {
+      if ((this.bossRespawnAt[bossId] || 0) > nowMs) continue;
       const def = WORLD_MOB_TYPES[bossId];
       if (!def?.spawnPos) continue;
       const d = Math.hypot(this.player.x - def.spawnPos.x, this.player.y - def.spawnPos.y);
@@ -1104,7 +1196,7 @@ export class TuTienOpenWorld {
       const dx = aq.x - p.x;
       const dy = aq.y - p.y;
       const d = Math.hypot(dx, dy);
-      if (d > (aq.mode === 'npc' ? 115 : 280)) {
+      if (d > (aq.mode === 'npc' ? 115 : aq.mode === 'waypoint' ? 42 : 280)) {
         mx = dx / d;
         my = dy / d;
         if (d > 520 && p.khinhCongCd <= 0) {
@@ -1116,6 +1208,10 @@ export class TuTienOpenWorld {
         const npc = this.npcs.find((n) => n.id === aq.npcId);
         this.autoQuestTarget = null;
         if (npc) this.onNpcInteract?.(npc);
+      } else if (aq.mode === 'waypoint') {
+        this.autoQuestTarget = null;
+        this.mapWaypoint = null;
+        this.spawnFloatText(p.x, p.y - 78, `🚩 Đã tới: ${aq.title}`, '#5eead4', 17);
       } else {
         this.autoCombat = true;
         this.autoQuestTarget = null;
@@ -1175,6 +1271,13 @@ export class TuTienOpenWorld {
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     if (Math.abs(p.vx) > 8) p.facing = p.vx >= 0 ? 1 : -1;
+    if (Math.hypot(p.vx, p.vy) > 12) {
+      const targetAngle = Math.atan2(p.vy, p.vx);
+      let diff = targetAngle - (p.moveAngle || 0);
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      p.moveAngle = (p.moveAngle || 0) + diff * Math.min(1, dt * 12);
+    }
 
     // Vòng lặp 4 khung hình chạy thật (9.5 FPS -> 13 FPS khi ăn Đan Tăng Tốc) + hạt bụi mỗi nhịp bước!
     if (p.state === 'run') {
@@ -3262,7 +3365,8 @@ export class TuTienOpenWorld {
   }
 
   /**
-   * MINI-MAP TRÒN HIỂN THỊ RÕ MÀU 5 VÙNG ĐỊA HÌNH + ĐƯỜNG ĐÁ + 6 NPC + 4 ĐẠI BOSS!
+   * MINI-MAP RADAR PHÓNG TO 2.8x TRÊN ẢNH BẢN ĐỒ VẼ TAY `world_map_tutien.jpg`
+   * Trượt mượt theo tọa độ (player.x, player.y) trong vùng lõi [-10000..10000] + Radar sống động!
    */
   renderMiniMap() {
     const ctx = this.miniCtx;
@@ -3271,8 +3375,16 @@ export class TuTienOpenWorld {
     const size = cvs.width;
     const cx = size * 0.5;
     const cy = size * 0.5;
-    const r = size * 0.48;
-    const scale = r / 3400;
+    const r = size * 0.49;
+
+    // Ánh xạ chính xác vùng lõi [-10000..10000, -10000..10000] lên ảnh world_map_tutien.jpg (zoom 2.8x)
+    const WORLD_SPAN = CORE_WORLD_RADIUS * 2; // 20000
+    const ZOOM = 2.8;
+    const mapDrawSize = size * ZOOM;
+    const pxPerWorld = mapDrawSize / WORLD_SPAN;
+
+    const pu = (this.player.x + CORE_WORLD_RADIUS) / WORLD_SPAN;
+    const pv = (this.player.y + CORE_WORLD_RADIUS) / WORLD_SPAN;
 
     ctx.clearRect(0, 0, size, size);
     ctx.save();
@@ -3280,97 +3392,175 @@ export class TuTienOpenWorld {
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.clip();
 
-    // Vẽ 4 góc địa hình thật theo tọa độ quanh gốc (0, 0) — an toàn tuyệt đối ở mọi tọa độ vô hạn!
-    const ox = cx + (0 - this.player.x) * scale;
-    const oy = cy + (0 - this.player.y) * scale;
-    const cx0 = clamp(ox, -size, size * 2);
-    const cy0 = clamp(oy, -size, size * 2);
-    const BIG = size * 4;
+    // Nền tối sâu cho vùng Vô Tận Hoang Nguyên ngoài 10km
+    ctx.fillStyle = '#091b1a';
+    ctx.fillRect(0, 0, size, size);
 
-    // Đông Bắc: Đào Hoa Lâm (xanh tươi)
-    ctx.fillStyle = WORLD_REGIONS.dao_hoa_lam.mapColor;
-    ctx.fillRect(cx0, cy0 - BIG, BIG, BIG);
-    // Tây Bắc: Trúc Lâm Kiếm Cốc (xanh đậm)
-    ctx.fillStyle = WORLD_REGIONS.truc_lam_kiem_coc.mapColor;
-    ctx.fillRect(cx0 - BIG, cy0 - BIG, BIG, BIG);
-    // Đông Nam: Vân Hải Tiên Sơn (xanh ngọc)
-    ctx.fillStyle = WORLD_REGIONS.van_hai_tien_son.mapColor;
-    ctx.fillRect(cx0, cy0, BIG, BIG);
-    // Tây Nam: U Minh Huyết Cốc (đỏ sẫm)
-    ctx.fillStyle = WORLD_REGIONS.u_minh_huyet_coc.mapColor;
-    ctx.fillRect(cx0 - BIG, cy0, BIG, BIG);
-
-    // 4 Con đường đá tỏa từ Thanh Vân Trấn
-    ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
-    ctx.lineWidth = 3;
-    for (const [tx, ty] of [[1800, -1650], [-1800, -1650], [1800, 1650], [-1800, 1650]]) {
-      ctx.beginPath();
-      ctx.moveTo(ox, oy);
-      ctx.lineTo(ox + tx * scale, oy + ty * scale);
-      ctx.stroke();
+    // Vẽ ảnh Bản Đồ Tiên Giới phóng to 2.8x trượt mượt theo vị trí nhân vật!
+    if (this.images.worldMap) {
+      const drawX = cx - pu * mapDrawSize;
+      const drawY = cy - pv * mapDrawSize;
+      ctx.drawImage(this.images.worldMap, drawX, drawY, mapDrawSize, mapDrawSize);
+      // Lớp phủ tối cực nhẹ để các chấm Radar nổi bật sắc nét
+      ctx.fillStyle = 'rgba(4, 14, 18, 0.16)';
+      ctx.fillRect(0, 0, size, size);
     }
 
-    // Thanh Vân Trấn (xám đá trấn)
-    ctx.fillStyle = WORLD_REGIONS.thanh_van_tran.mapColor;
+    // Vòng quét Radar mờ xoay quanh tâm nhân vật
+    const sweepAng = (this.elapsed * 1.4) % (Math.PI * 2);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(sweepAng);
+    const sweepGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, r);
+    sweepGrad.addColorStop(0, 'rgba(94, 234, 212, 0.24)');
+    sweepGrad.addColorStop(1, 'rgba(45, 212, 191, 0)');
+    ctx.fillStyle = sweepGrad;
     ctx.beginPath();
-    ctx.arc(ox, oy, SAFE_ZONE_RADIUS * scale, 0, Math.PI * 2);
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, r, -0.45, 0.08);
+    ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = 'rgba(253, 224, 71, 0.65)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+    ctx.restore();
 
-    // Bia Truyền Tống
+    const toMini = (wx, wy) => ({
+      x: cx + (wx - this.player.x) * pxPerWorld,
+      y: cy + (wy - this.player.y) * pxPerWorld,
+    });
+
+    // Bia Truyền Tống (kim cương xanh cyan)
     for (const st of TELEPORT_STELES) {
-      const mx = cx + (st.x - this.player.x) * scale;
-      const my = cy + (st.y - this.player.y) * scale;
+      const pt = toMini(st.x, st.y);
+      if (Math.hypot(pt.x - cx, pt.y - cy) > r + 4) continue;
+      ctx.save();
+      ctx.translate(pt.x, pt.y);
+      ctx.rotate(Math.PI / 4);
       ctx.fillStyle = this.unlockedSteles.has(st.id) ? '#22d3ee' : '#94a3b8';
-      ctx.fillRect(mx - 3, my - 3, 6, 6);
+      ctx.strokeStyle = '#020617';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(-3.5, -3.5, 7, 7);
+      ctx.strokeRect(-3.5, -3.5, 7, 7);
+      ctx.restore();
     }
 
-    // 6 NPC (chấm vàng theo tọa độ tuần tra sống)
-    for (const npc of this.npcs) {
-      const mx = cx + (npc.x - this.player.x) * scale;
-      const my = cy + (npc.y - this.player.y) * scale;
-      ctx.fillStyle = '#fde047';
+    // Quái vật xung quanh (chấm đỏ nhỏ)
+    for (const m of this.mobs) {
+      if (m.hp <= 0 || m.isBoss) continue;
+      const pt = toMini(m.x, m.y);
+      if (Math.hypot(pt.x - cx, pt.y - cy) > r - 2) continue;
+      ctx.fillStyle = '#ef4444';
       ctx.beginPath();
-      ctx.arc(mx, my, 3.6, 0, Math.PI * 2);
+      ctx.arc(pt.x, pt.y, 2.6, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 4 Đại Boss Dã Ngoại (luôn hiển thị chấm đỏ lớn nhấp nháy!)
+    // 6 NPC (chấm vàng sáng viền đen sắc nét)
+    for (const npc of this.npcs) {
+      const pt = toMini(npc.x, npc.y);
+      if (Math.hypot(pt.x - cx, pt.y - cy) > r - 2) continue;
+      ctx.fillStyle = '#fde047';
+      ctx.strokeStyle = '#020617';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 4.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 4 Đại Boss Dã Ngoại (icon đầu lâu đỏ-vàng nhấp nháy!)
+    const bossPulse = 0.72 + Math.sin(this.elapsed * 5.2) * 0.28;
+    const nowMs = Date.now();
     for (const bid of ['boss_cuu_vi', 'boss_kiem_ma', 'boss_van_hai', 'boss_huyet_ma']) {
       const b = WORLD_MOB_TYPES[bid];
       if (!b?.spawnPos) continue;
-      const mx = cx + (b.spawnPos.x - this.player.x) * scale;
-      const my = cy + (b.spawnPos.y - this.player.y) * scale;
-      ctx.fillStyle = '#ef4444';
-      ctx.beginPath();
-      ctx.arc(mx, my, 4.8, 0, Math.PI * 2);
-      ctx.fill();
+      const live = this.mobs.find((m) => m.typeId === bid && m.hp > 0);
+      const bx = live ? live.x : b.spawnPos.x;
+      const by = live ? live.y : b.spawnPos.y;
+      const pt = toMini(bx, by);
+      if (Math.hypot(pt.x - cx, pt.y - cy) > r - 2) continue;
+      const alive = (this.bossRespawnAt[bid] || 0) <= nowMs;
+      ctx.save();
+      ctx.translate(pt.x, pt.y);
+      ctx.globalAlpha = alive ? bossPulse : 0.45;
+      // Nền đầu lâu đỏ viền vàng
+      ctx.fillStyle = '#dc2626';
       ctx.strokeStyle = '#fde047';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    }
-
-    // Quái quanh người chơi
-    for (const m of this.mobs) {
-      if (m.hp <= 0 || m.isBoss) continue;
-      const mx = cx + (m.x - this.player.x) * scale;
-      const my = cy + (m.y - this.player.y) * scale;
-      ctx.fillStyle = '#fb7185';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(mx, my, 2.5, 0, Math.PI * 2);
+      ctx.arc(0, -1, 5.4, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
+      // Mắt & hàm đầu lâu
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(-2.6, -2.4, 1.8, 1.8);
+      ctx.fillRect(0.8, -2.4, 1.8, 1.8);
+      ctx.fillRect(-2, 1.2, 4, 1.4);
+      ctx.restore();
     }
 
-    // Chấm trắng người chơi ở tâm
-    ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = '#0ea5e9';
-    ctx.lineWidth = 2;
+    // Điểm mục tiêu Nhiệm Vụ / Cờ bản đồ: vòng xanh ngọc đập nhịp + mũi tên ở mép tròn nếu nằm ngoài tầm nhìn!
+    const obj = this.getActiveMapObjective();
+    if (obj) {
+      const pt = toMini(obj.x, obj.y);
+      const dx = pt.x - cx;
+      const dy = pt.y - cy;
+      const dist = Math.hypot(dx, dy);
+      const pulse = (this.elapsed * 1.6) % 1;
+      if (dist <= r - 7) {
+        ctx.save();
+        ctx.strokeStyle = `rgba(45, 212, 191, ${(1 - pulse) * 0.95})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 4 + pulse * 10, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#2dd4bf';
+        ctx.strokeStyle = '#020617';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        // Mũi tên chỉ hướng xanh ngọc nằm ngay mép tròn radar!
+        const ang = Math.atan2(dy, dx);
+        const ex = cx + Math.cos(ang) * (r - 9);
+        const ey = cy + Math.sin(ang) * (r - 9);
+        ctx.save();
+        ctx.translate(ex, ey);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#2dd4bf';
+        ctx.strokeStyle = '#020617';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(6.5, 0);
+        ctx.lineTo(-4.5, -4.8);
+        ctx.lineTo(-2.2, 0);
+        ctx.lineTo(-4.5, 4.8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Nhân vật chính ở tâm: Mũi tên ánh sáng trắng-vàng xoay đúng theo hướng đang chạy!
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(this.player.moveAngle || 0);
+    ctx.shadowColor = '#fde047';
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = '#fffbeb';
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+    ctx.moveTo(8.5, 0);
+    ctx.lineTo(-5.5, -5.5);
+    ctx.lineTo(-2.5, 0);
+    ctx.lineTo(-5.5, 5.5);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    ctx.restore();
 
     ctx.restore();
   }
