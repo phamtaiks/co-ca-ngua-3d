@@ -63,11 +63,36 @@ function clamp(v, lo, hi) {
 }
 
 // Thứ tự hàng chuẩn 8 hướng: 0=S, 1=SE, 2=E, 3=NE, 4=N, 5=NW, 6=W, 7=SW
-function vectorToDir8(vx, vy, fallbackDir = 0) {
-  if (Math.hypot(vx, vy) < 0.05) return fallbackDir;
+// hysteresis (đơn vị = 1 cung 45°): giữ hướng cũ khi vector chỉ lắc nhẹ quanh ranh giới 22.5°
+// -> hết nhấp nháy/khựng khi đi chéo bằng joystick hoặc khi AI rẽ nhẹ.
+const DIR8_HYSTERESIS = 0.2; // ~9°
+function vectorToDir8(vx, vy, fallbackDir = 0, hysteresis = 0) {
+  if (!Number.isFinite(vx) || !Number.isFinite(vy) || Math.hypot(vx, vy) < 0.05) return fallbackDir;
   const deg = (Math.atan2(vy, vx) * 180) / Math.PI; // 0=East, 90=South, -90=North
   const shifted = (((90 - deg) % 360) + 360) % 360;
-  return Math.round(shifted / 45) % 8;
+  const sector = shifted / 45; // liên tục 0..8
+  if (hysteresis > 0 && fallbackDir >= 0 && fallbackDir <= 7) {
+    let delta = Math.abs(sector - fallbackDir) % 8;
+    if (delta > 4) delta = 8 - delta;
+    if (delta <= 0.5 + hysteresis) return fallbackDir;
+  }
+  return Math.round(sector) % 8;
+}
+
+/**
+ * Bộ đếm hoạt ảnh dùng chung cho MỌI thực thể 8 hướng (Hero / NPC / Quái / Boss).
+ * animTimer cộng dồn liên tục cho cả 8 hướng 0..7 — đổi hướng chỉ đổi hàng (dir8),
+ * KHÔNG reset frameIndex -> bước chân liền mạch khi rẽ ngang / đi lùi / lướt.
+ */
+function stepDir8Anim(e, dt, fps, animating, cols = 4) {
+  if (animating) {
+    e.animTimer = (e.animTimer || 0) + dt * fps;
+    e.frameIndex = Math.floor(e.animTimer) % cols;
+  } else {
+    e.frameIndex = 0;
+  }
+  e.spriteFrame = e.frameIndex; // tương thích fallback 4 khung cũ
+  return e.frameIndex;
 }
 
 // Ánh xạ ID nội bộ -> khóa manifest trong /images/tutien_world/dir8/manifest.json
@@ -177,6 +202,8 @@ export class TuTienOpenWorld {
       critDmg: 175,
       state: 'idle', // 'idle' | 'run' | 'jump' | 'attack'
       runAnimTime: 0,
+      animTimer: 0,
+      frameIndex: 0,
       runFrame: 0,
       lastStepFrame: -1,
       khinhCongTimer: 0,
@@ -238,7 +265,7 @@ export class TuTienOpenWorld {
         facing: def.x >= 0 ? -1 : 1,
         dir8: 0,
         animPhase: idx * 1.37,
-        frameTime: idx * 0.7,
+        animTimer: idx * 0.7,
         spriteFrame: 0,
         state: 'idle',
         scaleX: 1,
@@ -799,7 +826,11 @@ export class TuTienOpenWorld {
       aimX = dx / d;
       aimY = dy / d;
       this.player.facing = dx >= 0 ? 1 : -1;
-      this.player.dir8 = vectorToDir8(aimX, aimY, this.player.dir8);
+      // Chỉ quay mặt về mục tiêu khi đứng yên — đang chạy thì hướng chạy thực tế luôn được ưu tiên
+      // (tránh giật qua lại giữa hướng đánh và hướng di chuyển).
+      if (Math.hypot(this.player.vx, this.player.vy) <= 16) {
+        this.player.dir8 = vectorToDir8(aimX, aimY, this.player.dir8);
+      }
     }
 
     if (slot === 'basic') {
@@ -1086,7 +1117,7 @@ export class TuTienOpenWorld {
           facing: -1,
           dir8: 0,
           animPhase: Math.random() * 6,
-          frameTime: Math.random() * 4,
+          animTimer: Math.random() * 4,
           spriteFrame: 0,
           state: 'patrol',
           scaleX: 1,
@@ -1175,7 +1206,7 @@ export class TuTienOpenWorld {
         facing: Math.random() > 0.5 ? 1 : -1,
         dir8: 0,
         animPhase: Math.random() * Math.PI * 2,
-        frameTime: Math.random() * 4,
+        animTimer: Math.random() * 4,
         spriteFrame: 0,
         state: 'patrol',
         scaleX: 1,
@@ -1330,14 +1361,16 @@ export class TuTienOpenWorld {
       p.vx = mx * p.speed * speedMult;
       p.vy = my * p.speed * speedMult;
       const isMoving = Math.hypot(p.vx, p.vy) > 16;
-      p.state = p.attackSwingTimer > 0.04 ? 'attack' : isMoving ? 'run' : 'idle';
+      // Đang di chuyển thì luôn chạy chu kỳ bước chân (kể cả khi vừa vung đòn) -> không đứng hình khi đánh lúc chạy
+      p.state = isMoving ? 'run' : p.attackSwingTimer > 0.04 ? 'attack' : 'idle';
     }
 
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     if (Math.abs(p.vx) > 8) p.facing = p.vx >= 0 ? 1 : -1;
     if (Math.hypot(p.vx, p.vy) > 12) {
-      p.dir8 = vectorToDir8(p.vx, p.vy, p.dir8);
+      // Hướng 8 chiều lấy từ vector vận tốc THỰC mỗi tick (WASD / joystick / click / auto-quest / khinh công)
+      p.dir8 = vectorToDir8(p.vx, p.vy, p.dir8, DIR8_HYSTERESIS);
       const targetAngle = Math.atan2(p.vy, p.vx);
       let diff = targetAngle - (p.moveAngle || 0);
       while (diff > Math.PI) diff -= Math.PI * 2;
@@ -1348,8 +1381,8 @@ export class TuTienOpenWorld {
     // Vòng lặp 4 khung hình chạy thật (9.5 FPS -> 13 FPS khi ăn Đan Tăng Tốc) + hạt bụi mỗi nhịp bước!
     if (p.state === 'run') {
       const fps = p.speedBuffTimer > 0 ? 13 : p.flyingMode ? 11 : 9.5;
-      p.runAnimTime += dt * fps;
-      p.runFrame = Math.floor(p.runAnimTime) % 4;
+      p.runFrame = stepDir8Anim(p, dt, fps, true);
+      p.runAnimTime = p.animTimer;
       if (p.runFrame !== p.lastStepFrame && (p.runFrame === 0 || p.runFrame === 2)) {
         p.lastStepFrame = p.runFrame;
         const reg = getRegionAt(p.x, p.y);
@@ -1525,6 +1558,7 @@ export class TuTienOpenWorld {
         npc.vy = 0;
         npc.state = 'idle';
         npc.spriteFrame = 0;
+        npc.frameIndex = 0;
         npc.facing = p.x >= npc.x ? 1 : -1;
         npc.dir8 = vectorToDir8(p.x - npc.x, p.y - npc.y, npc.dir8);
         npc.tiltAngle += (0 - npc.tiltAngle) * Math.min(1, dt * 10);
@@ -1538,16 +1572,6 @@ export class TuTienOpenWorld {
         continue;
       }
 
-      // Phát hoạt ảnh 4 khung hình NPC ~6.5 FPS khi đang di chuyển / bay / rèn khí
-      const npcIsAnimating =
-        npc.state === 'patrol' || prof.style === 'float' || prof.style === 'glide' || prof.style === 'forge';
-      if (npcIsAnimating) {
-        const npcFps = prof.style === 'hop' ? 7.0 : prof.style === 'forge' ? 6.0 : 6.5;
-        npc.frameTime = (npc.frameTime || 0) + dt * npcFps;
-        npc.spriteFrame = Math.floor(npc.frameTime) % 4;
-      } else {
-        npc.spriteFrame = 0;
-      }
 
       // Chuyển động đặc trưng cho từng NPC
       npc.fxTimer -= dt;
@@ -1760,10 +1784,15 @@ export class TuTienOpenWorld {
           }
         }
       }
-      // Cập nhật hướng 8 chiều mượt theo vận tốc tuần tra của NPC
-      if (Math.hypot(npc.vx, npc.vy) > 2) {
-        npc.dir8 = vectorToDir8(npc.vx, npc.vy, npc.dir8);
+      // Cập nhật hướng 8 chiều theo vận tốc tuần tra THỰC của NPC (sau khi đã di chuyển tick này)
+      const npcMoving = Math.hypot(npc.vx, npc.vy) > 2;
+      if (npcMoving) {
+        npc.dir8 = vectorToDir8(npc.vx, npc.vy, npc.dir8, DIR8_HYSTERESIS);
       }
+      // Hoạt ảnh 4 khung ~6.5 FPS khi đi tuần / bay / rèn khí — animTimer cộng dồn cho mọi hướng
+      const npcIsAnimating = npcMoving || prof.style === 'float' || prof.style === 'glide' || prof.style === 'forge';
+      const npcFps = prof.style === 'hop' ? 7.0 : prof.style === 'forge' ? 6.0 : 6.5;
+      stepDir8Anim(npc, dt, npcFps, npcIsAnimating);
     }
   }
 
@@ -1802,32 +1831,44 @@ export class TuTienOpenWorld {
       m.scaleX += (1 - m.scaleX) * Math.min(1, dt * 9);
       m.scaleY += (1 - m.scaleY) * Math.min(1, dt * 9);
 
+      // Vị trí trước AI (sau knockback) -> đo vector dịch chuyển THỰC (dx, dy) của tick này
+      const preX = m.x;
+      const preY = m.y;
+      if (m.isBoss) this.updateBossAI(m, dt, inSafeZone);
+      else this.updateSingleMob(m, dt, inSafeZone);
+
+      const moveDx = m.x - preX;
+      const moveDy = m.y - preY;
+      const moveSpd = Math.hypot(moveDx, moveDy) / Math.max(1e-4, dt);
+      // > 2400 px/s = dịch chuyển tức thời (teleport) -> không coi là bước đi
+      const realMoving = moveSpd > 6 && moveSpd < 2400;
+
+      // Hướng 8 chiều thực tế (0..7): kỹ năng lướt -> vector dịch chuyển thật -> vận tốc -> nhìn mục tiêu
+      if (m.isBoss && m.skillData && (m.skillType === 'phantom_dash' || m.skillType === 'thunder_dive')) {
+        m.dir8 = vectorToDir8(m.skillData.endX - m.skillData.startX, m.skillData.endY - m.skillData.startY, m.dir8);
+      } else if (realMoving) {
+        m.dir8 = vectorToDir8(moveDx, moveDy, m.dir8, DIR8_HYSTERESIS);
+      } else if (Math.hypot(m.vx, m.vy) > 6) {
+        m.dir8 = vectorToDir8(m.vx, m.vy, m.dir8, DIR8_HYSTERESIS);
+      } else if (m.aggro || m.state === 'windup' || m.state === 'attack') {
+        m.dir8 = vectorToDir8(p.x - m.x, p.y - m.y, m.dir8, DIR8_HYSTERESIS);
+      }
+
+      // Hoạt ảnh 4 khung — animTimer cộng dồn liên tục, đổi hướng KHÔNG reset khung
       if (m.isBoss) {
         // Boss bay/dậm bước ~8.5 FPS (tăng 10 FPS khi tung tuyệt kỹ!)
         const bossFps = m.skillType ? 10.0 : m.aggro ? 9.0 : 8.2;
-        m.frameTime = (m.frameTime || 0) + dt * bossFps;
-        m.spriteFrame = Math.floor(m.frameTime) % 4;
-        this.updateBossAI(m, dt, inSafeZone);
+        stepDir8Anim(m, dt, bossFps, true);
       } else {
         // Quái chạy săn mồi ~9.5 FPS, tuần tra ~6.8 FPS, đứng yên giữ khung 0
-        const mobMoving = m.aggro || m.state === 'patrol' || m.state === 'leap' || m.locoGroup === 'fly';
-        if (mobMoving) {
-          const mobFps = m.aggro || m.state === 'leap' ? 9.5 : 6.8;
-          m.frameTime = (m.frameTime || 0) + dt * mobFps;
-          m.spriteFrame = Math.floor(m.frameTime) % 4;
-        } else {
-          m.spriteFrame = 0;
-        }
-        this.updateSingleMob(m, dt, inSafeZone);
-      }
-
-      // Cập nhật hướng 8 chiều thực tế (0..7) từ vận tốc hoặc hướng về mục tiêu chiến đấu!
-      if (m.isBoss && m.skillData && (m.skillType === 'phantom_dash' || m.skillType === 'thunder_dive')) {
-        m.dir8 = vectorToDir8(m.skillData.endX - m.skillData.startX, m.skillData.endY - m.skillData.startY, m.dir8);
-      } else if (Math.hypot(m.vx, m.vy) > 6) {
-        m.dir8 = vectorToDir8(m.vx, m.vy, m.dir8);
-      } else if (m.aggro || m.state === 'windup' || m.state === 'attack') {
-        m.dir8 = vectorToDir8(p.x - m.x, p.y - m.y, m.dir8);
+        const mobAnimating =
+          realMoving ||
+          m.state === 'leap' ||
+          m.state === 'windup' ||
+          m.state === 'attack' ||
+          m.locoGroup === 'fly';
+        const mobFps = m.aggro || m.state === 'leap' ? 9.5 : 6.8;
+        stepDir8Anim(m, dt, mobFps, mobAnimating);
       }
     }
   }
@@ -3143,8 +3184,9 @@ export class TuTienOpenWorld {
       ctx.save();
       ctx.translate(npc.x, spriteY + 4);
       ctx.rotate(npc.tiltAngle || 0);
-      ctx.scale(npc.scaleX || 1, npc.scaleY || 1);
-      this.drawDir8Frame(ctx, dir8Sheet, npc.spriteFrame || 0, npc.dir8 || 0, drawH);
+      // Atlas đủ 8 hướng -> scaleX luôn = 1 (KHÔNG lật gương), chỉ giữ nhún dọc
+      ctx.scale(1, npc.scaleY || 1);
+      this.drawDir8Frame(ctx, dir8Sheet, npc.frameIndex ?? npc.spriteFrame ?? 0, npc.dir8 || 0, drawH);
       ctx.restore();
     } else if (img) {
       ctx.save();
@@ -3322,11 +3364,12 @@ export class TuTienOpenWorld {
       ctx.globalAlpha = m.alpha ?? 1;
       ctx.translate(m.x, spriteY + 6);
       ctx.rotate(m.tiltAngle || 0);
-      ctx.scale(m.scaleX || 1, m.scaleY || 1);
+      // Atlas đủ 8 hướng -> scaleX luôn = 1 (KHÔNG lật gương), chỉ giữ nhún dọc
+      ctx.scale(1, m.scaleY || 1);
       if (m.hitFlash > 0) {
         ctx.filter = 'brightness(2.8) saturate(0.2)';
       }
-      this.drawDir8Frame(ctx, dir8Sheet, m.spriteFrame || 0, m.dir8 || 0, drawH);
+      this.drawDir8Frame(ctx, dir8Sheet, m.frameIndex ?? m.spriteFrame ?? 0, m.dir8 || 0, drawH);
       ctx.restore();
     } else if (img) {
       ctx.save();
@@ -3477,7 +3520,7 @@ export class TuTienOpenWorld {
       ctx.translate(px, heroY + 6);
       const breathY = p.state === 'idle' ? 1.012 + Math.sin(this.elapsed * 3.2) * 0.013 : 1.0;
       ctx.scale(1, breathY);
-      if (p.attackSwingTimer > 0) ctx.scale(1.06, 1.04);
+      if (p.attackSwingTimer > 0) ctx.scale(1, 1.04);
       this.drawDir8Frame(ctx, dir8Sheet, dir8Col, p.dir8 || 0, drawH);
       ctx.restore();
     } else if (sprite) {
