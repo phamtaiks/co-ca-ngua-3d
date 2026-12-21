@@ -62,6 +62,43 @@ function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
+// Thứ tự hàng chuẩn 8 hướng: 0=S, 1=SE, 2=E, 3=NE, 4=N, 5=NW, 6=W, 7=SW
+function vectorToDir8(vx, vy, fallbackDir = 0) {
+  if (Math.hypot(vx, vy) < 0.05) return fallbackDir;
+  const deg = (Math.atan2(vy, vx) * 180) / Math.PI; // 0=East, 90=South, -90=North
+  const shifted = (((90 - deg) % 360) + 360) % 360;
+  return Math.round(shifted / 45) % 8;
+}
+
+// Ánh xạ ID nội bộ -> khóa manifest trong /images/tutien_world/dir8/manifest.json
+const ENTITY_DIR8_KEYS = {
+  // 4 Đại Boss Dã Ngoại
+  boss_cuu_vi: 'boss_fox_empress',
+  boss_kiem_ma: 'boss_sword_sovereign',
+  boss_van_hai: 'boss_thunder_roc',
+  boss_huyet_ma: 'boss_blood_emperor',
+  // 12 Loài Quái Vật (sẵn sàng tự nhận khi bổ sung ảnh Đợt 2/3!)
+  yeu_lang: 'mob_wolf',
+  ho_yeu: 'mob_fox',
+  thu_yeu: 'mob_treant',
+  kiem_hon: 'mob_sword_ghost',
+  khoi_loi: 'mob_golem',
+  thanh_xa: 'mob_serpent',
+  hac_yeu: 'mob_crane',
+  loi_tuong: 'mob_thunder_guard',
+  huyet_ma: 'mob_blood_brute',
+  ta_tu: 'mob_dark_cultivator',
+  bach_ho: 'mob_ice_tiger',
+  am_long: 'mob_void_beast',
+  // 6 NPC Thanh Vân Trấn
+  thai_at: 'npc_thai_at',
+  tran_ma: 'npc_tran_ma',
+  tien_duoc: 'npc_duoc_su',
+  linh_su: 'npc_linh_nhi',
+  tho_ren: 'npc_thiet_tuong',
+  thuong_nhan: 'npc_thuong_nhan',
+};
+
 function hash2D(x, y, seed = 1337) {
   let h = (x * 374761393 + y * 668265263 + seed * 1442695041) | 0;
   h = ((h ^ (h >> 13)) * 1274126177) | 0;
@@ -126,6 +163,7 @@ export class TuTienOpenWorld {
       vx: 0,
       vy: 0,
       facing: 1,
+      dir8: 0,
       moveAngle: 0,
       speed: 265,
       hp: 15000,
@@ -198,6 +236,7 @@ export class TuTienOpenWorld {
         z: prof.zBase || 0,
         vz: 0,
         facing: def.x >= 0 ? -1 : 1,
+        dir8: 0,
         animPhase: idx * 1.37,
         frameTime: idx * 0.7,
         spriteFrame: 0,
@@ -237,6 +276,7 @@ export class TuTienOpenWorld {
       artifact: null,
     };
     this.tilePatterns = {};
+    this.dir8Sheets = {};
     this.skillVfx = new SkillVfxEngine();
 
     this.bindInputs();
@@ -373,6 +413,28 @@ export class TuTienOpenWorld {
     loadImg('/images/tutien_world/env/world_map_tutien.jpg').then((img) => {
       if (img) this.images.worldMap = img;
     });
+
+    // 7. Đọc manifest 8 hướng (/images/tutien_world/dir8/manifest.json) & preload mọi atlas sẵn có (fallback mượt nếu chưa có!)
+    fetch('/images/tutien_world/dir8/manifest.json')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((manifest) => {
+        if (!manifest?.sheets) return;
+        for (const [key, meta] of Object.entries(manifest.sheets)) {
+          if (!meta?.file) continue;
+          loadImg(meta.file).then((img) => {
+            if (!img) return;
+            this.dir8Sheets[key] = {
+              img,
+              cols: Number(meta.cols) || 4,
+              rows: Number(meta.rows) || 8,
+              cellW: Number(meta.cellW) || Math.round(img.width / 4),
+              cellH: Number(meta.cellH) || Math.round(img.height / 8),
+              flying: Boolean(meta.flying),
+            };
+          });
+        }
+      })
+      .catch(() => {});
   }
 
   syncHeroProfile({ displayName, bossRpg, world, cultivation, mainQuest, dailyQuests } = {}) {
@@ -737,6 +799,7 @@ export class TuTienOpenWorld {
       aimX = dx / d;
       aimY = dy / d;
       this.player.facing = dx >= 0 ? 1 : -1;
+      this.player.dir8 = vectorToDir8(aimX, aimY, this.player.dir8);
     }
 
     if (slot === 'basic') {
@@ -1021,6 +1084,7 @@ export class TuTienOpenWorld {
           atkCd: 1.5,
           aggro: false,
           facing: -1,
+          dir8: 0,
           animPhase: Math.random() * 6,
           frameTime: Math.random() * 4,
           spriteFrame: 0,
@@ -1109,6 +1173,7 @@ export class TuTienOpenWorld {
         atkCd: 1.1 + Math.random() * 0.9,
         aggro: false,
         facing: Math.random() > 0.5 ? 1 : -1,
+        dir8: 0,
         animPhase: Math.random() * Math.PI * 2,
         frameTime: Math.random() * 4,
         spriteFrame: 0,
@@ -1253,7 +1318,7 @@ export class TuTienOpenWorld {
       p.vy = p.khinhCongDy * 640;
       p.z = Math.max(0, p.z + p.vz * dt);
       p.vz -= 2080 * dt;
-      p.afterimages.push({ x: p.x, y: p.y, z: p.z, facing: p.facing, alpha: 0.58 });
+      p.afterimages.push({ x: p.x, y: p.y, z: p.z, facing: p.facing, dir8: p.dir8, alpha: 0.58 });
       if (p.afterimages.length > 5) p.afterimages.shift();
       if (p.khinhCongTimer === 0) {
         p.z = 0;
@@ -1272,6 +1337,7 @@ export class TuTienOpenWorld {
     p.y += p.vy * dt;
     if (Math.abs(p.vx) > 8) p.facing = p.vx >= 0 ? 1 : -1;
     if (Math.hypot(p.vx, p.vy) > 12) {
+      p.dir8 = vectorToDir8(p.vx, p.vy, p.dir8);
       const targetAngle = Math.atan2(p.vy, p.vx);
       let diff = targetAngle - (p.moveAngle || 0);
       while (diff > Math.PI) diff -= Math.PI * 2;
@@ -1460,6 +1526,7 @@ export class TuTienOpenWorld {
         npc.state = 'idle';
         npc.spriteFrame = 0;
         npc.facing = p.x >= npc.x ? 1 : -1;
+        npc.dir8 = vectorToDir8(p.x - npc.x, p.y - npc.y, npc.dir8);
         npc.tiltAngle += (0 - npc.tiltAngle) * Math.min(1, dt * 10);
         npc.animPhase += dt * 2.5;
         if (prof.style === 'float' || prof.style === 'glide') {
@@ -1693,6 +1760,10 @@ export class TuTienOpenWorld {
           }
         }
       }
+      // Cập nhật hướng 8 chiều mượt theo vận tốc tuần tra của NPC
+      if (Math.hypot(npc.vx, npc.vy) > 2) {
+        npc.dir8 = vectorToDir8(npc.vx, npc.vy, npc.dir8);
+      }
     }
   }
 
@@ -1748,6 +1819,15 @@ export class TuTienOpenWorld {
           m.spriteFrame = 0;
         }
         this.updateSingleMob(m, dt, inSafeZone);
+      }
+
+      // Cập nhật hướng 8 chiều thực tế (0..7) từ vận tốc hoặc hướng về mục tiêu chiến đấu!
+      if (m.isBoss && m.skillData && (m.skillType === 'phantom_dash' || m.skillType === 'thunder_dive')) {
+        m.dir8 = vectorToDir8(m.skillData.endX - m.skillData.startX, m.skillData.endY - m.skillData.startY, m.dir8);
+      } else if (Math.hypot(m.vx, m.vy) > 6) {
+        m.dir8 = vectorToDir8(m.vx, m.vy, m.dir8);
+      } else if (m.aggro || m.state === 'windup' || m.state === 'attack') {
+        m.dir8 = vectorToDir8(p.x - m.x, p.y - m.y, m.dir8);
       }
     }
   }
@@ -2147,7 +2227,7 @@ export class TuTienOpenWorld {
           m.y = sd.startY + (sd.endY - sd.startY) * t;
           m.z = Math.sin(t * Math.PI) * 26;
           m.tiltAngle = 0.22 * m.facing;
-          m.afterimages.push({ x: m.x, y: m.y, z: m.z, facing: m.facing, alpha: 0.72, tint: '#2dd4bf' });
+          m.afterimages.push({ x: m.x, y: m.y, z: m.z, facing: m.facing, dir8: m.dir8, alpha: 0.72, tint: '#2dd4bf' });
           if (m.afterimages.length > 4) m.afterimages.shift();
           if (!sd.hit && Math.hypot(p.x - m.x, p.y - m.y) <= m.radius + 72) {
             sd.hit = true;
@@ -2225,7 +2305,7 @@ export class TuTienOpenWorld {
           m.y = sd.startY + (sd.endY - sd.startY) * t;
           m.z = 115 - Math.sin(t * Math.PI * 0.85) * 90;
           m.tiltAngle = 0.28 * m.facing;
-          m.afterimages.push({ x: m.x, y: m.y, z: m.z, facing: m.facing, alpha: 0.72, tint: '#38bdf8' });
+          m.afterimages.push({ x: m.x, y: m.y, z: m.z, facing: m.facing, dir8: m.dir8, alpha: 0.72, tint: '#38bdf8' });
           if (m.afterimages.length > 5) m.afterimages.shift();
           this.spawnParticles(m.x, m.y - m.z - 20, 2, { color: '#7dd3fc', minSpd: 60, maxSpd: 180 });
           if (!sd.hit && Math.hypot(p.x - m.x, p.y - m.y) <= 88) {
@@ -2996,13 +3076,35 @@ export class TuTienOpenWorld {
   }
 
   /**
-   * VẼ 6 NPC BẰNG BỘ 4 KHUNG HÌNH AAA CHUYỂN ĐỘNG 6–7 FPS + BÓNG ĐỔ ĐỘNG TRỤC Z + QUAY MẶT TỰ NHIÊN!
+   * Vẽ 1 khung từ Atlas 8 hướng (4 cột x 8 hàng, KHÔNG lật gương vì đã đủ 8 góc thực tế!)
+   */
+  drawDir8Frame(ctx, sheet, col, row, drawH) {
+    const c = ((col | 0) % sheet.cols + sheet.cols) % sheet.cols;
+    const r = ((row | 0) % sheet.rows + sheet.rows) % sheet.rows;
+    const drawW = (sheet.cellW / Math.max(1, sheet.cellH)) * drawH;
+    ctx.drawImage(
+      sheet.img,
+      c * sheet.cellW,
+      r * sheet.cellH,
+      sheet.cellW,
+      sheet.cellH,
+      -drawW * 0.5,
+      -drawH,
+      drawW,
+      drawH
+    );
+  }
+
+  /**
+   * VẼ 6 NPC BẰNG ATLAS 8 HƯỚNG (NẾU CÓ) HOẶC BỘ 4 KHUNG AAA + BÓNG ĐỔ ĐỘNG TRỤC Z + QUAY MẶT TỰ NHIÊN!
    */
   drawNpc(ctx, npc) {
+    const dir8Key = ENTITY_DIR8_KEYS[npc.id];
+    const dir8Sheet = dir8Key ? this.dir8Sheets[dir8Key] : null;
     const frames = this.images.npcs[npc.id];
     const img = Array.isArray(frames) ? frames[npc.spriteFrame || 0] || frames[0] : frames;
     const drawH = 152;
-    const drawW = img ? (img.width / Math.max(1, img.height)) * drawH : 152;
+    const drawW = dir8Sheet ? drawH : img ? (img.width / Math.max(1, img.height)) * drawH : 152;
     const z = npc.z || 0;
     const spriteY = npc.y - z;
 
@@ -3037,7 +3139,14 @@ export class TuTienOpenWorld {
       ctx.restore();
     }
 
-    if (img) {
+    if (dir8Sheet) {
+      ctx.save();
+      ctx.translate(npc.x, spriteY + 4);
+      ctx.rotate(npc.tiltAngle || 0);
+      ctx.scale(npc.scaleX || 1, npc.scaleY || 1);
+      this.drawDir8Frame(ctx, dir8Sheet, npc.spriteFrame || 0, npc.dir8 || 0, drawH);
+      ctx.restore();
+    } else if (img) {
       ctx.save();
       ctx.translate(npc.x, spriteY + 4);
       ctx.rotate(npc.tiltAngle || 0);
@@ -3090,13 +3199,15 @@ export class TuTienOpenWorld {
   }
 
   /**
-   * VẼ 12 LOÀI QUÁI & 4 ĐẠI BOSS DÃ NGOẠI BẰNG BỘ 4 KHUNG HÌNH AAA + HÀO QUANG BOSS UY PHONG + CHỚP SÁNG 80MS!
+   * VẼ 12 LOÀI QUÁI & 4 ĐẠI BOSS DÃ NGOẠI BẰNG ATLAS 8 HƯỚNG (NẾU CÓ) HOẶC BỘ 4 KHUNG AAA + HÀO QUANG BOSS!
    */
   drawMob(ctx, m) {
+    const dir8Key = ENTITY_DIR8_KEYS[m.typeId];
+    const dir8Sheet = dir8Key ? this.dir8Sheets[dir8Key] : null;
     const frames = this.images.mobs[m.typeId];
     const img = Array.isArray(frames) ? frames[m.spriteFrame || 0] || frames[0] : frames;
     const drawH = m.drawH || (m.isBoss ? 276 : 132);
-    const drawW = img ? (img.width / Math.max(1, img.height)) * drawH : drawH;
+    const drawW = dir8Sheet ? drawH : img ? (img.width / Math.max(1, img.height)) * drawH : drawH;
     const z = m.z || 0;
     const spriteY = m.y - z;
 
@@ -3146,15 +3257,19 @@ export class TuTienOpenWorld {
       ctx.restore();
     }
 
-    // 2. Tàn ảnh Boss (Lướt Trảm Tàn Ảnh / Bổ Nhào Sấm Sét)
-    if (img && m.afterimages && m.afterimages.length > 0) {
+    // 2. Tàn ảnh Boss (Lướt Trảm Tàn Ảnh / Bổ Nhào Sấm Sét — giữ nguyên hướng 8 chiều!)
+    if ((dir8Sheet || img) && m.afterimages && m.afterimages.length > 0) {
       for (const ai of m.afterimages) {
         ctx.save();
         ctx.globalAlpha = ai.alpha * 0.52;
         ctx.translate(ai.x, ai.y - ai.z + 6);
-        ctx.scale(ai.facing || 1, 1);
         ctx.filter = ai.tint === '#38bdf8' ? 'hue-rotate(155deg) brightness(1.6)' : 'hue-rotate(115deg) brightness(1.5)';
-        ctx.drawImage(img, -drawW * 0.5, -drawH, drawW, drawH);
+        if (dir8Sheet) {
+          this.drawDir8Frame(ctx, dir8Sheet, 1, ai.dir8 ?? m.dir8 ?? 0, drawH);
+        } else {
+          ctx.scale(ai.facing || 1, 1);
+          ctx.drawImage(img, -drawW * 0.5, -drawH, drawW, drawH);
+        }
         ctx.restore();
       }
     }
@@ -3201,8 +3316,19 @@ export class TuTienOpenWorld {
       ctx.restore();
     }
 
-    // 5. Vẽ Sprite Quái/Boss ở (x, y - z) với tiltAngle + squash-and-stretch + chớp trắng 80ms!
-    if (img) {
+    // 5. Vẽ Sprite Quái/Boss ở (x, y - z): ưu tiên Atlas 8 hướng (KHÔNG lật gương!) -> fallback bộ 4 khung AAA!
+    if (dir8Sheet) {
+      ctx.save();
+      ctx.globalAlpha = m.alpha ?? 1;
+      ctx.translate(m.x, spriteY + 6);
+      ctx.rotate(m.tiltAngle || 0);
+      ctx.scale(m.scaleX || 1, m.scaleY || 1);
+      if (m.hitFlash > 0) {
+        ctx.filter = 'brightness(2.8) saturate(0.2)';
+      }
+      this.drawDir8Frame(ctx, dir8Sheet, m.spriteFrame || 0, m.dir8 || 0, drawH);
+      ctx.restore();
+    } else if (img) {
       ctx.save();
       ctx.globalAlpha = m.alpha ?? 1;
       ctx.translate(m.x, spriteY + 6);
@@ -3244,21 +3370,31 @@ export class TuTienOpenWorld {
    */
   drawPlayer(ctx) {
     const p = this.player;
+    const dir8Sheet = this.dir8Sheets[`hero_${this.classId}`] || this.dir8Sheets.hero_swordmage || null;
     const idleImg = this.images.heroesIdle[this.classId] || this.images.heroesIdle.swordmage;
     const runFrames = this.images.heroesRun[this.classId] || [];
 
     let sprite = idleImg;
     let isRunSheetFrame = false;
-    if (p.state === 'jump' && runFrames[1]) {
-      sprite = runFrames[1];
-      isRunSheetFrame = true;
-    } else if (p.state === 'run' && runFrames[p.runFrame]) {
-      sprite = runFrames[p.runFrame];
-      isRunSheetFrame = true;
+    let dir8Col = 0;
+    if (p.state === 'jump') {
+      dir8Col = 1;
+      if (runFrames[1]) {
+        sprite = runFrames[1];
+        isRunSheetFrame = true;
+      }
+    } else if (p.state === 'run') {
+      dir8Col = p.runFrame;
+      if (runFrames[p.runFrame]) {
+        sprite = runFrames[p.runFrame];
+        isRunSheetFrame = true;
+      }
+    } else if (p.state === 'attack') {
+      dir8Col = 2;
     }
 
-    const drawH = isRunSheetFrame ? 158 : 148;
-    const drawW = sprite ? (sprite.width / Math.max(1, sprite.height)) * drawH : 132;
+    const drawH = dir8Sheet ? 166 : isRunSheetFrame ? 158 : 148;
+    const drawW = dir8Sheet ? drawH : sprite ? (sprite.width / Math.max(1, sprite.height)) * drawH : 132;
     const px = p.x + p.attackLungeX;
     const py = p.y + p.attackLungeY;
     const heroY = py - p.z;
@@ -3299,18 +3435,22 @@ export class TuTienOpenWorld {
       ctx.restore();
     }
 
-    // 4. 4 Tàn ảnh mờ màu hệ khi nhảy Khinh Công!
+    // 4. 4 Tàn ảnh mờ màu hệ khi nhảy Khinh Công (giữ đúng góc 8 hướng!)
     const jumpImg = runFrames[1] || idleImg;
-    if (p.afterimages.length > 0 && jumpImg) {
-      const aH = runFrames[1] ? 158 : 148;
-      const aW = (jumpImg.width / Math.max(1, jumpImg.height)) * aH;
+    if (p.afterimages.length > 0 && (dir8Sheet || jumpImg)) {
+      const aH = dir8Sheet ? 166 : runFrames[1] ? 158 : 148;
+      const aW = dir8Sheet ? aH : (jumpImg.width / Math.max(1, jumpImg.height)) * aH;
       for (const ai of p.afterimages) {
         ctx.save();
         ctx.globalAlpha = ai.alpha * 0.55;
-        ctx.translate(ai.x, ai.y - ai.z);
-        ctx.scale(ai.facing, 1);
+        ctx.translate(ai.x, ai.y - ai.z + 6);
         ctx.filter = 'hue-rotate(115deg) brightness(1.45)';
-        ctx.drawImage(jumpImg, -aW * 0.5, -aH + 8, aW, aH);
+        if (dir8Sheet) {
+          this.drawDir8Frame(ctx, dir8Sheet, 1, ai.dir8 ?? p.dir8 ?? 0, aH);
+        } else {
+          ctx.scale(ai.facing, 1);
+          ctx.drawImage(jumpImg, -aW * 0.5, -aH + 2, aW, aH);
+        }
         ctx.restore();
       }
     }
@@ -3331,8 +3471,16 @@ export class TuTienOpenWorld {
       drawOrbitingArtifact25D(ctx, px, heroY, drawW, drawH, this.elapsed, this.images.artifact, this.visualLoadout.orbitArtifact, 'back');
     }
 
-    // 7. Vẽ Sprite Nhân Vật (Idle thở mượt / Run 4 khung foot-aligned / Jump / Attack)
-    if (sprite) {
+    // 7. Vẽ Sprite Nhân Vật: ưu tiên Atlas 8 hướng thực tế (KHÔNG lật gương!) -> fallback bộ 4 khung!
+    if (dir8Sheet) {
+      ctx.save();
+      ctx.translate(px, heroY + 6);
+      const breathY = p.state === 'idle' ? 1.012 + Math.sin(this.elapsed * 3.2) * 0.013 : 1.0;
+      ctx.scale(1, breathY);
+      if (p.attackSwingTimer > 0) ctx.scale(1.06, 1.04);
+      this.drawDir8Frame(ctx, dir8Sheet, dir8Col, p.dir8 || 0, drawH);
+      ctx.restore();
+    } else if (sprite) {
       ctx.save();
       ctx.translate(px, heroY + 6);
       const breathY = p.state === 'idle' ? 1.012 + Math.sin(this.elapsed * 3.2) * 0.013 : 1.0;

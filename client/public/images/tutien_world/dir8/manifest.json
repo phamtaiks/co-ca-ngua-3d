@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "dirOrder": [
+    "S",
+    "SE",
+    "E",
+    "NE",
+    "N",
+    "NW",
+    "W",
+    "SW"
+  ],
+  "sheets": {
+    "boss_blood_emperor": {
+      "category": "boss",
+      "id": "boss_blood_emperor",
+      "file": "/images/tutien_world/dir8/dir8_boss_blood_emperor.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 256,
+      "cellH": 256,
+      "flying": false
+    },
+    "boss_fox_empress": {
+      "category": "boss",
+      "id": "boss_fox_empress",
+      "file": "/images/tutien_world/dir8/dir8_boss_fox_empress.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 256,
+      "cellH": 256,
+      "flying": false
+    },
+    "boss_sword_sovereign": {
+      "category": "boss",
+      "id": "boss_sword_sovereign",
+      "file": "/images/tutien_world/dir8/dir8_boss_sword_sovereign.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 256,
+      "cellH": 256,
+      "flying": false
+    },
+    "boss_thunder_roc": {
+      "category": "boss",
+      "id": "boss_thunder_roc",
+      "file": "/images/tutien_world/dir8/dir8_boss_thunder_roc.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 256,
+      "cellH": 256,
+      "flying": true
+    },
+    "hero_archer": {
+      "category": "hero",
+      "id": "archer",
+      "file": "/images/tutien_world/dir8/dir8_hero_archer.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
+    "hero_assassin": {
+      "category": "hero",
+      "id": "assassin",
+      "file": "/images/tutien_world/dir8/dir8_hero_assassin.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
+    "hero_berserker": {
+      "category": "hero",
+      "id": "berserker",
+      "file": "/images/tutien_world/dir8/dir8_hero_berserker.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
+    "hero_knight": {
+      "category": "hero",
+      "id": "knight",
+      "file": "/images/tutien_world/dir8/dir8_hero_knight.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
+    "hero_lancer": {
+      "category": "hero",
+      "id": "lancer",
+      "file": "/images/tutien_world/dir8/dir8_hero_lancer.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
+    "hero_swordmage": {
+      "category": "hero",
+      "id": "swordmage",
+      "file": "/images/tutien_world/dir8/dir8_hero_swordmage.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    }
+  }
+}
