@@ -17,8 +17,46 @@ import {
 } from './HeroStageCanvas.js';
 import { SkillVfxEngine } from './SkillVfxEngine.js';
 
-const MAX_PARTICLES = 180;
+const MAX_PARTICLES = 220;
 const MAX_ACTIVE_MOBS = 24;
+const ACTIVE_SIM_RADIUS = 1400;
+
+// Hồ sơ chuyển động riêng cho 6 NPC tại Thanh Vân Trấn (tuần tra quanh vị trí gốc 72–145px)
+const NPC_LOCOMOTION_PROFILES = {
+  thai_at: { style: 'stroll', patrolRadius: 115, speed: 34, pauseMin: 3.0, pauseMax: 5.0 },
+  tran_ma: { style: 'stroll', patrolRadius: 120, speed: 38, pauseMin: 3.0, pauseMax: 5.0 },
+  linh_su: { style: 'hop', patrolRadius: 145, speed: 68, hopAmp: 11, pauseMin: 1.0, pauseMax: 2.2 },
+  tien_duoc: { style: 'float', patrolRadius: 132, speed: 46, zBase: 16, zAmp: 6, particleColor: '#4ade80' },
+  tho_ren: { style: 'forge', patrolRadius: 76, speed: 30, pauseMin: 3.2, pauseMax: 5.2, particleColor: '#fb923c' },
+  thuong_nhan: { style: 'glide', patrolRadius: 128, speed: 40, zBase: 11, zAmp: 4.5, glowColor: '#a855f7' },
+};
+
+// Phân 3 nhóm chuyển động riêng cho 12 loài Quái vật (fly / leap / heavy)
+const MOB_LOCOMOTION_PROFILES = {
+  // Nhóm 1: Bay Lượn (z = 18..34px, tuần tra vòng cung, thả vệt linh khí/sét/khói đỏ, bắn phép từ trên không)
+  kiem_hon: { group: 'fly', zMin: 18, zMax: 34, trailColor: '#34d399', projColor: '#5eead4' },
+  hac_yeu: { group: 'fly', zMin: 20, zMax: 34, trailColor: '#bae6fd', projColor: '#7dd3fc' },
+  loi_tuong: { group: 'fly', zMin: 18, zMax: 32, trailColor: '#60a5fa', projColor: '#38bdf8' },
+  ta_tu: { group: 'fly', zMin: 18, zMax: 34, trailColor: '#f87171', projColor: '#c084fc' },
+  // Nhóm 2: Chạy Phóng & Nhảy Vồ (nhịp phóng bật z=14px + squash/stretch + bụi cỏ + windup 0.25s rồi lunge)
+  yeu_lang: { group: 'leap', leapAmp: 14, dustColor: '#86efac' },
+  ho_yeu: { group: 'leap', leapAmp: 14, dustColor: '#f9a8d4' },
+  bach_ho: { group: 'leap', leapAmp: 15, dustColor: '#bae6fd' },
+  am_long: { group: 'leap', leapAmp: 15, dustColor: '#c084fc' },
+  thanh_xa: { group: 'leap', leapAmp: 13, dustColor: '#4ade80' },
+  // Nhóm 3: Dậm Bước Nặng (chậm rãi, lắc thân nặng, nhả 2-3 hạt bụi đá mỗi nhịp bước)
+  thu_yeu: { group: 'heavy', dustColor: '#a3e635' },
+  khoi_loi: { group: 'heavy', dustColor: '#cbd5e1' },
+  huyet_ma: { group: 'heavy', dustColor: '#fca5a5' },
+};
+
+// 4 Đại Boss Dã Ngoại với phong thái di chuyển & tuyệt kỹ riêng
+const BOSS_LOCOMOTION_PROFILES = {
+  boss_cuu_vi: { style: 'fox_empress', zBase: 30, zAmp: 8, trailColor: '#f9a8d4', skillInterval: 6.8 },
+  boss_kiem_ma: { style: 'sword_sovereign', zBase: 4, zAmp: 2, trailColor: '#2dd4bf', skillInterval: 7.2 },
+  boss_van_hai: { style: 'thunder_roc', zBase: 45, zAmp: 10, trailColor: '#38bdf8', skillInterval: 7.5 },
+  boss_huyet_ma: { style: 'blood_emperor', zBase: 0, zAmp: 0, trailColor: '#ef4444', skillInterval: 7.8 },
+};
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -139,6 +177,37 @@ export class TuTienOpenWorld {
     this.floatTexts = [];
     this.petals = [];
     this.thunderBolts = [];
+    this.bossTelegraphs = [];
+    this.enemyProjectiles = [];
+    this.activeDialogNpcId = null;
+
+    // 6 NPC runtime có vật lý 2.5D, vùng tuần tra riêng & tương tác quay mặt tự nhiên
+    this.npcs = WORLD_NPCS.map((def, idx) => {
+      const prof = NPC_LOCOMOTION_PROFILES[def.id] || { style: 'stroll', patrolRadius: 100, speed: 34, pauseMin: 3, pauseMax: 5 };
+      return {
+        ...def,
+        homeX: def.x,
+        homeY: def.y,
+        x: def.x,
+        y: def.y,
+        vx: 0,
+        vy: 0,
+        z: prof.zBase || 0,
+        vz: 0,
+        facing: def.x >= 0 ? -1 : 1,
+        animPhase: idx * 1.37,
+        state: 'idle',
+        scaleX: 1,
+        scaleY: 1,
+        tiltAngle: 0,
+        targetX: def.x,
+        targetY: def.y,
+        pauseTimer: 1.2 + (idx % 3) * 1.1,
+        fxTimer: 0.4 + idx * 0.2,
+        stepToggle: 0,
+        profile: prof,
+      };
+    });
 
     for (let i = 0; i < 34; i++) {
       this.petals.push({
@@ -374,9 +443,9 @@ export class TuTienOpenWorld {
       const wx = sx - this.width * 0.5 + this.cam.x;
       const wy = sy - this.height * 0.5 + this.cam.y;
 
-      // Click trúng NPC -> chạy tới mở đối thoại
-      for (const npc of WORLD_NPCS) {
-        if (Math.hypot(wx - npc.x, wy - (npc.y - 52)) <= 64) {
+      // Click trúng NPC (tọa độ sống theo tuần tra) -> chạy tới mở đối thoại
+      for (const npc of this.npcs) {
+        if (Math.hypot(wx - npc.x, wy - (npc.y - npc.z - 52)) <= 68) {
           this.autoQuestTarget = null;
           if (Math.hypot(this.player.x - npc.x, this.player.y - npc.y) <= 185) {
             this.onNpcInteract?.(npc);
@@ -419,6 +488,10 @@ export class TuTienOpenWorld {
     this.emitHud(true);
   }
 
+  setActiveDialogNpc(npcId) {
+    this.activeDialogNpcId = npcId || null;
+  }
+
   teleportTo(x, y, label = '') {
     this.player.x = Number(x) || 0;
     this.player.y = Number(y) || 0;
@@ -438,7 +511,7 @@ export class TuTienOpenWorld {
   startAutoQuest(quest) {
     if (!quest || !quest.targetPos) return;
     const goNpc = quest.readyToClaim || quest.objectiveType === 'talk' || quest.objectiveType === 'realm';
-    const npc = WORLD_NPCS.find((n) => n.id === quest.npcId) || WORLD_NPCS[0];
+    const npc = this.npcs.find((n) => n.id === quest.npcId) || this.npcs[0];
     const dest = goNpc ? { x: npc.x, y: npc.y + 44 } : quest.targetPos;
 
     this.autoQuestTarget = {
@@ -458,7 +531,7 @@ export class TuTienOpenWorld {
   interactNearestNpc() {
     let best = null;
     let bestDist = 220;
-    for (const npc of WORLD_NPCS) {
+    for (const npc of this.npcs) {
       const d = Math.hypot(this.player.x - npc.x, this.player.y - npc.y);
       if (d < bestDist) {
         bestDist = d;
@@ -611,9 +684,24 @@ export class TuTienOpenWorld {
           Math.round(this.player.atk * mult * (isCrit ? this.player.critDmg / 100 : 1) * (0.94 + Math.random() * 0.14))
         );
         m.hp = Math.max(0, m.hp - dmg);
-        m.hitFlash = 0.16;
-        m.knockX = aimX * (m.isBoss ? 8 : 18);
-        m.knockY = aimY * (m.isBoss ? 5 : 12);
+        m.hitFlash = 0.085; // Chớp trắng 80ms sắc nét
+        const kdx = m.x - this.player.x;
+        const kdy = m.y - this.player.y;
+        const kd = Math.max(1, Math.hypot(kdx, kdy));
+        const kx = kdx / kd;
+        const ky = kdy / kd;
+        m.knockX = kx * (m.isBoss ? 7 : 22);
+        m.knockY = ky * (m.isBoss ? 4.5 : 15);
+        m.hurtTimer = m.isBoss ? 0.12 : 0.22;
+        if (!m.isBoss) {
+          m.vz = Math.max(m.vz || 0, m.locoGroup === 'heavy' ? 110 : 185);
+          m.scaleX = 1.16;
+          m.scaleY = 0.85;
+          if (m.state !== 'leap') m.state = 'hurt';
+        } else {
+          m.scaleX = 1.09;
+          m.scaleY = 0.92;
+        }
         m.aggro = true;
         if (isCrit) {
           this.shakeMag = Math.max(this.shakeMag, 6);
@@ -789,6 +877,7 @@ export class TuTienOpenWorld {
       if (!def?.spawnPos) continue;
       const d = Math.hypot(this.player.x - def.spawnPos.x, this.player.y - def.spawnPos.y);
       if (d < 1600 && !this.mobs.some((m) => m.typeId === bossId && m.hp > 0)) {
+        const bProf = BOSS_LOCOMOTION_PROFILES[bossId] || { style: 'blood_emperor', zBase: 0, zAmp: 0, trailColor: '#ef4444', skillInterval: 7.5 };
         this.mobs.push({
           uid: `${bossId}_${Date.now()}`,
           typeId: bossId,
@@ -797,25 +886,47 @@ export class TuTienOpenWorld {
           isBoss: true,
           x: def.spawnPos.x,
           y: def.spawnPos.y,
+          vx: 0,
+          vy: 0,
+          z: bProf.zBase || 0,
+          vz: 0,
           homeX: def.spawnPos.x,
           homeY: def.spawnPos.y,
           patrolX: def.spawnPos.x,
           patrolY: def.spawnPos.y,
           patrolCd: 2,
+          patrolAngle: Math.random() * Math.PI * 2,
+          patrolDir: Math.random() > 0.5 ? 1 : -1,
           hp: def.hp,
           maxHp: def.hp,
           atk: def.atk,
           speed: def.speed,
           radius: def.radius,
-          drawH: def.drawH || 220,
+          drawH: def.drawH || 225,
           color: def.color,
           hitFlash: 0,
+          hurtTimer: 0,
           knockX: 0,
           knockY: 0,
           atkCd: 1.5,
           aggro: false,
           facing: -1,
-          phase: Math.random() * 6,
+          animPhase: Math.random() * 6,
+          state: 'patrol',
+          scaleX: 1,
+          scaleY: 1,
+          tiltAngle: 0,
+          alpha: 1,
+          afterimages: [],
+          bossProfile: bProf,
+          skillCd: 3.4,
+          skillCount: 0,
+          skillType: null,
+          skillPhase: 0,
+          skillTimer: 0,
+          skillData: null,
+          trailTimer: 0,
+          stepToggle: 0,
         });
       }
     }
@@ -850,6 +961,9 @@ export class TuTienOpenWorld {
           ? 1 + (Math.hypot(sx, sy) - CORE_WORLD_RADIUS) / 8000
           : 1;
 
+      const lProf = MOB_LOCOMOTION_PROFILES[typeId] || { group: 'leap', leapAmp: 13, dustColor: '#cbd5e1' };
+      const initZ = lProf.group === 'fly' ? (lProf.zMin + lProf.zMax) * 0.5 : 0;
+
       this.mobs.push({
         uid: `mob_${Date.now()}_${Math.random()}`,
         typeId,
@@ -858,11 +972,17 @@ export class TuTienOpenWorld {
         isBoss: false,
         x: sx,
         y: sy,
+        vx: 0,
+        vy: 0,
+        z: initZ,
+        vz: 0,
         homeX: sx,
         homeY: sy,
-        patrolX: sx + (Math.random() - 0.5) * 160,
+        patrolX: sx + (Math.random() - 0.5) * 180,
         patrolY: sy + (Math.random() - 0.5) * 160,
-        patrolCd: 1.5 + Math.random() * 3,
+        patrolCd: 1.2 + Math.random() * 2.6,
+        patrolAngle: Math.random() * Math.PI * 2,
+        patrolDir: Math.random() > 0.5 ? 1 : -1,
         hp: Math.round(def.hp * outerMult),
         maxHp: Math.round(def.hp * outerMult),
         atk: Math.round(def.atk * outerMult),
@@ -871,12 +991,28 @@ export class TuTienOpenWorld {
         drawH: def.drawH || 120,
         color: def.color,
         hitFlash: 0,
+        hurtTimer: 0,
         knockX: 0,
         knockY: 0,
-        atkCd: 1.2 + Math.random(),
+        atkCd: 1.1 + Math.random() * 0.9,
         aggro: false,
         facing: Math.random() > 0.5 ? 1 : -1,
-        phase: Math.random() * 6,
+        animPhase: Math.random() * Math.PI * 2,
+        state: 'patrol',
+        scaleX: 1,
+        scaleY: 1,
+        tiltAngle: 0,
+        alpha: 1,
+        afterimages: [],
+        locoGroup: lProf.group,
+        locoProfile: lProf,
+        windupTimer: 0,
+        lungeTimer: 0,
+        lungeDx: 0,
+        lungeDy: 0,
+        lungeDidHit: false,
+        trailTimer: Math.random() * 0.25,
+        stepToggle: 0,
       });
     }
   }
@@ -929,13 +1065,20 @@ export class TuTienOpenWorld {
       } else {
         this.clickTarget = null;
         if (this.pendingNpcTalkId) {
-          const npc = WORLD_NPCS.find((n) => n.id === this.pendingNpcTalkId);
+          const npc = this.npcs.find((n) => n.id === this.pendingNpcTalkId);
           this.pendingNpcTalkId = null;
           if (npc) this.onNpcInteract?.(npc);
         }
       }
     } else if (mx === 0 && my === 0 && this.autoQuestTarget) {
       const aq = this.autoQuestTarget;
+      if (aq.mode === 'npc' && aq.npcId) {
+        const liveNpc = this.npcs.find((n) => n.id === aq.npcId);
+        if (liveNpc) {
+          aq.x = liveNpc.x;
+          aq.y = liveNpc.y + 44;
+        }
+      }
       const dx = aq.x - p.x;
       const dy = aq.y - p.y;
       const d = Math.hypot(dx, dy);
@@ -948,7 +1091,7 @@ export class TuTienOpenWorld {
           this.triggerKhinhCong();
         }
       } else if (aq.mode === 'npc') {
-        const npc = WORLD_NPCS.find((n) => n.id === aq.npcId);
+        const npc = this.npcs.find((n) => n.id === aq.npcId);
         this.autoQuestTarget = null;
         if (npc) this.onNpcInteract?.(npc);
       } else {
@@ -1074,61 +1217,11 @@ export class TuTienOpenWorld {
       }
     }
 
-    // 2. Cập nhật Quái vật (đi tuần tra chậm quanh bãi, nhún chạy khi rượt, giật lùi khi trúng đòn)
-    const inSafeZone = getRegionAt(p.x, p.y).safeZone;
-    for (const m of this.mobs) {
-      if (m.hp <= 0) continue;
-      if (m.hitFlash > 0) m.hitFlash = Math.max(0, m.hitFlash - dt);
-      if (Math.abs(m.knockX) > 0.2 || Math.abs(m.knockY) > 0.2) {
-        m.x += m.knockX * dt * 10;
-        m.y += m.knockY * dt * 10;
-        m.knockX *= Math.pow(0.01, dt);
-        m.knockY *= Math.pow(0.01, dt);
-      }
-      const dist = Math.hypot(p.x - m.x, p.y - m.y);
-      if (!inSafeZone && (dist < (m.isBoss ? 500 : 340) || m.aggro)) {
-        m.aggro = true;
-        m.phase += dt * 7.5;
-        if (dist > m.radius + 54) {
-          const nx = (p.x - m.x) / Math.max(1, dist);
-          const ny = (p.y - m.y) / Math.max(1, dist);
-          m.x += nx * m.speed * dt;
-          m.y += ny * m.speed * dt;
-          m.facing = nx >= 0 ? 1 : -1;
-        } else {
-          m.atkCd -= dt;
-          if (m.atkCd <= 0) {
-            m.atkCd = m.isBoss ? 1.45 : 1.75;
-            const dmg = Math.max(25, Math.round(m.atk - p.def * 0.25));
-            p.hp = Math.max(0, p.hp - dmg);
-            this.spawnFloatText(p.x, p.y - 72, `-${dmg}`, '#f87171', 16);
-            if (p.hp <= 0) {
-              p.hp = p.maxHp;
-              p.mp = p.maxMp;
-              this.autoCombat = false;
-              this.teleportTo(0, 110, 'Hồi sinh Thanh Vân Trấn');
-              break;
-            }
-          }
-        }
-      } else {
-        // Tuần tra chậm quanh bãi sinh!
-        m.phase += dt * 3.0;
-        m.patrolCd -= dt;
-        const pdx = m.patrolX - m.x;
-        const pdy = m.patrolY - m.y;
-        const pd = Math.hypot(pdx, pdy);
-        if (pd > 12) {
-          m.x += (pdx / pd) * m.speed * 0.34 * dt;
-          m.y += (pdy / pd) * m.speed * 0.34 * dt;
-          m.facing = pdx >= 0 ? 1 : -1;
-        } else if (m.patrolCd <= 0) {
-          m.patrolCd = 2.2 + Math.random() * 3.2;
-          m.patrolX = m.homeX + (Math.random() - 0.5) * 200;
-          m.patrolY = m.homeY + (Math.random() - 0.5) * 160;
-        }
-      }
-    }
+    // 2. Cập nhật 6 NPC, 12 Loài Quái & 4 Đại Boss (chỉ mô phỏng chi tiết trong bán kính 1400px quanh camera để giữ 60 FPS!)
+    this.updateNpcs(dt);
+    this.updateMobsAndBosses(dt);
+    this.updateBossTelegraphs(dt);
+    this.updateEnemyProjectiles(dt);
 
     // 3. Hạt Tiên Nguyên hút về người
     for (let i = this.orbs.length - 1; i >= 0; i--) {
@@ -1197,6 +1290,1143 @@ export class TuTienOpenWorld {
     }
   }
 
+  // ==================== LIVING WORLD LOCOMOTION ENGINE (NPC + 12 QUÁI + 4 ĐẠI BOSS) ====================
+
+  damagePlayer(rawAtk, label = null, color = '#f87171') {
+    const p = this.player;
+    if (getRegionAt(p.x, p.y).safeZone) return false;
+    // Đang nhảy Khinh Công trên cao > 35px né được một phần đòn mặt đất!
+    const dmg = Math.max(25, Math.round(rawAtk - p.def * 0.25));
+    p.hp = Math.max(0, p.hp - dmg);
+    this.spawnFloatText(p.x, p.y - 74 - p.z, label ? `${label} -${dmg}` : `-${dmg}`, color, label ? 18 : 16);
+    if (p.hp <= 0) {
+      p.hp = p.maxHp;
+      p.mp = p.maxMp;
+      this.autoCombat = false;
+      this.bossTelegraphs = [];
+      this.enemyProjectiles = [];
+      this.teleportTo(0, 110, 'Hồi sinh Thanh Vân Trấn');
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * 6 NPC tại Thanh Vân Trấn tuần tra sống động quanh vị trí gốc (76–145px)
+   * & tự động dừng + quay mặt nhìn người chơi khi tiến lại <= 140px hoặc đang mở hộp thoại!
+   */
+  updateNpcs(dt) {
+    const p = this.player;
+    for (const npc of this.npcs) {
+      // Tối ưu 60 FPS: chỉ mô phỏng chi tiết NPC trong bán kính 1400px quanh camera
+      if (Math.hypot(npc.x - this.cam.x, npc.y - this.cam.y) > ACTIVE_SIM_RADIUS) continue;
+
+      const prof = npc.profile;
+      const distPlayer = Math.hypot(p.x - npc.x, p.y - npc.y);
+      const isInteracting = distPlayer <= 140 || this.activeDialogNpcId === npc.id;
+
+      // Hồi mượt scale về 1
+      npc.scaleX += (1 - npc.scaleX) * Math.min(1, dt * 8);
+      npc.scaleY += (1 - npc.scaleY) * Math.min(1, dt * 8);
+
+      if (isInteracting) {
+        npc.vx = 0;
+        npc.vy = 0;
+        npc.state = 'idle';
+        npc.facing = p.x >= npc.x ? 1 : -1;
+        npc.tiltAngle += (0 - npc.tiltAngle) * Math.min(1, dt * 10);
+        npc.animPhase += dt * 2.5;
+        if (prof.style === 'float' || prof.style === 'glide') {
+          npc.z = (prof.zBase || 12) + Math.sin(npc.animPhase) * (prof.zAmp || 5);
+        } else {
+          npc.z += (0 - npc.z) * Math.min(1, dt * 10);
+        }
+        npc.scaleY = 1 + Math.sin(npc.animPhase) * 0.016;
+        continue;
+      }
+
+      // Chuyển động đặc trưng cho từng NPC
+      npc.fxTimer -= dt;
+      if (prof.style === 'float') {
+        // Tiên Dược Sư: bay lướt nhẹ quanh Hồ Sen / Lò Luyện Đan kèm đom đóm xanh!
+        npc.animPhase += dt * 2.8;
+        npc.z = prof.zBase + Math.sin(npc.animPhase) * prof.zAmp;
+        const dx = npc.targetX - npc.x;
+        const dy = npc.targetY - npc.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 10) {
+          npc.state = 'patrol';
+          npc.vx = (dx / d) * prof.speed;
+          npc.vy = (dy / d) * prof.speed;
+          npc.x += npc.vx * dt;
+          npc.y += npc.vy * dt;
+          if (Math.abs(npc.vx) > 2) npc.facing = npc.vx >= 0 ? 1 : -1;
+          npc.tiltAngle += (clamp(npc.vx / 260, -0.1, 0.1) - npc.tiltAngle) * Math.min(1, dt * 6);
+        } else {
+          npc.vx = 0;
+          npc.vy = 0;
+          npc.state = 'idle';
+          npc.pauseTimer -= dt;
+          npc.tiltAngle += (0 - npc.tiltAngle) * Math.min(1, dt * 6);
+          if (npc.pauseTimer <= 0) {
+            const ang = Math.random() * Math.PI * 2;
+            const rad = 45 + Math.random() * (prof.patrolRadius - 45);
+            npc.targetX = npc.homeX + Math.cos(ang) * rad;
+            npc.targetY = npc.homeY + Math.sin(ang) * rad * 0.72;
+            npc.pauseTimer = 1.4 + Math.random() * 1.8;
+          }
+        }
+        if (npc.fxTimer <= 0) {
+          npc.fxTimer = 0.28 + Math.random() * 0.22;
+          this.spawnParticles(npc.x + (Math.random() - 0.5) * 34, npc.y - npc.z - 22, 1, {
+            color: prof.particleColor || '#4ade80',
+            minSpd: 8,
+            maxSpd: 26,
+            minSize: 2,
+            maxSize: 3.8,
+            minLife: 0.5,
+            maxLife: 0.95,
+          });
+        }
+      } else if (prof.style === 'glide') {
+        // Hắc Thị Thương Nhân: lướt chậm ma mị tỏa ánh đèn tím ấm!
+        npc.animPhase += dt * 2.1;
+        npc.z = prof.zBase + Math.sin(npc.animPhase) * prof.zAmp;
+        const dx = npc.targetX - npc.x;
+        const dy = npc.targetY - npc.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 10) {
+          npc.state = 'patrol';
+          npc.vx = (dx / d) * prof.speed;
+          npc.vy = (dy / d) * prof.speed;
+          npc.x += npc.vx * dt;
+          npc.y += npc.vy * dt;
+          if (Math.abs(npc.vx) > 2) npc.facing = npc.vx >= 0 ? 1 : -1;
+          npc.tiltAngle += (clamp(npc.vx / 320, -0.08, 0.08) - npc.tiltAngle) * Math.min(1, dt * 5);
+        } else {
+          npc.vx = 0;
+          npc.vy = 0;
+          npc.state = 'idle';
+          npc.pauseTimer -= dt;
+          npc.tiltAngle += (0 - npc.tiltAngle) * Math.min(1, dt * 6);
+          if (npc.pauseTimer <= 0) {
+            const ang = Math.random() * Math.PI * 2;
+            const rad = 40 + Math.random() * (prof.patrolRadius - 40);
+            npc.targetX = npc.homeX + Math.cos(ang) * rad;
+            npc.targetY = npc.homeY + Math.sin(ang) * rad * 0.72;
+            npc.pauseTimer = 2.2 + Math.random() * 2.5;
+          }
+        }
+        if (npc.fxTimer <= 0) {
+          npc.fxTimer = 0.35 + Math.random() * 0.25;
+          this.spawnParticles(npc.x + (Math.random() - 0.5) * 28, npc.y - npc.z - 14, 1, {
+            color: '#c084fc',
+            minSpd: 6,
+            maxSpd: 22,
+            minSize: 2,
+            maxSize: 3.6,
+            minLife: 0.45,
+            maxLife: 0.85,
+          });
+        }
+      } else if (prof.style === 'hop') {
+        // Linh Thú Sư Tiểu Thanh: chạy nhảy tung tăng nhẹ quanh khu Cây Đào!
+        const dx = npc.targetX - npc.x;
+        const dy = npc.targetY - npc.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 10) {
+          npc.state = 'patrol';
+          npc.animPhase += dt * 9.2;
+          npc.vx = (dx / d) * prof.speed;
+          npc.vy = (dy / d) * prof.speed;
+          npc.x += npc.vx * dt;
+          npc.y += npc.vy * dt;
+          if (Math.abs(npc.vx) > 2) npc.facing = npc.vx >= 0 ? 1 : -1;
+          const hopSin = Math.abs(Math.sin(npc.animPhase));
+          npc.z = hopSin * prof.hopAmp;
+          npc.scaleX = 1 + (0.5 - hopSin) * 0.08;
+          npc.scaleY = 1 + (hopSin - 0.5) * 0.09;
+          npc.tiltAngle = clamp(npc.vx / 380, -0.09, 0.09);
+          const halfStep = Math.floor(npc.animPhase / Math.PI);
+          if (halfStep !== npc.stepToggle) {
+            npc.stepToggle = halfStep;
+            this.spawnParticles(npc.x, npc.y + 2, 2, {
+              color: '#f9a8d4',
+              minSpd: 14,
+              maxSpd: 44,
+              minSize: 2,
+              maxSize: 3.5,
+              minLife: 0.25,
+              maxLife: 0.45,
+            });
+          }
+        } else {
+          npc.vx = 0;
+          npc.vy = 0;
+          npc.state = 'idle';
+          npc.animPhase += dt * 3.0;
+          npc.z += (0 - npc.z) * Math.min(1, dt * 10);
+          npc.scaleY = 1 + Math.sin(npc.animPhase) * 0.02;
+          npc.tiltAngle += (0 - npc.tiltAngle) * Math.min(1, dt * 8);
+          npc.pauseTimer -= dt;
+          if (npc.pauseTimer <= 0) {
+            const ang = Math.random() * Math.PI * 2;
+            const rad = 50 + Math.random() * (prof.patrolRadius - 50);
+            npc.targetX = npc.homeX + Math.cos(ang) * rad;
+            npc.targetY = npc.homeY + Math.sin(ang) * rad * 0.72;
+            npc.pauseTimer = prof.pauseMin + Math.random() * (prof.pauseMax - prof.pauseMin);
+          }
+        }
+      } else if (prof.style === 'forge') {
+        // Thần Tượng Luyện Khí: đứng nhún nhịp rèn khí cạnh khu rèn, định kỳ bắn tia lửa rèn nhỏ!
+        const dx = npc.targetX - npc.x;
+        const dy = npc.targetY - npc.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 10) {
+          npc.state = 'patrol';
+          npc.animPhase += dt * 5.2;
+          npc.vx = (dx / d) * prof.speed;
+          npc.vy = (dy / d) * prof.speed;
+          npc.x += npc.vx * dt;
+          npc.y += npc.vy * dt;
+          if (Math.abs(npc.vx) > 2) npc.facing = npc.vx >= 0 ? 1 : -1;
+          npc.z = Math.abs(Math.sin(npc.animPhase)) * 3.5;
+          npc.tiltAngle = Math.sin(npc.animPhase) * 0.04;
+        } else {
+          npc.vx = 0;
+          npc.vy = 0;
+          npc.state = 'idle';
+          npc.z = 0;
+          npc.animPhase += dt * 5.5;
+          const strike = Math.sin(npc.animPhase);
+          npc.scaleY = 1 - Math.max(0, strike) * 0.045;
+          npc.scaleX = 1 + Math.max(0, strike) * 0.035;
+          npc.tiltAngle = Math.max(0, strike) * 0.06 * npc.facing;
+          if (npc.fxTimer <= 0) {
+            npc.fxTimer = 0.85 + Math.random() * 0.75;
+            this.spawnParticles(npc.x + npc.facing * 26, npc.y - 46, 5, {
+              color: '#fb923c',
+              minSpd: 35,
+              maxSpd: 115,
+              minSize: 1.8,
+              maxSize: 3.4,
+              minLife: 0.25,
+              maxLife: 0.55,
+            });
+          }
+          npc.pauseTimer -= dt;
+          if (npc.pauseTimer <= 0) {
+            const ang = Math.random() * Math.PI * 2;
+            const rad = 28 + Math.random() * (prof.patrolRadius - 28);
+            npc.targetX = npc.homeX + Math.cos(ang) * rad;
+            npc.targetY = npc.homeY + Math.sin(ang) * rad * 0.72;
+            npc.pauseTimer = prof.pauseMin + Math.random() * (prof.pauseMax - prof.pauseMin);
+          }
+        }
+      } else {
+        // Thái Ất Chân Nhân & Trưởng Lão Trấn Ma: thong thả đi dạo bước chậm, đứng nghỉ 3–5s rồi đi tiếp
+        const dx = npc.targetX - npc.x;
+        const dy = npc.targetY - npc.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 10) {
+          npc.state = 'patrol';
+          npc.animPhase += dt * 5.6;
+          npc.vx = (dx / d) * prof.speed;
+          npc.vy = (dy / d) * prof.speed;
+          npc.x += npc.vx * dt;
+          npc.y += npc.vy * dt;
+          if (Math.abs(npc.vx) > 2) npc.facing = npc.vx >= 0 ? 1 : -1;
+          npc.z = Math.abs(Math.sin(npc.animPhase)) * 4.5;
+          npc.tiltAngle = clamp(npc.vx / 480, -0.05, 0.05);
+        } else {
+          npc.vx = 0;
+          npc.vy = 0;
+          npc.state = 'idle';
+          npc.animPhase += dt * 2.4;
+          npc.z += (0 - npc.z) * Math.min(1, dt * 10);
+          npc.scaleY = 1 + Math.sin(npc.animPhase) * 0.018;
+          npc.tiltAngle += (0 - npc.tiltAngle) * Math.min(1, dt * 8);
+          npc.pauseTimer -= dt;
+          if (npc.pauseTimer <= 0) {
+            const ang = Math.random() * Math.PI * 2;
+            const rad = 42 + Math.random() * (prof.patrolRadius - 42);
+            npc.targetX = npc.homeX + Math.cos(ang) * rad;
+            npc.targetY = npc.homeY + Math.sin(ang) * rad * 0.72;
+            npc.pauseTimer = prof.pauseMin + Math.random() * (prof.pauseMax - prof.pauseMin);
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Cập nhật 12 loài Quái vật (3 nhóm Bay / Phóng / Dậm Nặng) & 4 Đại Boss Dã Ngoại
+   * Culling bán kính 1400px quanh camera để giữ ổn định 60 FPS!
+   */
+  updateMobsAndBosses(dt) {
+    const p = this.player;
+    const inSafeZone = getRegionAt(p.x, p.y).safeZone;
+
+    for (const m of this.mobs) {
+      if (m.hp <= 0) continue;
+
+      // Culling 1400px quanh camera (giảm tải tuyệt đối cho thực thể xa!)
+      if (Math.hypot(m.x - this.cam.x, m.y - this.cam.y) > ACTIVE_SIM_RADIUS) continue;
+
+      if (m.hitFlash > 0) m.hitFlash = Math.max(0, m.hitFlash - dt);
+      if (m.hurtTimer > 0) m.hurtTimer = Math.max(0, m.hurtTimer - dt);
+
+      // Decay afterimages (nếu Boss đang có tàn ảnh)
+      if (m.afterimages && m.afterimages.length > 0) {
+        for (const ai of m.afterimages) ai.alpha -= dt * 2.3;
+        m.afterimages = m.afterimages.filter((ai) => ai.alpha > 0.04);
+      }
+
+      // Knockback giật lùi theo hướng đòn đánh của người chơi
+      if (Math.abs(m.knockX) > 0.2 || Math.abs(m.knockY) > 0.2) {
+        m.x += m.knockX * dt * 11;
+        m.y += m.knockY * dt * 11;
+        m.knockX *= Math.pow(0.008, dt);
+        m.knockY *= Math.pow(0.008, dt);
+      }
+
+      // Hồi mượt scaleX/scaleY về 1
+      m.scaleX += (1 - m.scaleX) * Math.min(1, dt * 9);
+      m.scaleY += (1 - m.scaleY) * Math.min(1, dt * 9);
+
+      if (m.isBoss) {
+        this.updateBossAI(m, dt, inSafeZone);
+      } else {
+        this.updateSingleMob(m, dt, inSafeZone);
+      }
+    }
+  }
+
+  updateSingleMob(m, dt, inSafeZone) {
+    const p = this.player;
+    const prof = m.locoProfile || { group: 'leap', leapAmp: 13, dustColor: '#cbd5e1' };
+    const dist = Math.hypot(p.x - m.x, p.y - m.y);
+    const aggroRange = prof.group === 'fly' ? 370 : 335;
+
+    // 1. Đang bị đánh bật nhẹ lên trục Z (`hurt`)
+    if (m.hurtTimer > 0 && prof.group !== 'fly') {
+      m.z = Math.max(0, m.z + m.vz * dt);
+      m.vz -= 1150 * dt;
+      if (m.z <= 0) {
+        m.z = 0;
+        m.vz = 0;
+      }
+    }
+
+    // 2. Nhóm Phóng & Nhảy Vồ đang trong pha nhún lấy đà (`windup` 0.25s) hoặc lao vồ (`leap`)!
+    if (m.state === 'windup') {
+      m.windupTimer -= dt;
+      m.vx = 0;
+      m.vy = 0;
+      m.z = Math.max(0, m.z - dt * 120);
+      m.scaleX = 1.22;
+      m.scaleY = 0.78;
+      const dx = p.x - m.x;
+      const dy = p.y - m.y;
+      const d = Math.max(1, Math.hypot(dx, dy));
+      m.lungeDx = dx / d;
+      m.lungeDy = dy / d;
+      m.facing = dx >= 0 ? 1 : -1;
+      m.tiltAngle = -0.14 * m.facing;
+      if (m.windupTimer <= 0) {
+        m.state = 'leap';
+        m.lungeTimer = 0.34;
+        m.lungeDidHit = false;
+        m.vz = 260;
+        m.scaleX = 0.86;
+        m.scaleY = 1.18;
+        this.spawnParticles(m.x, m.y + 2, 5, { color: prof.dustColor || '#a7f3d0', minSpd: 35, maxSpd: 95, minSize: 2.2, maxSize: 4.5 });
+      }
+      return;
+    }
+
+    if (m.state === 'leap') {
+      m.lungeTimer -= dt;
+      m.vx = m.lungeDx * m.speed * 2.85;
+      m.vy = m.lungeDy * m.speed * 2.85;
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      m.z = Math.max(0, m.z + m.vz * dt);
+      m.vz -= 1420 * dt;
+      m.tiltAngle = clamp(m.vx / 260, -0.22, 0.22);
+      if (!m.lungeDidHit && Math.hypot(p.x - m.x, p.y - m.y) <= m.radius + 54) {
+        m.lungeDidHit = true;
+        this.damagePlayer(m.atk * 1.15);
+      }
+      if (m.lungeTimer <= 0) {
+        m.state = 'chase';
+        m.z = 0;
+        m.vz = 0;
+        m.atkCd = 1.65;
+        m.scaleX = 1.16;
+        m.scaleY = 0.86;
+        this.spawnParticles(m.x, m.y + 2, 4, { color: prof.dustColor || '#e2e8f0', minSpd: 25, maxSpd: 75 });
+      }
+      return;
+    }
+
+    // 3. Trạng thái đuổi đánh (`chase`) hoặc tuần tra (`patrol`)
+    const shouldChase = !inSafeZone && (dist < aggroRange || m.aggro);
+    if (inSafeZone) m.aggro = false;
+
+    if (shouldChase) {
+      m.aggro = true;
+      m.state = 'chase';
+      const nx = (p.x - m.x) / Math.max(1, dist);
+      const ny = (p.y - m.y) / Math.max(1, dist);
+      m.facing = nx >= 0 ? 1 : -1;
+
+      if (prof.group === 'fly') {
+        // Nhóm Bay Lượn: luôn bay z=18..34px, giữ khoảng cách trung bình & bắn đạn phép từ trên không!
+        m.animPhase += dt * 4.8;
+        const targetZ = (prof.zMin + prof.zMax) * 0.5 + Math.sin(m.animPhase) * ((prof.zMax - prof.zMin) * 0.5);
+        m.z += (targetZ - m.z) * Math.min(1, dt * 8);
+
+        if (dist > 185) {
+          m.vx = nx * m.speed;
+          m.vy = ny * m.speed;
+          m.x += m.vx * dt;
+          m.y += m.vy * dt;
+        } else {
+          // Lượn nghiêng quanh mục tiêu khi bắn phép
+          m.vx = -ny * m.speed * 0.45;
+          m.vy = nx * m.speed * 0.45;
+          m.x += m.vx * dt;
+          m.y += m.vy * dt;
+        }
+        m.tiltAngle += (clamp(m.vx / 280, -0.16, 0.16) - m.tiltAngle) * Math.min(1, dt * 7);
+
+        m.trailTimer -= dt;
+        if (m.trailTimer <= 0) {
+          m.trailTimer = 0.14;
+          this.spawnParticles(m.x - m.facing * 10, m.y - m.z - 22, 1, {
+            color: prof.trailColor,
+            minSpd: 10,
+            maxSpd: 35,
+            minSize: 2.2,
+            maxSize: 4.2,
+            minLife: 0.25,
+            maxLife: 0.5,
+          });
+        }
+
+        m.atkCd -= dt;
+        if (m.atkCd <= 0 && dist <= 280) {
+          m.atkCd = 1.95;
+          m.state = 'attack';
+          m.tiltAngle = 0.18 * m.facing;
+          this.enemyProjectiles.push({
+            x: m.x,
+            y: m.y,
+            z: m.z + 28,
+            vx: nx * 360,
+            vy: ny * 360,
+            radius: 14,
+            dmg: m.atk,
+            color: prof.projColor || m.color,
+            life: 0,
+            maxLife: 1.5,
+            kind: 'orb',
+          });
+        }
+      } else if (prof.group === 'leap') {
+        // Nhóm Chạy Phóng & Nhảy Vồ: chạy bật nhịp + windup 0.25s rồi lunge!
+        if (dist > m.radius + 95) {
+          m.animPhase += dt * 10.5;
+          m.vx = nx * m.speed * 1.08;
+          m.vy = ny * m.speed * 1.08;
+          m.x += m.vx * dt;
+          m.y += m.vy * dt;
+          const hop = Math.abs(Math.sin(m.animPhase));
+          if (m.hurtTimer <= 0) m.z = hop * prof.leapAmp;
+          m.scaleX = 1 + (0.5 - hop) * 0.12;
+          m.scaleY = 1 + (hop - 0.5) * 0.13;
+          m.tiltAngle = clamp(m.vx / 340, -0.14, 0.14);
+
+          const stepIdx = Math.floor(m.animPhase / Math.PI);
+          if (stepIdx !== m.stepToggle) {
+            m.stepToggle = stepIdx;
+            this.spawnParticles(m.x - m.facing * 8, m.y + 2, 2, {
+              color: prof.dustColor || '#86efac',
+              minSpd: 18,
+              maxSpd: 52,
+              minSize: 2,
+              maxSize: 3.8,
+            });
+          }
+        } else {
+          m.vx = 0;
+          m.vy = 0;
+          m.atkCd -= dt;
+          if (m.atkCd <= 0) {
+            // Bắt đầu pha nhún lấy đà 0.25s rồi nhảy vồ!
+            m.state = 'windup';
+            m.windupTimer = 0.25;
+          }
+        }
+      } else {
+        // Nhóm Dậm Bước Nặng: bước đi chậm rãi, lắc thân nặng, nhả 2–3 hạt bụi đá mỗi nhịp bước!
+        if (dist > m.radius + 58) {
+          m.animPhase += dt * 4.8;
+          m.vx = nx * m.speed * 0.88;
+          m.vy = ny * m.speed * 0.88;
+          m.x += m.vx * dt;
+          m.y += m.vy * dt;
+          const sway = Math.sin(m.animPhase);
+          m.tiltAngle = sway * 0.095;
+          if (m.hurtTimer <= 0) m.z = Math.abs(sway) * 4.5;
+          const stepIdx = Math.floor(m.animPhase / Math.PI);
+          if (stepIdx !== m.stepToggle) {
+            m.stepToggle = stepIdx;
+            m.scaleX = 1.08;
+            m.scaleY = 0.93;
+            this.spawnParticles(m.x, m.y + 3, 3, {
+              color: prof.dustColor || '#cbd5e1',
+              minSpd: 18,
+              maxSpd: 55,
+              minSize: 2.5,
+              maxSize: 5,
+            });
+          }
+        } else {
+          m.vx = 0;
+          m.vy = 0;
+          m.tiltAngle += (0 - m.tiltAngle) * Math.min(1, dt * 8);
+          m.atkCd -= dt;
+          if (m.atkCd <= 0) {
+            m.atkCd = 1.95;
+            m.state = 'attack';
+            m.scaleX = 1.15;
+            m.scaleY = 0.86;
+            this.spawnParticles(m.x, m.y + 2, 6, { color: prof.dustColor || '#cbd5e1', minSpd: 35, maxSpd: 95 });
+            this.damagePlayer(m.atk);
+          }
+        }
+      }
+    } else {
+      // Tuần tra quanh bãi sinh
+      m.state = 'patrol';
+      if (prof.group === 'fly') {
+        // Bay lượn vòng cung mượt quanh home
+        m.animPhase += dt * 3.4;
+        m.patrolAngle += dt * 0.65 * m.patrolDir;
+        const tx = m.homeX + Math.cos(m.patrolAngle) * 145;
+        const ty = m.homeY + Math.sin(m.patrolAngle) * 95;
+        const dx = tx - m.x;
+        const dy = ty - m.y;
+        const d = Math.max(1, Math.hypot(dx, dy));
+        m.vx = (dx / d) * m.speed * 0.52;
+        m.vy = (dy / d) * m.speed * 0.52;
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+        if (Math.abs(m.vx) > 2) m.facing = m.vx >= 0 ? 1 : -1;
+        m.z = (prof.zMin + prof.zMax) * 0.5 + Math.sin(m.animPhase) * ((prof.zMax - prof.zMin) * 0.5);
+        m.tiltAngle = clamp(m.vx / 260, -0.14, 0.14);
+        m.trailTimer -= dt;
+        if (m.trailTimer <= 0) {
+          m.trailTimer = 0.24;
+          this.spawnParticles(m.x, m.y - m.z - 20, 1, {
+            color: prof.trailColor,
+            minSpd: 8,
+            maxSpd: 26,
+            minSize: 2,
+            maxSize: 3.6,
+          });
+        }
+      } else {
+        m.patrolCd -= dt;
+        const pdx = m.patrolX - m.x;
+        const pdy = m.patrolY - m.y;
+        const pd = Math.hypot(pdx, pdy);
+        if (pd > 12) {
+          const spd = m.speed * (prof.group === 'heavy' ? 0.28 : 0.42);
+          m.vx = (pdx / pd) * spd;
+          m.vy = (pdy / pd) * spd;
+          m.x += m.vx * dt;
+          m.y += m.vy * dt;
+          if (Math.abs(m.vx) > 2) m.facing = m.vx >= 0 ? 1 : -1;
+          if (prof.group === 'leap') {
+            m.animPhase += dt * 7.2;
+            const hop = Math.abs(Math.sin(m.animPhase));
+            if (m.hurtTimer <= 0) m.z = hop * (prof.leapAmp * 0.72);
+            m.scaleX = 1 + (0.5 - hop) * 0.08;
+            m.scaleY = 1 + (hop - 0.5) * 0.09;
+            m.tiltAngle = clamp(m.vx / 340, -0.1, 0.1);
+            const stepIdx = Math.floor(m.animPhase / Math.PI);
+            if (stepIdx !== m.stepToggle) {
+              m.stepToggle = stepIdx;
+              this.spawnParticles(m.x, m.y + 2, 2, { color: prof.dustColor || '#86efac', minSpd: 12, maxSpd: 36 });
+            }
+          } else {
+            m.animPhase += dt * 3.4;
+            const sway = Math.sin(m.animPhase);
+            m.tiltAngle = sway * 0.075;
+            if (m.hurtTimer <= 0) m.z = Math.abs(sway) * 3.2;
+            const stepIdx = Math.floor(m.animPhase / Math.PI);
+            if (stepIdx !== m.stepToggle) {
+              m.stepToggle = stepIdx;
+              this.spawnParticles(m.x, m.y + 3, 2, { color: prof.dustColor || '#cbd5e1', minSpd: 14, maxSpd: 40 });
+            }
+          }
+        } else {
+          m.vx = 0;
+          m.vy = 0;
+          m.state = 'idle';
+          m.tiltAngle += (0 - m.tiltAngle) * Math.min(1, dt * 6);
+          if (m.hurtTimer <= 0) m.z += (0 - m.z) * Math.min(1, dt * 8);
+          if (m.patrolCd <= 0) {
+            m.patrolCd = 2.0 + Math.random() * 2.8;
+            m.patrolX = m.homeX + (Math.random() - 0.5) * 220;
+            m.patrolY = m.homeY + (Math.random() - 0.5) * 180;
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * 4 ĐẠI BOSS DÃ NGOẠI VỚI TUYỆT KỸ NHẢY / BAY / THUẤN DI / ĐẬP ĐẤT HOÀNH TRÁNG!
+   */
+  updateBossAI(m, dt, inSafeZone) {
+    const p = this.player;
+    const prof = m.bossProfile || { style: 'blood_emperor', zBase: 0, zAmp: 0, trailColor: '#ef4444', skillInterval: 7.5 };
+    const dist = Math.hypot(p.x - m.x, p.y - m.y);
+
+    // 1. Hiệu ứng môi trường thụ động của từng Đại Boss
+    m.trailTimer -= dt;
+    if (prof.style === 'fox_empress' && m.trailTimer <= 0) {
+      // Đào Hoa Mị Hậu thả cánh hoa đào liên tục!
+      m.trailTimer = 0.14;
+      this.spawnParticles(m.x + (Math.random() - 0.5) * 44, m.y - m.z - 40, 2, {
+        color: '#f9a8d4',
+        minSpd: 14,
+        maxSpd: 48,
+        minSize: 3,
+        maxSize: 5.2,
+        minLife: 0.45,
+        maxLife: 0.9,
+      });
+    } else if (prof.style === 'thunder_roc' && m.trailTimer <= 0) {
+      // Vân Hải Lôi Bằng Vương vỗ cánh giật tia sét quanh thân!
+      m.trailTimer = 0.16;
+      this.spawnParticles(m.x + (Math.random() - 0.5) * 70, m.y - m.z - 55, 2, {
+        color: '#38bdf8',
+        minSpd: 40,
+        maxSpd: 120,
+        minSize: 2,
+        maxSize: 4,
+        minLife: 0.18,
+        maxLife: 0.36,
+      });
+    }
+
+    // 2. Nếu Boss đang thi triển Tuyệt Kỹ đặc trưng
+    if (m.skillType) {
+      m.skillTimer += dt;
+      if (m.skillType === 'petal_blink') {
+        // ĐÀO HOA MỊ HẬU: Thuấn Di Cánh Hoa -> tan biến trong lốc hoa hồng -> hiện ra vị trí khác bắn vòng hoa lửa 8 hướng!
+        if (m.skillPhase === 0) {
+          m.state = 'windup';
+          m.alpha = clamp(1 - m.skillTimer / 0.55, 0.08, 1);
+          m.z = 32 + m.skillTimer * 28;
+          m.tiltAngle = Math.sin(m.skillTimer * 26) * 0.16;
+          if (Math.random() < 0.55) {
+            this.spawnParticles(m.x, m.y - m.z - 35, 3, { color: '#f472b6', minSpd: 55, maxSpd: 170, maxSize: 5.5 });
+          }
+          if (m.skillTimer >= 0.55) {
+            const ang = Math.random() * Math.PI * 2;
+            m.x = p.x + Math.cos(ang) * 265;
+            m.y = p.y + Math.sin(ang) * 205;
+            m.facing = p.x >= m.x ? 1 : -1;
+            m.alpha = 1;
+            m.skillPhase = 1;
+            m.skillTimer = 0;
+            m.state = 'attack';
+            this.shockwaves.push({ x: m.x, y: m.y, r: 14, maxR: 135, color: '#f472b6', life: 0, maxLife: 0.48 });
+            this.spawnParticles(m.x, m.y - m.z - 30, 22, { color: '#f9a8d4', minSpd: 75, maxSpd: 230, maxSize: 5.5 });
+            this.spawnFloatText(m.x, m.y - m.z - m.drawH, '🌸 THUẤN DI CÁNH HOA!', '#f9a8d4', 18);
+            // Bắn vòng hoa lửa 8 hướng!
+            for (let i = 0; i < 8; i++) {
+              const pa = (i * Math.PI) / 4;
+              this.enemyProjectiles.push({
+                x: m.x,
+                y: m.y,
+                z: m.z + 32,
+                vx: Math.cos(pa) * 330,
+                vy: Math.sin(pa) * 330,
+                radius: 17,
+                dmg: m.atk * 1.15,
+                color: '#fb7185',
+                life: 0,
+                maxLife: 1.75,
+                kind: 'petal_fire',
+              });
+            }
+          }
+        } else if (m.skillTimer >= 0.55) {
+          m.skillType = null;
+          m.skillCd = prof.skillInterval;
+          m.alpha = 1;
+          m.tiltAngle = 0;
+        }
+        return;
+      }
+
+      if (m.skillType === 'phantom_dash') {
+        // CỔ KIẾM MA TÔN — Chiêu 1: Lướt Trảm Tàn Ảnh (lao nhanh để lại 4 bóng mờ xanh ngọc)!
+        const sd = m.skillData;
+        if (m.skillPhase === 0) {
+          m.state = 'windup';
+          m.scaleX = 1.14;
+          m.scaleY = 0.88;
+          m.tiltAngle = -0.15 * m.facing;
+          if (m.skillTimer >= 0.48) {
+            m.skillPhase = 1;
+            m.skillTimer = 0;
+            m.state = 'leap';
+            this.spawnFloatText(m.x, m.y - m.drawH, '⚔️ LƯỚT TRẢM TÀN ẢNH!', '#5eead4', 18);
+          }
+        } else if (m.skillPhase === 1) {
+          const t = clamp(m.skillTimer / 0.36, 0, 1);
+          m.x = sd.startX + (sd.endX - sd.startX) * t;
+          m.y = sd.startY + (sd.endY - sd.startY) * t;
+          m.z = Math.sin(t * Math.PI) * 26;
+          m.tiltAngle = 0.22 * m.facing;
+          m.afterimages.push({ x: m.x, y: m.y, z: m.z, facing: m.facing, alpha: 0.72, tint: '#2dd4bf' });
+          if (m.afterimages.length > 4) m.afterimages.shift();
+          if (!sd.hit && Math.hypot(p.x - m.x, p.y - m.y) <= m.radius + 72) {
+            sd.hit = true;
+            this.damagePlayer(m.atk * 1.45, 'Lướt Trảm', '#2dd4bf');
+            this.shakeMag = Math.max(this.shakeMag, 8);
+            this.shakeTime = Math.max(this.shakeTime, 0.2);
+          }
+          if (t >= 1) {
+            m.z = 4;
+            m.tiltAngle = 0;
+            this.shockwaves.push({ x: m.x, y: m.y, r: 12, maxR: 120, color: '#2dd4bf', life: 0, maxLife: 0.4 });
+            m.skillType = null;
+            m.skillCd = prof.skillInterval;
+          }
+        }
+        return;
+      }
+
+      if (m.skillType === 'sword_rain') {
+        // CỔ KIẾM MA TÔN — Chiêu 2: Bật Nhảy Cắm Kiếm gọi mưa kiếm cổ!
+        if (m.skillPhase === 0) {
+          m.state = 'leap';
+          const t = clamp(m.skillTimer / 0.65, 0, 1);
+          m.z = Math.sin(t * Math.PI) * 98;
+          m.scaleX = t < 0.5 ? 0.9 : 1.15;
+          m.scaleY = t < 0.5 ? 1.12 : 0.86;
+          if (t >= 1) {
+            m.z = 4;
+            m.skillPhase = 1;
+            m.skillTimer = 0;
+            this.shockwaves.push({ x: m.x, y: m.y, r: 16, maxR: 165, color: '#2dd4bf', life: 0, maxLife: 0.52 });
+            this.shakeMag = Math.max(this.shakeMag, 9);
+            this.shakeTime = Math.max(this.shakeTime, 0.25);
+            this.spawnFloatText(m.x, m.y - m.drawH, '🗡️ VẠN KIẾM TỀ PHÁT!', '#5eead4', 19);
+            // Gọi 5 vùng Mưa Kiếm Cổ quanh người chơi!
+            for (let i = 0; i < 5; i++) {
+              const ang = (i * Math.PI * 2) / 5 + Math.random() * 0.4;
+              const rad = i === 0 ? 0 : 90 + Math.random() * 95;
+              this.bossTelegraphs.push({
+                kind: 'sword_rain',
+                x: p.x + Math.cos(ang) * rad,
+                y: p.y + Math.sin(ang) * rad,
+                radius: 68,
+                elapsed: 0,
+                duration: 0.92 + i * 0.08,
+                color: '#2dd4bf',
+                dmg: m.atk * 1.25,
+              });
+            }
+          }
+        } else if (m.skillTimer >= 0.45) {
+          m.skillType = null;
+          m.skillCd = prof.skillInterval;
+        }
+        return;
+      }
+
+      if (m.skillType === 'thunder_dive') {
+        // VÂN HẢI LÔI BẰNG VƯƠNG: Bay vút lên z = 110px, hiện vệt đỏ dài trên mặt đất rồi lao vọt xé gió!
+        const sd = m.skillData;
+        if (m.skillPhase === 0) {
+          m.state = 'windup';
+          const t = clamp(m.skillTimer / 0.92, 0, 1);
+          m.z = 45 + t * 72; // Bay vút lên ~117px!
+          m.tiltAngle = -0.18 * m.facing;
+          if (m.skillTimer >= 0.92) {
+            m.skillPhase = 1;
+            m.skillTimer = 0;
+            m.state = 'leap';
+            this.spawnFloatText(m.x, m.y - m.z - m.drawH, '⚡ BỔ NHÀO SẤM SÉT!', '#38bdf8', 20);
+          }
+        } else if (m.skillPhase === 1) {
+          const t = clamp(m.skillTimer / 0.42, 0, 1);
+          m.x = sd.startX + (sd.endX - sd.startX) * t;
+          m.y = sd.startY + (sd.endY - sd.startY) * t;
+          m.z = 115 - Math.sin(t * Math.PI * 0.85) * 90;
+          m.tiltAngle = 0.28 * m.facing;
+          m.afterimages.push({ x: m.x, y: m.y, z: m.z, facing: m.facing, alpha: 0.72, tint: '#38bdf8' });
+          if (m.afterimages.length > 5) m.afterimages.shift();
+          this.spawnParticles(m.x, m.y - m.z - 20, 2, { color: '#7dd3fc', minSpd: 60, maxSpd: 180 });
+          if (!sd.hit && Math.hypot(p.x - m.x, p.y - m.y) <= 88) {
+            sd.hit = true;
+            this.damagePlayer(m.atk * 1.65, '⚡ Bổ Nhào', '#38bdf8');
+            this.shakeMag = Math.max(this.shakeMag, 12);
+            this.shakeTime = Math.max(this.shakeTime, 0.3);
+          }
+          if (t >= 1) {
+            m.z = 45;
+            m.tiltAngle = 0;
+            this.shockwaves.push({ x: m.x, y: m.y, r: 18, maxR: 160, color: '#38bdf8', life: 0, maxLife: 0.48 });
+            m.skillType = null;
+            m.skillCd = prof.skillInterval;
+          }
+        }
+        return;
+      }
+
+      if (m.skillType === 'blood_slam') {
+        // HUYẾT MA ĐẾ QUÂN: Ma Đế Giáng Thế — bật nhảy lên z = 120px, vòng tròn đỏ mở rộng 1.2s rồi đập mạnh tạo sóng xung kích đỏ + rung màn hình!
+        const sd = m.skillData;
+        if (m.skillPhase === 0) {
+          m.state = 'leap';
+          const t = clamp(m.skillTimer / 1.2, 0, 1);
+          // Bật lên nhanh tới z=120px, treo trên không rồi rơi sầm xuống ở cuối!
+          m.z = t < 0.75 ? Math.sin((t / 0.75) * Math.PI * 0.5) * 125 : (1 - (t - 0.75) / 0.25) * 125;
+          m.x += (sd.tx - m.x) * Math.min(1, dt * 3.8);
+          m.y += (sd.ty - m.y) * Math.min(1, dt * 3.8);
+          m.scaleX = t > 0.8 ? 0.88 : 1.05;
+          m.scaleY = t > 0.8 ? 1.15 : 0.96;
+          if (t >= 1) {
+            m.x = sd.tx;
+            m.y = sd.ty;
+            m.z = 0;
+            m.scaleX = 1.24;
+            m.scaleY = 0.76;
+            m.skillPhase = 1;
+            m.skillTimer = 0;
+            this.shockwaves.push({ x: m.x, y: m.y, r: 20, maxR: 235, color: '#ef4444', life: 0, maxLife: 0.65 });
+            this.shockwaves.push({ x: m.x, y: m.y, r: 12, maxR: 155, color: '#fde047', life: 0, maxLife: 0.5 });
+            this.spawnParticles(m.x, m.y, 38, { color: '#ef4444', minSpd: 90, maxSpd: 320, maxSize: 6 });
+            this.shakeMag = 16;
+            this.shakeTime = 0.45;
+            this.screenFlashColor = '#ef4444';
+            this.screenFlash = 0.24;
+            this.spawnFloatText(m.x, m.y - m.drawH, '🔥 MA ĐẾ GIÁNG THẾ!', '#f87171', 21);
+            if (Math.hypot(p.x - m.x, p.y - m.y) <= sd.radius) {
+              this.damagePlayer(m.atk * 1.9, '💥 Giáng Thế', '#ef4444');
+            }
+          }
+        } else if (m.skillTimer >= 0.45) {
+          m.skillType = null;
+          m.skillCd = prof.skillInterval;
+        }
+        return;
+      }
+    }
+
+    // 3. AI di chuyển & kích hoạt Tuyệt Kỹ khi thấy người chơi
+    if (!inSafeZone && (dist < 540 || m.aggro)) {
+      m.aggro = true;
+      m.state = 'chase';
+      const nx = (p.x - m.x) / Math.max(1, dist);
+      const ny = (p.y - m.y) / Math.max(1, dist);
+      m.facing = nx >= 0 ? 1 : -1;
+
+      m.skillCd -= dt;
+      if (m.skillCd <= 0 && dist < 480) {
+        this.startBossSignatureSkill(m, nx, ny);
+        return;
+      }
+
+      if (dist > m.radius + 64) {
+        m.vx = nx * m.speed;
+        m.vy = ny * m.speed;
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+        m.animPhase += dt * (prof.style === 'blood_emperor' ? 4.4 : 5.6);
+      } else {
+        m.vx = 0;
+        m.vy = 0;
+        m.animPhase += dt * 3.5;
+        m.atkCd -= dt;
+        if (m.atkCd <= 0) {
+          m.atkCd = 1.45;
+          m.state = 'attack';
+          m.scaleX = 1.12;
+          m.scaleY = 0.9;
+          this.damagePlayer(m.atk);
+        }
+      }
+
+      // Độ cao Z & độ nghiêng theo phong thái Boss
+      if (prof.style === 'fox_empress' || prof.style === 'thunder_roc') {
+        m.z = prof.zBase + Math.sin(m.animPhase) * prof.zAmp;
+        m.tiltAngle = clamp(m.vx / 280, -0.14, 0.14);
+      } else if (prof.style === 'blood_emperor') {
+        const sway = Math.sin(m.animPhase);
+        m.z = Math.abs(sway) * 4;
+        m.tiltAngle = sway * 0.08;
+        const stepIdx = Math.floor(m.animPhase / Math.PI);
+        if (Math.hypot(m.vx, m.vy) > 15 && stepIdx !== m.stepToggle) {
+          m.stepToggle = stepIdx;
+          this.spawnParticles(m.x, m.y + 4, 4, { color: '#ef4444', minSpd: 25, maxSpd: 75, maxSize: 5 });
+        }
+      } else {
+        // Cổ Kiếm Ma Tôn: bước tiến uy nghiêm
+        m.z = prof.zBase + Math.sin(m.animPhase) * prof.zAmp;
+        m.tiltAngle = clamp(m.vx / 420, -0.06, 0.06);
+      }
+    } else {
+      // Tuần tra quanh sào huyệt
+      m.aggro = false;
+      m.state = 'patrol';
+      m.animPhase += dt * 2.8;
+      if (prof.style === 'fox_empress' || prof.style === 'thunder_roc') {
+        m.patrolAngle += dt * 0.48 * m.patrolDir;
+        const tx = m.homeX + Math.cos(m.patrolAngle) * 160;
+        const ty = m.homeY + Math.sin(m.patrolAngle) * 110;
+        const dx = tx - m.x;
+        const dy = ty - m.y;
+        const d = Math.max(1, Math.hypot(dx, dy));
+        m.vx = (dx / d) * m.speed * 0.45;
+        m.vy = (dy / d) * m.speed * 0.45;
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+        m.facing = m.vx >= 0 ? 1 : -1;
+        m.z = prof.zBase + Math.sin(m.animPhase) * prof.zAmp;
+        m.tiltAngle = clamp(m.vx / 280, -0.12, 0.12);
+      } else {
+        m.patrolCd -= dt;
+        const pdx = m.patrolX - m.x;
+        const pdy = m.patrolY - m.y;
+        const pd = Math.hypot(pdx, pdy);
+        if (pd > 16) {
+          m.vx = (pdx / pd) * m.speed * 0.34;
+          m.vy = (pdy / pd) * m.speed * 0.34;
+          m.x += m.vx * dt;
+          m.y += m.vy * dt;
+          m.facing = m.vx >= 0 ? 1 : -1;
+          m.z = prof.zBase + Math.abs(Math.sin(m.animPhase)) * 3.5;
+          m.tiltAngle = Math.sin(m.animPhase) * 0.05;
+        } else {
+          m.vx = 0;
+          m.vy = 0;
+          m.tiltAngle += (0 - m.tiltAngle) * Math.min(1, dt * 6);
+          if (m.patrolCd <= 0) {
+            m.patrolCd = 2.6 + Math.random() * 2.5;
+            m.patrolX = m.homeX + (Math.random() - 0.5) * 200;
+            m.patrolY = m.homeY + (Math.random() - 0.5) * 160;
+          }
+        }
+      }
+    }
+  }
+
+  startBossSignatureSkill(m, nx, ny) {
+    const p = this.player;
+    const style = m.bossProfile?.style;
+    m.skillPhase = 0;
+    m.skillTimer = 0;
+    m.skillCount = (m.skillCount || 0) + 1;
+
+    if (style === 'fox_empress') {
+      m.skillType = 'petal_blink';
+      m.skillData = {};
+    } else if (style === 'sword_sovereign') {
+      if (m.skillCount % 2 === 1) {
+        const endX = p.x + nx * 170;
+        const endY = p.y + ny * 170;
+        m.skillType = 'phantom_dash';
+        m.skillData = { startX: m.x, startY: m.y, endX, endY, hit: false };
+        this.bossTelegraphs.push({
+          kind: 'line',
+          x1: m.x,
+          y1: m.y,
+          x2: endX,
+          y2: endY,
+          width: 72,
+          elapsed: 0,
+          duration: 0.48,
+          color: '#2dd4bf',
+          dmg: 0,
+        });
+      } else {
+        m.skillType = 'sword_rain';
+        m.skillData = {};
+      }
+    } else if (style === 'thunder_roc') {
+      const endX = p.x + nx * 240;
+      const endY = p.y + ny * 240;
+      m.skillType = 'thunder_dive';
+      m.skillData = { startX: m.x, startY: m.y, endX, endY, hit: false };
+      this.bossTelegraphs.push({
+        kind: 'line',
+        x1: m.x,
+        y1: m.y,
+        x2: endX,
+        y2: endY,
+        width: 96,
+        elapsed: 0,
+        duration: 0.92,
+        color: '#ef4444',
+        dmg: 0,
+      });
+    } else {
+      // Huyết Ma Đế Quân — Ma Đế Giáng Thế (vòng tròn đỏ mở rộng 1.2s dưới đất!)
+      const radius = 195;
+      m.skillType = 'blood_slam';
+      m.skillData = { tx: p.x, ty: p.y, radius };
+      this.bossTelegraphs.push({
+        kind: 'slam',
+        x: p.x,
+        y: p.y,
+        radius,
+        elapsed: 0,
+        duration: 1.2,
+        color: '#ef4444',
+        dmg: 0,
+      });
+    }
+  }
+
+  updateBossTelegraphs(dt) {
+    const p = this.player;
+    for (let i = this.bossTelegraphs.length - 1; i >= 0; i--) {
+      const tg = this.bossTelegraphs[i];
+      tg.elapsed += dt;
+      if (tg.elapsed >= tg.duration) {
+        if (tg.kind === 'sword_rain') {
+          this.shockwaves.push({ x: tg.x, y: tg.y, r: 8, maxR: tg.radius * 1.1, color: '#2dd4bf', life: 0, maxLife: 0.4 });
+          this.spawnParticles(tg.x, tg.y - 24, 14, { color: '#5eead4', minSpd: 50, maxSpd: 185 });
+          if (Math.hypot(p.x - tg.x, p.y - tg.y) <= tg.radius) {
+            this.damagePlayer(tg.dmg, '🗡️ Kiếm Vũ', '#2dd4bf');
+          }
+        }
+        this.bossTelegraphs.splice(i, 1);
+      }
+    }
+  }
+
+  updateEnemyProjectiles(dt) {
+    const p = this.player;
+    for (let i = this.enemyProjectiles.length - 1; i >= 0; i--) {
+      const pr = this.enemyProjectiles[i];
+      pr.life += dt;
+      pr.x += pr.vx * dt;
+      pr.y += pr.vy * dt;
+      if (Math.hypot(p.x - pr.x, p.y - pr.y) <= pr.radius + 30) {
+        this.spawnParticles(pr.x, pr.y - pr.z, 10, { color: pr.color, minSpd: 45, maxSpd: 140 });
+        this.damagePlayer(pr.dmg);
+        this.enemyProjectiles.splice(i, 1);
+        continue;
+      }
+      if (pr.life >= pr.maxLife) {
+        this.enemyProjectiles.splice(i, 1);
+      }
+    }
+  }
+
+  /**
+   * VẼ BÓNG ĐỔ ĐỘNG (CONTACT SHADOW) TẠI MẶT ĐẤT (x, y) — TỰ THU NHỎ & MỜ NHẸ KHI Z TĂNG!
+   */
+  drawEntityShadow(ctx, x, y, rx, ry, z = 0) {
+    const scale = clamp(1 - z / 220, 0.34, 1.0);
+    const alpha = clamp(0.42 - z / 420, 0.14, 0.42);
+    ctx.save();
+    ctx.fillStyle = `rgba(0, 0, 0, ${alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y + 2, rx * scale, ry * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  drawBossTelegraphs(ctx) {
+    if (this.bossTelegraphs.length === 0) return;
+    ctx.save();
+    for (const tg of this.bossTelegraphs) {
+      const progress = clamp(tg.elapsed / Math.max(0.01, tg.duration), 0, 1);
+      if (tg.kind === 'line') {
+        const dx = tg.x2 - tg.x1;
+        const dy = tg.y2 - tg.y1;
+        const len = Math.max(1, Math.hypot(dx, dy));
+        const ang = Math.atan2(dy, dx);
+        ctx.save();
+        ctx.translate(tg.x1, tg.y1);
+        ctx.rotate(ang);
+        ctx.fillStyle = tg.color === '#2dd4bf' ? `rgba(45, 212, 191, ${0.14 + progress * 0.24})` : `rgba(239, 68, 68, ${0.16 + progress * 0.28})`;
+        ctx.fillRect(0, -tg.width * 0.5, len, tg.width);
+        ctx.fillStyle = tg.color === '#2dd4bf' ? 'rgba(94, 234, 212, 0.36)' : 'rgba(248, 113, 113, 0.42)';
+        ctx.fillRect(0, -tg.width * 0.5, len * progress, tg.width);
+        ctx.strokeStyle = tg.color;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(0, -tg.width * 0.5, len, tg.width);
+        ctx.restore();
+      } else {
+        // Vòng tròn đỏ mở rộng dưới đất (Ma Đế Giáng Thế / Mưa Kiếm Cổ)
+        ctx.fillStyle = tg.kind === 'sword_rain' ? 'rgba(45, 212, 191, 0.14)' : 'rgba(239, 68, 68, 0.16)';
+        ctx.beginPath();
+        ctx.ellipse(tg.x, tg.y, tg.radius, tg.radius * 0.56, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Vòng lõi đang mở rộng báo sát thời điểm nổ!
+        const innerR = tg.radius * progress;
+        ctx.fillStyle = tg.kind === 'sword_rain' ? 'rgba(94, 234, 212, 0.32)' : 'rgba(239, 68, 68, 0.38)';
+        ctx.beginPath();
+        ctx.ellipse(tg.x, tg.y, innerR, innerR * 0.56, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = tg.color;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(tg.x, tg.y, tg.radius, tg.radius * 0.56, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Mũi kiếm rơi xuống ở 20% cuối của sword_rain
+        if (tg.kind === 'sword_rain' && progress > 0.72) {
+          const drop = (1 - progress) / 0.28;
+          ctx.save();
+          ctx.strokeStyle = '#a7f3d0';
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.moveTo(tg.x, tg.y - 260 * drop - 60);
+          ctx.lineTo(tg.x, tg.y - 260 * drop);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  drawEnemyProjectiles(ctx) {
+    if (this.enemyProjectiles.length === 0) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const pr of this.enemyProjectiles) {
+      const py = pr.y - pr.z;
+      const g = ctx.createRadialGradient(pr.x, py, 2, pr.x, py, pr.radius * 1.45);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.45, pr.color);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(pr.x, py, pr.radius * 1.45, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   worldToScreen(wx, wy) {
     return {
       x: wx - this.cam.x + this.width * 0.5,
@@ -1232,7 +2462,7 @@ export class TuTienOpenWorld {
     if (!this.onHudTick) return;
     const reg = getRegionAt(this.player.x, this.player.y);
     let nearNpc = null;
-    for (const npc of WORLD_NPCS) {
+    for (const npc of this.npcs) {
       if (Math.hypot(this.player.x - npc.x, this.player.y - npc.y) <= 190) {
         nearNpc = npc;
         break;
@@ -1376,6 +2606,9 @@ export class TuTienOpenWorld {
       ctx.restore();
     }
 
+    // Vòng cảnh báo kỹ năng Đại Boss trên mặt đất (đỏ mở rộng / vệt bổ nhào / mưa kiếm)
+    this.drawBossTelegraphs(ctx);
+
     // 3. GOM TOÀN BỘ THỰC THỂ & SẮP XẾP THEO TRỤC Y CHÂN ĐẾ (2.5D Y-SORTING)
     const drawList = [];
     for (const ch of visibleChunks) {
@@ -1388,7 +2621,7 @@ export class TuTienOpenWorld {
         drawList.push({ y: st.y, type: 'stele', data: st });
       }
     }
-    for (const npc of WORLD_NPCS) {
+    for (const npc of this.npcs) {
       if (Math.hypot(npc.x - this.cam.x, npc.y - this.cam.y) < Math.max(W, H) * 0.95) {
         drawList.push({ y: npc.y, type: 'npc', data: npc });
       }
@@ -1410,6 +2643,9 @@ export class TuTienOpenWorld {
       else if (item.type === 'mob') this.drawMob(ctx, item.data);
       else if (item.type === 'player') this.drawPlayer(ctx);
     }
+
+    // Đạn phép của Quái Bay & Vòng Hoa Lửa của Đào Hoa Mị Hậu
+    this.drawEnemyProjectiles(ctx);
 
     // 4. Hạt Tiên Nguyên, Sóng Xung Kích, Hạt VFX, Thiên Lôi & Số Sát Thương
     ctx.save();
@@ -1610,13 +2846,14 @@ export class TuTienOpenWorld {
   }
 
   /**
-   * VẼ 6 NPC BẰNG ẢNH PNG TRONG SUỐT SẮC NÉT (ĐÃ XÓA SẠCH HÌNH THANG EMOJI CŨ!)
+   * VẼ 6 NPC BẰNG ẢNH PNG TRONG SUỐT + BÓNG ĐỔ ĐỘNG THEO TRỤC Z + NGHIÊNG/QUAY MẶT TỰ NHIÊN!
    */
   drawNpc(ctx, npc) {
     const img = this.images.npcs[npc.id];
-    const breath = 1 + Math.sin(this.elapsed * 2.4 + npc.x * 0.02) * 0.018;
     const drawH = 148;
     const drawW = img ? (img.width / Math.max(1, img.height)) * drawH : 92;
+    const z = npc.z || 0;
+    const spriteY = npc.y - z;
 
     const mq = this.questHints.mainQuest;
     const dqs = this.questHints.dailyQuests || [];
@@ -1626,21 +2863,34 @@ export class TuTienOpenWorld {
     else if (dqs.some((q) => q.npcId === npc.id && !q.claimed)) marker = '!';
 
     ctx.save();
-    // Contact shadow + vòng sáng vàng nhạt dưới chân NPC
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
-    ctx.beginPath();
-    ctx.ellipse(npc.x, npc.y, 32, 14, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // 1. Contact shadow động tại mặt đất (x, y) — thu nhỏ & mờ khi NPC bay/nhảy!
+    this.drawEntityShadow(ctx, npc.x, npc.y, 33, 14, z);
+
     ctx.strokeStyle = `${npc.color}88`;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.ellipse(npc.x, npc.y, 40, 17, 0, 0, Math.PI * 2);
+    ctx.ellipse(npc.x, npc.y + 2, 40, 17, 0, 0, Math.PI * 2);
     ctx.stroke();
+
+    // Quầng đèn tím ấm cho Hắc Thị Thương Nhân (thuong_nhan)
+    if (npc.profile?.glowColor) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const glow = ctx.createRadialGradient(npc.x, spriteY - 62, 6, npc.x, spriteY - 62, 72);
+      glow.addColorStop(0, 'rgba(192, 132, 252, 0.36)');
+      glow.addColorStop(1, 'rgba(168, 85, 247, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(npc.x, spriteY - 62, 72, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     if (img) {
       ctx.save();
-      ctx.translate(npc.x, npc.y + 4);
-      ctx.scale(1, breath);
+      ctx.translate(npc.x, spriteY + 4);
+      ctx.rotate(npc.tiltAngle || 0);
+      ctx.scale((npc.facing || 1) * (npc.scaleX || 1), npc.scaleY || 1);
       ctx.drawImage(img, -drawW * 0.5, -drawH, drawW, drawH);
       ctx.restore();
     }
@@ -1650,13 +2900,13 @@ export class TuTienOpenWorld {
     ctx.textAlign = 'center';
     ctx.lineWidth = 3.5;
     ctx.strokeStyle = 'rgba(2, 6, 23, 0.94)';
-    ctx.strokeText(npc.name, npc.x, npc.y - drawH - 10);
+    ctx.strokeText(npc.name, npc.x, spriteY - drawH - 10);
     ctx.fillStyle = npc.color;
-    ctx.fillText(npc.name, npc.x, npc.y - drawH - 10);
+    ctx.fillText(npc.name, npc.x, spriteY - drawH - 10);
 
     // Dấu ! hoặc ? vàng nảy nhún rõ nét
     if (marker) {
-      const my = npc.y - drawH - 36 + Math.sin(this.elapsed * 6) * 5;
+      const my = spriteY - drawH - 36 + Math.sin(this.elapsed * 6) * 5;
       ctx.font = '900 32px "Be Vietnam Pro", sans-serif';
       ctx.lineWidth = 5;
       ctx.strokeStyle = '#78350f';
@@ -1667,10 +2917,10 @@ export class TuTienOpenWorld {
 
     // Bong bóng thoại ngắn định kỳ phía trên đầu NPC cho thế giới có hồn!
     if (Array.isArray(npc.barks) && npc.barks.length > 0) {
-      const slot = (this.elapsed + Math.abs(npc.x) * 0.03) % 14;
+      const slot = (this.elapsed + Math.abs(npc.homeX || npc.x) * 0.03) % 14;
       if (slot < 4.0) {
-        const bark = npc.barks[Math.floor((this.elapsed + Math.abs(npc.y)) / 14) % npc.barks.length];
-        const by = npc.y - drawH - (marker ? 72 : 34);
+        const bark = npc.barks[Math.floor((this.elapsed + Math.abs(npc.homeY || npc.y)) / 14) % npc.barks.length];
+        const by = spriteY - drawH - (marker ? 72 : 34);
         ctx.font = '700 11px "Be Vietnam Pro", sans-serif';
         const tw = ctx.measureText(bark).width + 18;
         ctx.globalAlpha = slot < 0.4 ? slot / 0.4 : slot > 3.5 ? (4.0 - slot) / 0.5 : 0.92;
@@ -1689,44 +2939,103 @@ export class TuTienOpenWorld {
   }
 
   /**
-   * VẼ 12 LOÀI QUÁI & 4 ĐẠI BOSS DÃ NGOẠI BẰNG ẢNH PNG TRONG SUỐT!
+   * VẼ 12 LOÀI QUÁI & 4 ĐẠI BOSS DÃ NGOẠI VỚI TRỤC Z, BÓNG ĐỔ ĐỘNG, TÀN ẢNH, HÀO QUANG KIẾM & CHỚP SÁNG 80MS!
    */
   drawMob(ctx, m) {
     const img = this.images.mobs[m.typeId];
-    const bob = Math.abs(Math.sin(m.phase)) * (m.aggro ? 7 : 3.5);
     const drawH = m.drawH || (m.isBoss ? 225 : 124);
     const drawW = img ? (img.width / Math.max(1, img.height)) * drawH : drawH;
+    const z = m.z || 0;
+    const spriteY = m.y - z;
 
     ctx.save();
-    // Contact shadow bám mặt đất
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
-    ctx.beginPath();
-    ctx.ellipse(m.x, m.y + 2, m.radius * 0.95, m.radius * 0.38, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // 1. Contact shadow động tại mặt đất (x, y) — thu nhỏ & mờ khi bay/nhảy cao!
+    this.drawEntityShadow(ctx, m.x, m.y, m.radius * 0.98, m.radius * 0.4, z);
 
     if (m.isBoss) {
+      const ringScale = clamp(1 - z / 280, 0.55, 1.0);
       ctx.strokeStyle = m.color;
+      ctx.globalAlpha = 0.72 * ringScale;
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.ellipse(m.x, m.y + 2, m.radius * 1.4, m.radius * 0.58, 0, 0, Math.PI * 2);
+      ctx.ellipse(m.x, m.y + 2, m.radius * 1.42 * ringScale, m.radius * 0.58 * ringScale, 0, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.globalAlpha = 1;
     }
 
+    // 2. Tàn ảnh Boss (Lướt Trảm Tàn Ảnh / Bổ Nhào Sấm Sét)
+    if (img && m.afterimages && m.afterimages.length > 0) {
+      for (const ai of m.afterimages) {
+        ctx.save();
+        ctx.globalAlpha = ai.alpha * 0.52;
+        ctx.translate(ai.x, ai.y - ai.z + 6);
+        ctx.scale(ai.facing || 1, 1);
+        ctx.filter = ai.tint === '#38bdf8' ? 'hue-rotate(155deg) brightness(1.6)' : 'hue-rotate(115deg) brightness(1.5)';
+        ctx.drawImage(img, -drawW * 0.5, -drawH, drawW, drawH);
+        ctx.restore();
+      }
+    }
+
+    // 3. Hào quang Kiếm Cổ xoay quanh Cổ Kiếm Ma Tôn (`boss_kiem_ma`)
+    if (m.typeId === 'boss_kiem_ma') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 6; i++) {
+        const a = this.elapsed * 2.4 + (i * Math.PI * 2) / 6;
+        const sx = m.x + Math.cos(a) * 94;
+        const sy = spriteY - drawH * 0.48 + Math.sin(a) * 34;
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(a + Math.PI * 0.5);
+        ctx.strokeStyle = '#5eead4';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(0, -18);
+        ctx.lineTo(0, 18);
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(0, -12, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // 4. Tia sét giật quanh cánh Vân Hải Lôi Bằng Vương (`boss_van_hai`)
+    if (m.typeId === 'boss_van_hai' && Math.sin(this.elapsed * 18) > 0.25) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      const lx = m.x + (Math.random() - 0.5) * 90;
+      const ly = spriteY - drawH * 0.55 + (Math.random() - 0.5) * 60;
+      ctx.moveTo(lx, ly);
+      ctx.lineTo(lx + (Math.random() - 0.5) * 46, ly + (Math.random() - 0.5) * 40);
+      ctx.lineTo(lx + (Math.random() - 0.5) * 60, ly + (Math.random() - 0.5) * 55);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 5. Vẽ Sprite Quái/Boss ở (x, y - z) với tiltAngle + squash-and-stretch + chớp trắng 80ms!
     if (img) {
       ctx.save();
-      ctx.translate(m.x, m.y + 6 - bob);
-      ctx.scale(m.facing, 1);
+      ctx.globalAlpha = m.alpha ?? 1;
+      ctx.translate(m.x, spriteY + 6);
+      ctx.rotate(m.tiltAngle || 0);
+      ctx.scale((m.facing || 1) * (m.scaleX || 1), m.scaleY || 1);
       if (m.hitFlash > 0) {
-        ctx.filter = 'brightness(2.3) saturate(0.4)';
+        ctx.filter = 'brightness(2.8) saturate(0.2)';
       }
       ctx.drawImage(img, -drawW * 0.5, -drawH, drawW, drawH);
       ctx.restore();
     }
 
-    // Thanh HP + tên quái / Đại Boss
+    // 6. Thanh HP + tên quái / Đại Boss bay theo trục Z
     const bw = m.isBoss ? 150 : 70;
     const bx = m.x - bw * 0.5;
-    const by = m.y - drawH - 12 - bob;
+    const by = spriteY - drawH - 12;
     ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
     ctx.fillRect(bx - 1, by - 1, bw + 2, m.isBoss ? 10 : 6);
     ctx.fillStyle = m.isBoss ? '#ef4444' : '#fb7185';
@@ -1938,8 +3247,8 @@ export class TuTienOpenWorld {
       ctx.fillRect(mx - 3, my - 3, 6, 6);
     }
 
-    // 6 NPC (chấm vàng)
-    for (const npc of WORLD_NPCS) {
+    // 6 NPC (chấm vàng theo tọa độ tuần tra sống)
+    for (const npc of this.npcs) {
       const mx = cx + (npc.x - this.player.x) * scale;
       const my = cy + (npc.y - this.player.y) * scale;
       ctx.fillStyle = '#fde047';

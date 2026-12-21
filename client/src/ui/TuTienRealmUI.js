@@ -547,6 +547,7 @@ export class TuTienRealmUI {
   openNpcModal(npc) {
     this.activeModal = 'npc';
     this.activeNpc = npc;
+    this.worldEngine?.setActiveDialogNpc?.(npc?.id || null);
     this.renderActiveModal(false);
   }
 
@@ -563,6 +564,7 @@ export class TuTienRealmUI {
   closeModal() {
     this.activeModal = null;
     this.activeNpc = null;
+    this.worldEngine?.setActiveDialogNpc?.(null);
     const host = this.mountEl?.querySelector('#ttw-modal-host');
     if (host) {
       host.classList.add('hidden');
