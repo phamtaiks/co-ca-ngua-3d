@@ -110,6 +110,186 @@
       "cellW": 192,
       "cellH": 192,
       "flying": false
+    },
+    "mob_blood_brute": {
+      "category": "mob",
+      "id": "mob_blood_brute",
+      "file": "/images/tutien_world/dir8/dir8_mob_blood_brute.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
+    "mob_crane": {
+      "category": "mob",
+      "id": "mob_crane",
+      "file": "/images/tutien_world/dir8/dir8_mob_crane.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": true
+    },
+    "mob_dark_cultivator": {
+      "category": "mob",
+      "id": "mob_dark_cultivator",
+      "file": "/images/tutien_world/dir8/dir8_mob_dark_cultivator.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": true
+    },
+    "mob_fox": {
+      "category": "mob",
+      "id": "mob_fox",
+      "file": "/images/tutien_world/dir8/dir8_mob_fox.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
+    "mob_golem": {
+      "category": "mob",
+      "id": "mob_golem",
+      "file": "/images/tutien_world/dir8/dir8_mob_golem.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
+    "mob_ice_tiger": {
+      "category": "mob",
+      "id": "mob_ice_tiger",
+      "file": "/images/tutien_world/dir8/dir8_mob_ice_tiger.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
+    "mob_serpent": {
+      "category": "mob",
+      "id": "mob_serpent",
+      "file": "/images/tutien_world/dir8/dir8_mob_serpent.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
+    "mob_sword_ghost": {
+      "category": "mob",
+      "id": "mob_sword_ghost",
+      "file": "/images/tutien_world/dir8/dir8_mob_sword_ghost.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": true
+    },
+    "mob_thunder_guard": {
+      "category": "mob",
+      "id": "mob_thunder_guard",
+      "file": "/images/tutien_world/dir8/dir8_mob_thunder_guard.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": true
+    },
+    "mob_treant": {
+      "category": "mob",
+      "id": "mob_treant",
+      "file": "/images/tutien_world/dir8/dir8_mob_treant.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
+    "mob_void_beast": {
+      "category": "mob",
+      "id": "mob_void_beast",
+      "file": "/images/tutien_world/dir8/dir8_mob_void_beast.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
+    "mob_wolf": {
+      "category": "mob",
+      "id": "mob_wolf",
+      "file": "/images/tutien_world/dir8/dir8_mob_wolf.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
+    "npc_duoc_su": {
+      "category": "npc",
+      "id": "npc_duoc_su",
+      "file": "/images/tutien_world/dir8/dir8_npc_duoc_su.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
+    "npc_linh_nhi": {
+      "category": "npc",
+      "id": "npc_linh_nhi",
+      "file": "/images/tutien_world/dir8/dir8_npc_linh_nhi.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
+    "npc_thai_at": {
+      "category": "npc",
+      "id": "npc_thai_at",
+      "file": "/images/tutien_world/dir8/dir8_npc_thai_at.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
+    "npc_thiet_tuong": {
+      "category": "npc",
+      "id": "npc_thiet_tuong",
+      "file": "/images/tutien_world/dir8/dir8_npc_thiet_tuong.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
+    "npc_thuong_nhan": {
+      "category": "npc",
+      "id": "npc_thuong_nhan",
+      "file": "/images/tutien_world/dir8/dir8_npc_thuong_nhan.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
+    "npc_tran_ma": {
+      "category": "npc",
+      "id": "npc_tran_ma",
+      "file": "/images/tutien_world/dir8/dir8_npc_tran_ma.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
     }
   }
 }
