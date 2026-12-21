@@ -30,6 +30,9 @@ import { authClient } from '../network/authClient.js';
 import { audioManager } from '../core/audioManager.js';
 import { SuThiArena25D } from '../scene/SuThiArena25D.js';
 import { computeHeroVisualLoadout, HeroStageCanvas } from '../scene/HeroStageCanvas.js';
+import { SkillPreviewCanvas } from '../scene/SkillVfxEngine.js';
+
+const SKILL_BOOK_SVG = `<svg class="brpg-book-svg" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="bkG" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fde047"/><stop offset="50%" stop-color="#d97706"/><stop offset="100%" stop-color="#78350f"/></linearGradient></defs><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v18H6.5A2.5 2.5 0 0 0 4 22V4.5z" fill="#1e293b" stroke="url(#bkG)" stroke-width="1.8"/><path d="M6.5 18H20v3H6.5a1.5 1.5 0 0 1 0-3z" fill="#fef3c7" stroke="url(#bkG)" stroke-width="1.2"/><path d="M12 6.5l1.4 2.8 3.1.4-2.2 2.2.5 3.1-2.8-1.5-2.8 1.5.5-3.1-2.2-2.2 3.1-.4L12 6.5z" fill="#fde047"/></svg>`;
 
 function escapeHtml(str) {
   return String(str || '')
@@ -70,6 +73,9 @@ export class SuThiRealmUI {
     this.shopSetFilter = 'ALL'; // 'ALL' | 'set_1'..'set_5'
     this.bagFilter = 'ALL'; // 'ALL' | 'SSR' | 'SR' | 'R' | 'N'
     this.previewClassId = 'knight';
+    this.skillsViewClassId = null; // Class đang xem trong Tab Kỹ Năng (hỗ trợ Xem Thử cả 6 Class!)
+    this.skillsPreviewSlot = 'ulti'; // 'basic' | 'skill1' | 'passive' | 'ulti'
+    this.lastUpgradedSkillSlot = null;
     this.isClassCardMode = false; // true khi đang dùng Thẻ Chuyển Chức
     this.inspectModal = null; // { targetType: 'equipped'|'inventory'|'shop', slot, uid, shopId }
     this.showLeaderboardModal = false;
@@ -94,6 +100,7 @@ export class SuThiRealmUI {
 
     this.arena25d = null;
     this.heroStage = null;
+    this.skillPreview = null;
     this.pendingEquipBurst = null;
     this.autoAttackEnabled = false;
     this.mountedBattleDom = false;
@@ -178,6 +185,7 @@ export class SuThiRealmUI {
     this.mountedBattleDom = false;
     this.disposeArena();
     this.disposeHeroStage();
+    this.disposeSkillPreview();
     this.startTickLoop();
     this.renderCurrentView();
 
@@ -216,12 +224,20 @@ export class SuThiRealmUI {
     this.autoAttackEnabled = false;
     this.disposeArena();
     this.disposeHeroStage();
+    this.disposeSkillPreview();
   }
 
   disposeHeroStage() {
     if (this.heroStage) {
       this.heroStage.dispose();
       this.heroStage = null;
+    }
+  }
+
+  disposeSkillPreview() {
+    if (this.skillPreview) {
+      this.skillPreview.dispose();
+      this.skillPreview = null;
     }
   }
 
@@ -525,8 +541,13 @@ export class SuThiRealmUI {
     if (res?.ok) {
       audioManager.play('realm_harvest');
       this.applyRpgResponse(res);
+      this.lastUpgradedSkillSlot = slot;
+      this.skillsPreviewSlot = slot;
       this.renderCurrentView();
       this.setMessage(res.message, false);
+      setTimeout(() => {
+        this.lastUpgradedSkillSlot = null;
+      }, 900);
     } else {
       this.setMessage(res?.error || 'Lỗi nâng cấp kỹ năng.', true);
     }
@@ -619,6 +640,7 @@ export class SuThiRealmUI {
 
     if (this.viewMode === 'battle') {
       this.disposeHeroStage();
+      this.disposeSkillPreview();
       this.renderBattleStage();
       return;
     }
@@ -687,7 +709,9 @@ export class SuThiRealmUI {
                   const sk = cls.skills[slot];
                   return `
                   <div class="brpg-skill-row">
-                    <div class="brpg-sk-ico" style="border-color:${cls.accent};">${sk.icon}</div>
+                    <div class="brpg-sk-medallion sm" style="--sk-col:${cls.color}; --sk-acc:${cls.accent};">
+                      <img src="${sk.iconImage}" alt="${escapeHtml(sk.name)}" class="brpg-sk-png" loading="lazy" />
+                    </div>
                     <div class="brpg-sk-info">
                       <div class="brpg-sk-tag">${sk.label} ${sk.keyHint !== 'Nội Tại' ? `[${sk.keyHint}]` : ''}</div>
                       <strong>${escapeHtml(sk.name)}</strong>
@@ -774,7 +798,7 @@ export class SuThiRealmUI {
           <div class="brpg-currencies">
             <div class="brpg-cur-pill souls" title="Tiền tệ độc quyền chế độ Boss (tách biệt 100% Cờ Cá Ngựa)">🔥 Hồn Boss: <strong>${fmtNum(prof.bossSouls)}</strong></div>
             <div class="brpg-cur-pill stones" title="Đá Cường Hóa trang bị +0..+15">💎 Đá CH: <strong>${fmtNum(prof.enhanceStones)}</strong></div>
-            <div class="brpg-cur-pill books" title="Sách Kỹ Năng">📘 Sách KN: <strong>${fmtNum(prof.skillBooks)}</strong></div>
+            <div class="brpg-cur-pill books" title="Sách Kỹ Năng">${SKILL_BOOK_SVG} Sách KN: <strong>${fmtNum(prof.skillBooks)}</strong></div>
             ${
               this.isDevMode
                 ? `<button id="brpg-dev-souls" type="button" class="st-hud-chip-btn dev">⚡ +5000 🔥</button>
@@ -796,6 +820,7 @@ export class SuThiRealmUI {
 
     this.bindHubEvents();
     this.mountHubHeroStage(prof, stats);
+    this.mountSkillPreviewStage(prof, stats);
   }
 
   mountHubHeroStage(prof, stats) {
@@ -810,6 +835,24 @@ export class SuThiRealmUI {
       this.pendingEquipBurst = null;
       this.heroStage.triggerEquipBurst(burst);
     }
+  }
+
+  mountSkillPreviewStage(prof, stats) {
+    this.disposeSkillPreview();
+    if (this.hubTab !== 'skills') return;
+    const host = this.mountEl?.querySelector('#brpg-skill-preview-host');
+    if (!host) return;
+    const viewCid = this.skillsViewClassId && BOSS_CLASSES[this.skillsViewClassId]
+      ? this.skillsViewClassId
+      : prof.classId || 'knight';
+    const isMine = viewCid === prof.classId;
+    const lv = isMine ? prof.skillLevels?.[this.skillsPreviewSlot] || 1 : 5;
+    this.skillPreview = new SkillPreviewCanvas(host, {
+      classId: viewCid,
+      slot: this.skillsPreviewSlot || 'ulti',
+      skillLevel: lv,
+      baseAtk: stats?.atk || 3200,
+    });
   }
 
   buildItemGlowOverlayHtml(rarity, enhanceLevel = 0) {
@@ -936,8 +979,10 @@ export class SuThiRealmUI {
                   const canAfford =
                     !isMax && prof.bossSouls >= cost.bossSouls && prof.skillBooks >= cost.skillBooks;
                   return `
-                  <div class="brpg-skill-card-mini">
-                    <div class="brpg-sk-ico" style="border-color:${cls.accent};">${sk.icon}</div>
+                  <div class="brpg-skill-card-mini ${slot === 'ulti' ? 'ulti' : ''}">
+                    <div class="brpg-sk-medallion sm" style="--sk-col:${cls.color}; --sk-acc:${cls.accent};">
+                      <img src="${sk.iconImage}" alt="${escapeHtml(sk.name)}" class="brpg-sk-png" loading="lazy" />
+                    </div>
                     <div class="brpg-sk-mid">
                       <div class="brpg-sk-cat">${sk.label}:</div>
                       <strong>${escapeHtml(sk.name)}</strong>
@@ -946,9 +991,9 @@ export class SuThiRealmUI {
                     ${
                       isMax
                         ? `<span class="brpg-sk-max">[MAX]</span>`
-                        : `<button type="button" class="brpg-sk-upbtn ${canAfford ? 'ready' : ''}" data-up-skill="${slot}" title="Cần ${cost.bossSouls} 🔥${cost.skillBooks > 0 ? ` + ${cost.skillBooks} 📘` : ''}">
+                        : `<button type="button" class="brpg-sk-upbtn ${canAfford ? 'ready' : ''}" data-up-skill="${slot}" title="Cần ${cost.bossSouls} 🔥${cost.skillBooks > 0 ? ` + ${cost.skillBooks} Sách KN` : ''}">
                             [NÂNG CẤP]
-                            <small>${cost.bossSouls}🔥${cost.skillBooks > 0 ? ` ${cost.skillBooks}📘` : ''}</small>
+                            <small>${cost.bossSouls}🔥${cost.skillBooks > 0 ? ` +${cost.skillBooks}` : ''}</small>
                            </button>`
                     }
                   </div>
@@ -967,56 +1012,160 @@ export class SuThiRealmUI {
     `;
   }
 
-  buildSkillsTabHtml(prof, cls) {
+  buildSkillsTabHtml(prof, ownCls) {
+    const viewCid =
+      this.skillsViewClassId && BOSS_CLASSES[this.skillsViewClassId]
+        ? this.skillsViewClassId
+        : ownCls.id;
+    const viewCls = BOSS_CLASSES[viewCid] || ownCls;
+    const isOwnClass = viewCls.id === ownCls.id;
+    const activeSlot = ['basic', 'skill1', 'passive', 'ulti'].includes(this.skillsPreviewSlot)
+      ? this.skillsPreviewSlot
+      : 'ulti';
+    const activeSkill = viewCls.skills[activeSlot] || viewCls.skills.ulti;
+    const activeLv = isOwnClass ? prof.skillLevels?.[activeSlot] || 1 : activeSkill.maxLevel;
+
+    const buildDeltaLine = (slot, sk, lv) => {
+      const isMax = lv >= sk.maxLevel;
+      if (sk.baseMult) {
+        const curPct = Math.round((sk.baseMult + (lv - 1) * (sk.perLevelMult || 0.08)) * 100);
+        const stepPct = Math.round((sk.perLevelMult || 0.08) * 100);
+        if (isMax) {
+          return `<span class="brpg-sk-delta max">⚔️ Hệ số ST: <b>${curPct}% Công</b> (Tối đa)</span>`;
+        }
+        return `<span class="brpg-sk-delta">⚔️ Hệ số ST: <b>${curPct}%</b> → <b class="up">${curPct + stepPct}% Công (+${stepPct}%)</b></span>`;
+      }
+      // Nội tại (Passive)
+      const bonusStep = Math.round((sk.perLevelBonus || 0.12) * 100);
+      if (isMax) {
+        return `<span class="brpg-sk-delta max">✨ Uy lực Nội Tại: <b>Cấp ${lv}/${sk.maxLevel}</b> (Tối đa)</span>`;
+      }
+      return `<span class="brpg-sk-delta">✨ Uy lực Nội Tại: <b>Cấp ${lv}</b> → <b class="up">Cấp ${lv + 1} (+${bonusStep}% hiệu lực)</b></span>`;
+    };
+
     return `
-      <div class="brpg-tab-container">
-        <div class="brpg-tab-header">
-          <div>
-            <h3>⚡ KỸ NĂNG CHIẾN ĐẤU — ${escapeHtml(cls.name)}</h3>
-            <p>Nâng cấp bộ 4 kỹ năng bằng 🔥 Hồn Boss và 📘 Sách Kỹ Năng để tăng mạnh sát thương và Lực Chiến.</p>
+      <div class="brpg-skills-showcase" style="--sk-cls-col:${viewCls.color}; --sk-cls-acc:${viewCls.accent};">
+        <!-- THANH CHUYỂN ĐỔI XEM THỬ 6 CLASS PHÍA TRÊN -->
+        <div class="brpg-sk-class-bar">
+          <div class="brpg-sk-class-pills">
+            ${BOSS_CLASS_LIST.map((c) => {
+              const isMine = c.id === ownCls.id;
+              const isSelected = c.id === viewCls.id;
+              return `
+                <button type="button" class="brpg-sk-cls-btn ${isSelected ? 'active' : ''} ${isMine ? 'mine' : ''}" data-sk-view-cls="${c.id}" style="--c-col:${c.color}; --c-acc:${c.accent};">
+                  <img src="${c.skills.ulti.iconImage}" alt="" class="brpg-sk-cls-mini-ico" />
+                  <div class="brpg-sk-cls-meta">
+                    <strong>${escapeHtml(c.name)}</strong>
+                    <span class="brpg-sk-cls-tag ${isMine ? 'gold' : ''}">${isMine ? '★ Đang Chọn' : '👁️ Xem Thử'}</span>
+                  </div>
+                </button>
+              `;
+            }).join('')}
           </div>
           ${
             (prof.classChangeCards || 0) > 0
-              ? `<button id="brpg-open-class-card" type="button" class="brpg-btn-shop-cta">📜 Dùng Thẻ Chuyển Chức (${prof.classChangeCards})</button>`
+              ? `<button id="brpg-open-class-card" type="button" class="brpg-btn-shop-cta sm">📜 Đổi Class (${prof.classChangeCards})</button>`
               : ''
           }
         </div>
-        <div class="brpg-skills-full-grid">
-          ${['basic', 'skill1', 'passive', 'ulti']
-            .map((slot) => {
-              const sk = cls.skills[slot];
-              const lv = prof.skillLevels?.[slot] || 1;
-              const isMax = lv >= sk.maxLevel;
-              const cost = getSkillUpgradeCost(slot, lv);
-              const canAfford =
-                !isMax && prof.bossSouls >= cost.bossSouls && prof.skillBooks >= cost.skillBooks;
-              const curMult = sk.baseMult
-                ? Math.round((sk.baseMult + (lv - 1) * (sk.perLevelMult || 0.08)) * 100)
-                : null;
-              return `
-              <div class="brpg-panel brpg-skill-full-card">
-                <div class="brpg-sk-full-head">
-                  <div class="brpg-sk-ico lg" style="border-color:${cls.accent};">${sk.icon}</div>
-                  <div>
-                    <div class="brpg-sk-cat">${sk.label} ${sk.keyHint !== 'Nội Tại' ? `• Phím [${sk.keyHint}]` : ''}</div>
-                    <strong>${escapeHtml(sk.name)}</strong>
-                    <div class="brpg-sk-lv">Cấp ${lv} / ${sk.maxLevel} ${curMult ? `• Hệ số ST: ${curMult}% Công` : ''}</div>
-                  </div>
+
+        <!-- BỐ CỤC 2 CỘT SANG TRỌNG: TRÁI LIVE PREVIEW • PHẢI 4 THẺ KỸ NĂNG ORNATE -->
+        <div class="brpg-sk-2col">
+          <!-- CỘT TRÁI: KHUNG XEM TRƯỚC TUYỆT KỸ / LIVE PREVIEW -->
+          <div class="brpg-panel brpg-sk-preview-panel">
+            <div class="brpg-sk-pv-head">
+              <div>
+                <div class="brpg-sk-pv-kicker">XEM TRƯỚC CHIÊU THỨC • LIVE PREVIEW</div>
+                <strong>${escapeHtml(viewCls.name)} — ${escapeHtml(activeSkill.name)}</strong>
+              </div>
+              <button id="brpg-replay-skill-vfx" type="button" class="brpg-btn-enter-boss sm">🔁 Phát Lại Chiêu</button>
+            </div>
+
+            <div class="brpg-sk-pv-stage-frame">
+              <div id="brpg-skill-preview-host" class="brpg-sk-pv-canvas-host"></div>
+            </div>
+
+            <div class="brpg-sk-pv-detail">
+              <div class="brpg-sk-pv-detail-top">
+                <div class="brpg-sk-medallion sm" style="--sk-col:${viewCls.color}; --sk-acc:${viewCls.accent};">
+                  <img src="${activeSkill.iconImage}" alt="" class="brpg-sk-png" />
                 </div>
-                <p class="brpg-sk-full-desc">${escapeHtml(sk.desc)}</p>
-                <div class="brpg-sk-full-foot">
-                  ${
-                    isMax
-                      ? '<span class="brpg-sk-max">👑 ĐÃ ĐẠT TỐI ĐA</span>'
-                      : `<button type="button" class="brpg-btn-enter-boss sm ${canAfford ? '' : 'muted'}" data-up-skill="${slot}">
-                          ⬆️ Nâng Cấp (${cost.bossSouls} 🔥${cost.skillBooks > 0 ? ` + ${cost.skillBooks} 📘` : ''})
-                         </button>`
-                  }
+                <div style="flex:1; min-width:0;">
+                  <div class="brpg-sk-pv-tags">
+                    <span class="brpg-pv-pill">${activeSkill.label}</span>
+                    ${activeSkill.keyHint !== 'Nội Tại' ? `<span class="brpg-pv-pill key">Phím [${activeSkill.keyHint}]</span>` : '<span class="brpg-pv-pill key">Kích hoạt tự động</span>'}
+                    ${activeSkill.cooldownMs ? `<span class="brpg-pv-pill">⏱️ Hồi ${(activeSkill.cooldownMs / 1000).toFixed(1)}s</span>` : ''}
+                    ${activeSkill.rageGain ? `<span class="brpg-pv-pill">🌀 +${activeSkill.rageGain} Nộ</span>` : ''}
+                    ${activeSlot === 'ulti' ? `<span class="brpg-pv-pill ult">🔥 100 Nộ • ${activeSkill.hitCount || 6} nhịp nổ</span>` : ''}
+                  </div>
+                  <div class="brpg-sk-pv-title">${escapeHtml(activeSkill.name)} <small>(Cấp ${activeLv}/${activeSkill.maxLevel})</small></div>
                 </div>
               </div>
-            `;
-            })
-            .join('')}
+              <p class="brpg-sk-pv-desc">${escapeHtml(activeSkill.desc)}</p>
+              ${
+                !isOwnClass
+                  ? `<div class="brpg-sk-demo-note">👁️ Bạn đang ở chế độ <strong>Xem Thử</strong> Class ${escapeHtml(viewCls.name)}. Mua <strong>Thẻ Chuyển Chức</strong> trong Shop Boss Riêng để chuyển sang nghề này!</div>`
+                  : ''
+              }
+            </div>
+          </div>
+
+          <!-- CỘT PHẢI: 4 THẺ KỸ NĂNG ORNATE RPG -->
+          <div class="brpg-sk-cards-col">
+            ${['basic', 'skill1', 'passive', 'ulti']
+              .map((slot) => {
+                const sk = viewCls.skills[slot];
+                const lv = isOwnClass ? prof.skillLevels?.[slot] || 1 : sk.maxLevel;
+                const isMax = lv >= sk.maxLevel;
+                const cost = getSkillUpgradeCost(slot, lv);
+                const canAfford =
+                  isOwnClass &&
+                  !isMax &&
+                  prof.bossSouls >= cost.bossSouls &&
+                  prof.skillBooks >= cost.skillBooks;
+                const isActive = slot === activeSlot;
+                const isUlt = slot === 'ulti';
+                const justUpgraded = isOwnClass && this.lastUpgradedSkillSlot === slot;
+                const pct = Math.round((lv / Math.max(1, sk.maxLevel)) * 100);
+
+                return `
+                <div class="brpg-ornate-sk-card ${isUlt ? 'is-ulti' : ''} ${isActive ? 'selected' : ''} ${justUpgraded ? 'just-upgraded' : ''}" data-preview-slot="${slot}" style="--sk-col:${viewCls.color}; --sk-acc:${viewCls.accent};">
+                  ${isUlt ? '<span class="brpg-glow-ring ssr" aria-hidden="true"></span><span class="brpg-shimmer-sweep" aria-hidden="true"></span>' : ''}
+                  <div class="brpg-ornate-sk-inner">
+                    <div class="brpg-sk-medallion lg ${isUlt ? 'ulti' : ''}" style="--sk-col:${viewCls.color}; --sk-acc:${viewCls.accent};">
+                      <span class="brpg-medallion-halo"></span>
+                      <img src="${sk.iconImage}" alt="${escapeHtml(sk.name)}" class="brpg-sk-png" loading="lazy" />
+                    </div>
+
+                    <div class="brpg-ornate-sk-mid">
+                      <div class="brpg-ornate-sk-top">
+                        <span class="brpg-sk-cat">${sk.label} ${sk.keyHint !== 'Nội Tại' ? `[${sk.keyHint}]` : ''}</span>
+                        <span class="brpg-sk-lv-badge">Cấp ${lv}/${sk.maxLevel}</span>
+                      </div>
+                      <strong class="brpg-ornate-sk-name">${escapeHtml(sk.name)}</strong>
+                      <div class="brpg-sk-pip-bar"><div style="width:${pct}%"></div></div>
+                      ${buildDeltaLine(slot, sk, lv)}
+                      <p class="brpg-ornate-sk-desc">${escapeHtml(sk.desc)}</p>
+                    </div>
+
+                    <div class="brpg-ornate-sk-act">
+                      ${
+                        !isOwnClass
+                          ? `<span class="brpg-sk-demo-tag">👁️ Demo</span>`
+                          : isMax
+                          ? `<span class="brpg-sk-max-pill">👑 MAX</span>`
+                          : `<button type="button" class="brpg-sk-upgrade-cta ${canAfford ? 'ready' : ''}" data-up-skill="${slot}">
+                              <span>⬆️ NÂNG CẤP</span>
+                              <small>${cost.bossSouls}🔥${cost.skillBooks > 0 ? ` + ${cost.skillBooks}${SKILL_BOOK_SVG}` : ''}</small>
+                             </button>`
+                      }
+                    </div>
+                  </div>
+                </div>
+              `;
+              })
+              .join('')}
+          </div>
         </div>
       </div>
     `;
@@ -1604,7 +1753,31 @@ export class SuThiRealmUI {
     });
 
     this.mountEl.querySelectorAll('[data-up-skill]').forEach((btn) => {
-      btn.addEventListener('click', () => this.handleUpgradeSkill(btn.dataset.upSkill));
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.handleUpgradeSkill(btn.dataset.upSkill);
+      });
+    });
+
+    this.mountEl.querySelectorAll('[data-sk-view-cls]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audioManager.play('click');
+        this.skillsViewClassId = btn.dataset.skViewCls;
+        this.renderHubView();
+      });
+    });
+
+    this.mountEl.querySelectorAll('[data-preview-slot]').forEach((card) => {
+      card.addEventListener('click', () => {
+        audioManager.play('click');
+        this.skillsPreviewSlot = card.dataset.previewSlot;
+        this.renderHubView();
+      });
+    });
+
+    this.mountEl.querySelector('#brpg-replay-skill-vfx')?.addEventListener('click', () => {
+      audioManager.play('click');
+      this.skillPreview?.replaySkill();
     });
 
     this.mountEl.querySelectorAll('[data-buy-shop]').forEach((btn) => {
@@ -1746,26 +1919,29 @@ export class SuThiRealmUI {
           </div>
         </div>
 
-        <!-- GÓC DƯỚI PHẢI: 4 NÚT KỸ NĂNG CHIẾN ĐẤU (NÉ / CHIÊU 1 / ULTI / ĐÁNH) -->
+        <!-- GÓC DƯỚI PHẢI: 4 NÚT KỸ NĂNG CHIẾN ĐẤU DÙNG 4 ICON PNG VẼ TAY + VÒNG HỒI CHIÊU ĐỒNG HỒ -->
         <div class="st-hud-bottomright st-h5-bottomright brpg-4btn-cluster">
-          <button id="st-moba-dash" type="button" class="st-moba-btn dash">
-            <span class="st-mb-ico">🛡️</span>
+          <button id="st-moba-dash" type="button" class="st-moba-btn dash brpg-png-skill-btn">
+            <img src="${cls.skills.passive.iconImage}" alt="Né Đòn" class="brpg-moba-png" />
+            <div id="st-dash-sweep" class="brpg-cd-sweep" style="--cd-deg:0deg"></div>
             <span class="st-mb-lbl">NÉ ĐÒN</span>
             <small id="st-dash-cd" class="st-mb-cd">Space</small>
           </button>
-          <button id="st-moba-s1" type="button" class="st-moba-btn skill1">
-            <span class="st-mb-ico">${cls.skills.skill1.icon}</span>
+          <button id="st-moba-s1" type="button" class="st-moba-btn skill1 brpg-png-skill-btn">
+            <img src="${cls.skills.skill1.iconImage}" alt="${escapeHtml(cls.skills.skill1.name)}" class="brpg-moba-png" />
+            <div id="st-s1-sweep" class="brpg-cd-sweep" style="--cd-deg:0deg"></div>
             <span class="st-mb-lbl">CHIÊU 1</span>
             <small id="st-s1-cd" class="st-mb-cd">Q</small>
           </button>
-          <button id="st-moba-skill" type="button" class="st-moba-btn skill">
+          <button id="st-moba-skill" type="button" class="st-moba-btn skill brpg-png-skill-btn ulti-btn">
+            <span class="brpg-ulti-fire-ring" aria-hidden="true"></span>
+            <img src="${cls.skills.ulti.iconImage}" alt="${escapeHtml(cls.skills.ulti.name)}" class="brpg-moba-png" />
             <div id="st-skill-fill" class="st-skill-rage-fill" style="height:0%"></div>
-            <span class="st-mb-ico">${cls.skills.ulti.icon}</span>
             <span class="st-mb-lbl">TUYỆT KỸ</span>
             <small id="st-skill-rage" class="st-mb-cd">0%</small>
           </button>
-          <button id="st-moba-attack" type="button" class="st-moba-btn attack">
-            <span class="st-mb-ico">${cls.skills.basic.icon}</span>
+          <button id="st-moba-attack" type="button" class="st-moba-btn attack brpg-png-skill-btn">
+            <img src="${cls.skills.basic.iconImage}" alt="${escapeHtml(cls.skills.basic.name)}" class="brpg-moba-png" />
             <span class="st-mb-lbl">ĐÁNH</span>
             <small id="st-atk-cd" class="st-mb-cd">J</small>
           </button>
@@ -2044,16 +2220,22 @@ export class SuThiRealmUI {
     const s1CdMs = Math.max(0, this.localSkill1CdUntilMs - now);
     const s1Btn = this.mountEl.querySelector('#st-moba-s1');
     const s1CdEl = this.mountEl.querySelector('#st-s1-cd');
+    const s1Sweep = this.mountEl.querySelector('#st-s1-sweep');
+    const clsCur = BOSS_CLASSES[prof.classId] || BOSS_CLASSES.knight;
+    const s1MaxCd = clsCur?.skills?.skill1?.cooldownMs || 6500;
     if (s1Btn) s1Btn.disabled = boss.status !== 'active' || isStunned || s1CdMs > 0 || this.busyAction;
     if (s1CdEl) s1CdEl.textContent = s1CdMs > 0 ? `${(s1CdMs / 1000).toFixed(1)}s` : 'Q';
+    if (s1Sweep) s1Sweep.style.setProperty('--cd-deg', `${Math.min(360, Math.round((s1CdMs / s1MaxCd) * 360))}deg`);
 
     const dashBtn = this.mountEl.querySelector('#st-moba-dash');
     const dashCdEl = this.mountEl.querySelector('#st-dash-cd');
+    const dashSweep = this.mountEl.querySelector('#st-dash-sweep');
     if (dashBtn) {
       dashBtn.disabled = isStunned || dashInfo.cooldownLeft > 0;
       dashBtn.classList.toggle('urgent', Boolean(dashInfo.aoeActive) && !dashBtn.disabled);
     }
     if (dashCdEl) dashCdEl.textContent = dashInfo.cooldownLeft > 0 ? `${dashInfo.cooldownLeft.toFixed(1)}s` : 'Space';
+    if (dashSweep) dashSweep.style.setProperty('--cd-deg', `${Math.min(360, Math.round((dashInfo.cooldownLeft / 2.0) * 360))}deg`);
 
     const rage = Math.max(0, Math.min(100, Math.floor(combat.rage || 0)));
     const skillBtn = this.mountEl.querySelector('#st-moba-skill');

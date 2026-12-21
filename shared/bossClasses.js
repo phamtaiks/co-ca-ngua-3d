@@ -543,6 +543,19 @@ export const BOSS_CLASSES = {
 export const BOSS_CLASS_LIST = Object.values(BOSS_CLASSES);
 export const BOSS_CLASS_IDS = Object.keys(BOSS_CLASSES);
 
+// Gắn tự động đường dẫn ảnh PNG vẽ tay (24 icon kỹ năng tròn trong suốt) cho đủ 6 Class × 4 kỹ năng
+for (const [cid, cls] of Object.entries(BOSS_CLASSES)) {
+  for (const slot of ['basic', 'skill1', 'passive', 'ulti']) {
+    if (cls.skills?.[slot]) {
+      cls.skills[slot].iconImage = `/images/boss_mode/skills/${cid}_${slot}.png`;
+    }
+  }
+}
+
+export function getSkillIconUrl(classId, slot) {
+  return `/images/boss_mode/skills/${BOSS_CLASSES[classId] ? classId : 'knight'}_${slot}.png`;
+}
+
 export function getBossClass(classId) {
   return BOSS_CLASSES[classId] || null;
 }

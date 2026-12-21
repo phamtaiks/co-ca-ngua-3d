@@ -14,6 +14,7 @@ import {
   drawOrbitingArtifact25D,
   drawWeaponGlowFX,
 } from './HeroStageCanvas.js';
+import { SkillVfxEngine } from './SkillVfxEngine.js';
 
 const ARENA_ASSETS = {
   bg: '/images/boss_mode/arena_bg.jpg',
@@ -108,7 +109,8 @@ export class SuThiArena25D {
     this.remotePlayers = [];
     this.squad = [];
 
-    // VFX pools
+    // VFX pools + Động cơ VFX 6 Class chuẩn Anime / H5 (<= 250 hạt, zoom 1.0->1.12, hit-stop 60ms)
+    this.skillVfx = new SkillVfxEngine();
     this.embers = [];
     this.mistBands = [];
     this.slashArcs = [];
@@ -488,6 +490,17 @@ export class SuThiArena25D {
       }
       this.startHeroClassAnim(unit, cid, 'ulti');
 
+      // Kích hoạt Đại Tuyệt Kỹ Điện Ảnh từ SkillVfxEngine (Cự Kiếm / Rồng Sét / Xích Long / Judgement Cut / Thái Cực 40+ Kiếm / Hổ Lửa!)
+      const heroPos = unit ? this.getUnitWorldPos(unit) : this.getSquadCenterPos();
+      this.skillVfx.castSkill({
+        classId: cid,
+        slot: 'ulti',
+        heroPos,
+        bossPos,
+        W: this.width,
+        H: this.height,
+      });
+
       const totalDmg = Math.max(1, Math.floor(Number(ev.damage) || 0));
       const hitsCount = clamp(Number(ev.hitCount) || 6, 5, 8);
       let remaining = totalDmg;
@@ -536,9 +549,18 @@ export class SuThiArena25D {
       return;
     }
 
-    // 2. CHIÊU 1 (SKILL 1): 3 nhịp sát thương + VFX đặc trưng Class
+    // 2. CHIÊU 1 (SKILL 1): 3 nhịp sát thương + VFX đặc trưng Class từ SkillVfxEngine
     if (ev.actionType === 'skill1') {
       this.startHeroClassAnim(unit, cid, 'skill1');
+      const heroPos = unit ? this.getUnitWorldPos(unit) : this.getSquadCenterPos();
+      this.skillVfx.castSkill({
+        classId: cid,
+        slot: 'skill1',
+        heroPos,
+        bossPos,
+        W: this.width,
+        H: this.height,
+      });
       const totalDmg = Math.max(1, Math.floor(Number(ev.damage) || 0));
       const parts = [Math.round(totalDmg * 0.28), Math.round(totalDmg * 0.32), Math.max(1, totalDmg - Math.round(totalDmg * 0.6))];
 
@@ -580,6 +602,15 @@ export class SuThiArena25D {
 
     // 3. ĐÁNH THƯỜNG (BASIC)
     this.startHeroClassAnim(unit, cid, 'basic');
+    const heroPos = unit ? this.getUnitWorldPos(unit) : this.getSquadCenterPos();
+    this.skillVfx.castSkill({
+      classId: cid,
+      slot: 'basic',
+      heroPos,
+      bossPos,
+      W: this.width,
+      H: this.height,
+    });
     this.scheduledHits.push({
       delay: cls.attackStyle === 'ranged' ? 0.15 : 0.13,
       fn: () => {
@@ -980,6 +1011,12 @@ export class SuThiArena25D {
       return;
     }
 
+    const vfxStopped = this.skillVfx.update(rawDt);
+    if (vfxStopped) {
+      this.render();
+      return;
+    }
+
     this.elapsed += rawDt;
     this.update(rawDt);
     this.render();
@@ -1125,16 +1162,24 @@ export class SuThiArena25D {
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
 
+    const vfxShake = this.skillVfx.getShakeOffset();
+    let sx = vfxShake.x;
+    let sy = vfxShake.y;
     if (this.shakeTime > 0 && this.shakePower > 0) {
       const decay = this.shakeTime / Math.max(0.01, this.shakeDuration);
-      ctx.translate(
-        (Math.random() - 0.5) * 2 * this.shakePower * decay,
-        (Math.random() - 0.5) * 2 * this.shakePower * decay
-      );
+      sx += (Math.random() - 0.5) * 2 * this.shakePower * decay;
+      sy += (Math.random() - 0.5) * 2 * this.shakePower * decay;
+    }
+    const camZoom = this.skillVfx.cameraZoom || 1.0;
+    if (camZoom > 1.001 || sx !== 0 || sy !== 0) {
+      ctx.translate(W * 0.5 + sx, H * 0.5 + sy);
+      ctx.scale(camZoom, camZoom);
+      ctx.translate(-W * 0.5, -H * 0.5);
     }
 
     this.drawBackground(ctx, W, H);
     this.drawAtmosphericMist(ctx, W, H);
+    this.skillVfx.renderUnderlay(ctx, W, H);
     this.drawBossRuneCircle(ctx);
     this.drawAoeTelegraph(ctx);
 
@@ -1142,6 +1187,7 @@ export class SuThiArena25D {
     this.drawBoss(ctx);
     this.drawHeroSquad(ctx);
 
+    this.skillVfx.renderOverlay(ctx, W, H);
     this.drawGiantBeams(ctx);
     this.drawLightningBolts(ctx);
     this.drawSlashArcs(ctx);
