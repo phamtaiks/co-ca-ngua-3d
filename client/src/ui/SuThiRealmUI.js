@@ -75,7 +75,8 @@ export class SuThiRealmUI {
     this.shopSetFilter = 'ALL'; // 'ALL' | 'set_1'..'set_5'
     this.shopOnlyMyClass = false;
     this.pendingMismatchBuyShopId = null; // Hiện modal cảnh báo khi bấm Mua đồ khác Class!
-    this.bagFilter = 'ALL'; // 'ALL' | 'SSR' | 'SR' | 'R' | 'N'
+    this.bagFilter = 'ALL'; // 'ALL' | 'UR' | 'SSR' | 'SR' | 'R' | 'N'
+    this.lastRenderedHubTab = null;
     this.previewClassId = 'knight';
     this.skillsViewClassId = null; // Class đang xem trong Tab Kỹ Năng (hỗ trợ Xem Thử cả 6 Class!)
     this.skillsPreviewSlot = 'ulti'; // 'basic' | 'skill1' | 'passive' | 'ulti'
@@ -783,13 +784,26 @@ export class SuThiRealmUI {
     }
   }
 
-  // ===== MÀN HÌNH 2: HUB NHÂN VẬT & TRANG BỊ (4 TAB CHUẨN ẢNH MẪU AAA) =====
+  // ===== MÀN HÌNH 2: HUB NHÂN VẬT & TRANG BỊ (4 TAB CHUẨN ẢNH MẪU AAA — CHỐNG NHẢY CUỘN 100%) =====
   renderHubView() {
     const prof = this.state.rpgProfile;
     const stats = this.state.computedStats || computeBossCharacterStats(prof);
     const cls = BOSS_CLASSES[prof.classId] || BOSS_CLASSES.knight;
     const expNeed = this.state.expNeeded || getExpForBossLevel(prof.level);
     const expPct = Math.min(100, Math.round((prof.exp / Math.max(1, expNeed)) * 100));
+
+    // Lưu vị trí thanh cuộn hiện tại khi vẫn ở cùng Tab để tuyệt đối KHÔNG bị nhảy về đầu trang!
+    const sameTab = this.lastRenderedHubTab === this.hubTab;
+    const savedScrolls = sameTab
+      ? {
+          body: this.mountEl.querySelector('.brpg-hub-body')?.scrollTop || 0,
+          modal: this.mountEl.querySelector('.brpg-modal-card')?.scrollTop || 0,
+          skCol: this.mountEl.querySelector('.brpg-sk-cards-col')?.scrollTop || 0,
+          screen: this.mountEl.querySelector('.brpg-screen')?.scrollTop || 0,
+          mount: this.mountEl.scrollTop || 0,
+        }
+      : null;
+    this.lastRenderedHubTab = this.hubTab;
 
     let bodyHtml = '';
     if (this.hubTab === 'character') {
@@ -804,7 +818,7 @@ export class SuThiRealmUI {
 
     this.mountEl.innerHTML = `
       <div class="brpg-screen brpg-hub-screen" style="--cls-col:${cls.color}; --cls-acc:${cls.accent}; --cls-glow:${cls.glowRgba};">
-        <div id="st-3d-toast" class="st-3d-toast"></div>
+        <div id="st-3d-toast" class="st-3d-toast brpg-floating-toast"></div>
 
         <!-- THANH TAB TRÊN CÙNG Y HỆT BẢN THIẾT KẾ -->
         <div class="brpg-topbar">
@@ -843,6 +857,24 @@ export class SuThiRealmUI {
     this.bindHubEvents();
     this.mountHubHeroStage(prof, stats);
     this.mountSkillPreviewStage(prof, stats);
+
+    // Khôi phục chính xác vị trí thanh cuộn tức thì + sau 1 frame để tuyệt đối không nhảy trang!
+    if (savedScrolls) {
+      const restore = () => {
+        if (!this.mountEl) return;
+        const bodyEl = this.mountEl.querySelector('.brpg-hub-body');
+        if (bodyEl && savedScrolls.body > 0) bodyEl.scrollTop = savedScrolls.body;
+        const modalEl = this.mountEl.querySelector('.brpg-modal-card');
+        if (modalEl && savedScrolls.modal > 0) modalEl.scrollTop = savedScrolls.modal;
+        const skColEl = this.mountEl.querySelector('.brpg-sk-cards-col');
+        if (skColEl && savedScrolls.skCol > 0) skColEl.scrollTop = savedScrolls.skCol;
+        const scrEl = this.mountEl.querySelector('.brpg-screen');
+        if (scrEl && savedScrolls.screen > 0) scrEl.scrollTop = savedScrolls.screen;
+        if (savedScrolls.mount > 0) this.mountEl.scrollTop = savedScrolls.mount;
+      };
+      restore();
+      requestAnimationFrame(restore);
+    }
   }
 
   mountHubHeroStage(prof, stats) {
@@ -879,6 +911,14 @@ export class SuThiRealmUI {
 
   buildItemGlowOverlayHtml(rarity, enhanceLevel = 0) {
     const enh = Number(enhanceLevel) || 0;
+    if (rarity === 'UR') {
+      return `
+        <span class="brpg-glow-ring ur" aria-hidden="true"></span>
+        <span class="brpg-shimmer-sweep" aria-hidden="true"></span>
+        <span class="brpg-ssr-embers ur" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="brpg-enh-sparkle lv15" aria-hidden="true"></span>
+      `;
+    }
     if (rarity === 'SSR') {
       return `
         <span class="brpg-glow-ring ssr" aria-hidden="true"></span>
@@ -1212,7 +1252,7 @@ export class SuThiRealmUI {
       <div class="brpg-tab-container">
         <div class="brpg-tab-header">
           <div class="brpg-filter-row">
-            ${['ALL', 'SSR', 'SR', 'R', 'N']
+            ${['ALL', 'UR', 'SSR', 'SR', 'R', 'N']
               .map(
                 (f) =>
                   `<button type="button" class="brpg-filter-chip ${this.bagFilter === f ? 'active' : ''}" data-bag-filter="${f}">${f === 'ALL' ? `Tất Cả (${inv.length})` : f}</button>`
@@ -1583,7 +1623,15 @@ export class SuThiRealmUI {
             </div>
           </div>
 
-          <!-- 3. KHUNG VÀNG NỘI TẠI ĐẶC BIỆT (CHỈ SSR) -->
+          <!-- 3. KHUNG VÀNG NỘI TẠI ĐẶC BIỆT (SSR / UR) & DÒNG CƠ GIỚI ĐỘC QUYỀN (UR) -->
+          ${
+            item.rarity === 'UR' && item.urQuantumMod
+              ? `<div class="brpg-tt-ur-box">
+                  <div class="brpg-tt-ur-head">⚛️ SIÊU VIỆT CƠ GIỚI (UR — +40% CHỈ SỐ GỐC)</div>
+                  <div>${escapeHtml(item.urQuantumMod.label)}</div>
+                </div>`
+              : ''
+          }
           ${
             item.uniquePassive
               ? `<div class="brpg-tt-passive-box">

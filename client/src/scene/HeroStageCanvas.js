@@ -27,7 +27,7 @@ export function computeHeroVisualLoadout(rpgProfile = null, computedStats = null
     for (const item of Object.values(eq)) {
       if (!item) continue;
       if (item.rarity === 'SR') srCount += 1;
-      if (item.rarity === 'SSR') ssrCount += 1;
+      if (item.rarity === 'SSR' || item.rarity === 'UR') ssrCount += 1;
     }
   }
   const srPlus = srCount + ssrCount;
@@ -35,29 +35,25 @@ export function computeHeroVisualLoadout(rpgProfile = null, computedStats = null
   // Bậc Trận Pháp dưới chân:
   // 0: Xanh lam / bạc nhẹ (chưa có SR/SSR)
   // 1: Tím huyền ảo (1-2 món SR)
-  // 2: Vàng cam rực lửa 2 tầng (>=3 món SR hoặc có >=1 món SSR)
-  // 3: Thần Thánh Hoàng Kim - Đỏ (Full 6/6 SSR)
+  // 2: Vàng cam rực lửa 2 tầng (>=3 món SR hoặc có >=1 món SSR/UR)
+  // 3: Thần Thánh Hoàng Kim - Đỏ (Full 6/6 SSR/UR)
   let runeTier = 0;
   if (ssrCount >= 6) runeTier = 3;
   else if (ssrCount >= 1 || srCount >= 3) runeTier = 2;
   else if (srCount >= 1) runeTier = 1;
 
   // Lớp sau lưng (Cánh năng lượng / Pháp luân / Vòng Thái Cực):
-  // 0: Không
-  // 1: Áo Giáp SR hoặc >=3 món SR -> Pháp Luân Tím + Cánh năng lượng tím mờ
-  // 2: Áo Giáp SSR hoặc >=2 món SSR -> Đôi Cánh Năng Lượng Hoàng Kim rực lửa!
-  // 3: Full 6/6 SSR -> Cánh Hoàng Kim + Vòng Thái Cực / Long Hồn lớn phát sáng!
   let backTier = 0;
   if (ssrCount >= 6) backTier = 3;
-  else if (armor?.rarity === 'SSR' || ssrCount >= 2) backTier = 2;
+  else if (armor?.rarity === 'SSR' || armor?.rarity === 'UR' || ssrCount >= 2) backTier = 2;
   else if (armor?.rarity === 'SR' || srPlus >= 3) backTier = 1;
 
-  // Pháp Bảo bay quỹ đạo 2.5D (kích hoạt khi đeo Pháp Bảo bậc R / SR / SSR)
+  // Pháp Bảo bay quỹ đạo 2.5D (kích hoạt khi đeo Pháp Bảo bậc R / SR / SSR / UR)
   const orbitArtifact =
-    artifact && (artifact.rarity === 'R' || artifact.rarity === 'SR' || artifact.rarity === 'SSR')
+    artifact && (artifact.rarity === 'R' || artifact.rarity === 'SR' || artifact.rarity === 'SSR' || artifact.rarity === 'UR')
       ? {
           icon: artifact.icon,
-          rarity: artifact.rarity,
+          rarity: artifact.rarity === 'UR' ? 'SSR' : artifact.rarity,
           enhanceLevel: artifact.enhanceLevel || 0,
           name: artifact.name,
         }
@@ -69,8 +65,8 @@ export function computeHeroVisualLoadout(rpgProfile = null, computedStats = null
     ssrCount,
     runeTier,
     backTier,
-    weaponRarity: weapon?.rarity || null,
-    weaponEnhance: weapon?.enhanceLevel || 0,
+    weaponRarity: weapon?.rarity === 'UR' ? 'SSR' : weapon?.rarity || null,
+    weaponEnhance: weapon?.rarity === 'UR' ? Math.max(15, weapon?.enhanceLevel || 0) : weapon?.enhanceLevel || 0,
     orbitArtifact,
   };
 }

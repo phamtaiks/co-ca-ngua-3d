@@ -28,6 +28,14 @@ import {
   generateAiGarrisonForTerritory,
   simulateRobotWarBattle,
 } from './robotWarEngine.js';
+import {
+  ascendItemSsrToUr,
+  buildCyberClientBundle,
+  completeCyberZoneBattle,
+  devGrantCyberResources,
+  harvestCyberAfk,
+  upgradeCyberMecha,
+} from './robotCyberEngine.js';
 
 // Fallback bộ nhớ RAM nếu server chạy local chưa cấu hình Supabase hoặc chưa chạy phase16_robot_schema.sql
 const memRobotProfiles = new Map();
@@ -721,6 +729,90 @@ export function createRobotRouter(io) {
     } catch (err) {
       console.error('[Robot] dev add-cores error:', err);
       return res.status(500).json({ ok: false, error: 'Lỗi cộng Lõi Năng Lượng test.' });
+    }
+  });
+
+  // ===== CYBER-MECHA 2.5D & LÒ THĂNG HOA LƯỢNG TỬ (SSR -> UR) ROUTES =====
+  router.get('/robot/cyber/state', requireAuth, async (req, res) => {
+    try {
+      const [bundle, mvProfile, access] = await Promise.all([
+        buildCyberClientBundle(req.auth.playerId),
+        getOrCreateMultiverseProfile(req.auth.playerId),
+        hasRealmAccess(req.auth.playerId, 'robot'),
+      ]);
+      return res.json({
+        ok: true,
+        hasAccess: access.allowed,
+        accessSource: access.source,
+        multiverse: mvProfile,
+        ...bundle,
+      });
+    } catch (err) {
+      console.error('[RobotCyber] GET /state error:', err);
+      return res.status(500).json({ ok: false, error: 'Lỗi tải dữ liệu Cơ Giới 2.5D.' });
+    }
+  });
+
+  router.post('/robot/cyber/harvest', requireAuth, async (req, res) => {
+    try {
+      const result = await harvestCyberAfk(req.auth.playerId);
+      if (!result.ok) return res.status(400).json(result);
+      return res.json(result);
+    } catch (err) {
+      console.error('[RobotCyber] harvest error:', err);
+      return res.status(500).json({ ok: false, error: 'Lỗi thu hoạch AFK.' });
+    }
+  });
+
+  router.post('/robot/cyber/upgrade', requireAuth, async (req, res) => {
+    try {
+      const { mechaId, action, moduleId } = req.body || {};
+      const result = await upgradeCyberMecha(req.auth.playerId, { mechaId, action, moduleId });
+      if (!result.ok) return res.status(400).json(result);
+      return res.json(result);
+    } catch (err) {
+      console.error('[RobotCyber] upgrade error:', err);
+      return res.status(500).json({ ok: false, error: 'Lỗi nâng cấp Chiến Cơ.' });
+    }
+  });
+
+  router.post('/robot/cyber/battle-result', requireAuth, async (req, res) => {
+    try {
+      const { zoneId, victory, isSkip, usedSkip } = req.body || {};
+      const result = await completeCyberZoneBattle(req.auth.playerId, {
+        zoneId: String(zoneId || '').trim(),
+        victory: Boolean(victory),
+        isSkip: Boolean(isSkip || usedSkip),
+      });
+      if (!result.ok) return res.status(400).json(result);
+      return res.json(result);
+    } catch (err) {
+      console.error('[RobotCyber] battle-result error:', err);
+      return res.status(500).json({ ok: false, error: 'Lỗi xác thực chiến dịch Robot.' });
+    }
+  });
+
+  router.post('/robot/cyber/ascend-ur', requireAuth, async (req, res) => {
+    try {
+      const { uid, source, slot } = req.body || {};
+      const result = await ascendItemSsrToUr(req.auth.playerId, { uid, source, slot });
+      if (!result.ok) return res.status(400).json(result);
+      return res.json(result);
+    } catch (err) {
+      console.error('[RobotCyber] ascend-ur error:', err);
+      return res.status(500).json({ ok: false, error: 'Lỗi Thăng Hoa SSR -> UR.' });
+    }
+  });
+
+  router.post('/robot/cyber/dev-grant', requireAuth, async (req, res) => {
+    try {
+      const result = await devGrantCyberResources(req.auth.playerId, {
+        titanAlloy: Number(req.body?.titanAlloy) || 1500,
+        quantumCores: Number(req.body?.quantumCores) || 300,
+      });
+      return res.json(result);
+    } catch {
+      return res.status(500).json({ ok: false, error: 'Lỗi dev grant Cyber.' });
     }
   });
 

@@ -13,6 +13,7 @@ export const MAX_ENHANCE_BY_RARITY = {
   R: 9,
   SR: 12,
   SSR: 15,
+  UR: 15,
 };
 
 export const MAX_ENHANCE_LEVEL = 15;
@@ -118,7 +119,27 @@ export const ITEM_RARITIES = {
     salvageSouls: 550,
     salvageStones: 65,
   },
+  UR: {
+    id: 'UR',
+    name: 'Siêu Việt Cơ Giới',
+    color: '#38bdf8',
+    border: '#fde047',
+    bg: 'linear-gradient(135deg, rgba(8,145,178,0.92), rgba(146,64,14,0.88) 55%, rgba(15,23,42,0.98))',
+    glow: 'rgba(56, 189, 248, 0.94)',
+    maxEnhance: 15,
+    subCount: 4,
+    salvageSouls: 1250,
+    salvageStones: 150,
+  },
 };
+
+export const UR_QUANTUM_MODS = [
+  { id: 'quantum_pen', key: 'armorPen', value: 15, label: '⚡ Phá Giáp Lượng Tử: +15% Xuyên Giáp' },
+  { id: 'reflex_shield', key: 'dmgReduction', value: 12, label: '🛡️ Khiên Phản Xạ Cơ Giới: +12% Giảm Sát Thương' },
+  { id: 'overdrive_boss', key: 'bossDmgPct', value: 20, label: '🔥 Quá Tải Sát Thương Boss: +20% ST Lên Boss' },
+  { id: 'hyper_crit', key: 'critDmg', value: 45, label: '💥 Lõi Tụ Bạo Lượng Tử: +45% ST Bạo' },
+  { id: 'quantum_reactor', key: 'rageGain', value: 25, label: '🌀 Lò Phản Ứng Siêu Việt: +25% Tốc Độ Tích Nộ' },
+];
 
 export const SUBSTAT_QUALITIES = {
   white: { id: 'white', label: 'Thường', color: '#d1d5db', mult: 0.78 },
@@ -884,10 +905,11 @@ export function hydrateBossItem(item) {
   if (!item || typeof item !== 'object') return null;
   const slot = EQUIP_SLOTS[item.slot] ? item.slot : 'weapon';
   const rarity = ITEM_RARITIES[item.rarity] ? item.rarity : 'N';
+  const baseTplRarity = rarity === 'UR' ? 'SSR' : rarity;
   const col = Math.max(1, Math.min(5, Number(item.col) || 1));
   const tplId = item.templateId && BOSS_ITEM_TEMPLATE_MAP[item.templateId]
     ? item.templateId
-    : `${slot}_${rarity}_${col}`;
+    : `${slot}_${baseTplRarity}_${col}`;
   const tpl = BOSS_ITEM_TEMPLATE_MAP[tplId];
 
   const maxEnh = MAX_ENHANCE_BY_RARITY[rarity] || 15;
@@ -898,6 +920,8 @@ export function hydrateBossItem(item) {
     templateId: tplId,
     slot,
     rarity,
+    isUrAscended: rarity === 'UR' || Boolean(item.isUrAscended),
+    urQuantumMod: item.urQuantumMod || null,
     col: tpl.col,
     icon: item.icon || tpl.icon,
     preferredClasses:
@@ -932,7 +956,13 @@ export function hydrateBossItem(item) {
       ? item.substats.map((s) => ({
           key: s.key,
           value: Number(s.value) || 0,
-          quality: SUBSTAT_QUALITIES[s.quality] ? s.quality : rarity === 'SSR' ? 'purple' : rarity === 'SR' ? 'blue' : 'white',
+          quality: SUBSTAT_QUALITIES[s.quality]
+            ? s.quality
+            : rarity === 'SSR' || rarity === 'UR'
+            ? 'purple'
+            : rarity === 'SR'
+            ? 'blue'
+            : 'white',
         }))
       : tpl.substats.map((s) => ({ ...s })),
   };
@@ -941,11 +971,11 @@ export function hydrateBossItem(item) {
 /**
  * Hệ số tăng chỉ số chính khi Cường Hóa:
  * +8% mỗi cấp từ +1..+10 (và +11..+12 trên SR);
- * Riêng bậc SSR từ +11..+15 nhảy vọt +12% mỗi cấp!
+ * Riêng bậc SSR & UR từ +11..+15 nhảy vọt +12% mỗi cấp!
  */
 export function getEnhanceMultiplier(rarity, enhanceLevel) {
   const lv = Math.max(0, Math.min(MAX_ENHANCE_BY_RARITY[rarity] || 15, Math.floor(Number(enhanceLevel) || 0)));
-  if (rarity === 'SSR' && lv > 10) {
+  if ((rarity === 'SSR' || rarity === 'UR') && lv > 10) {
     return 1 + 10 * 0.08 + (lv - 10) * 0.12;
   }
   return 1 + lv * 0.08;
@@ -978,7 +1008,8 @@ export function getEnhanceCost(item) {
   if (lv >= maxEnh) {
     return { stones: 0, souls: 0, successRate: 0, isMax: true, maxEnhance: maxEnh };
   }
-  const rarMult = h.rarity === 'SSR' ? 1.85 : h.rarity === 'SR' ? 1.4 : h.rarity === 'R' ? 1.15 : 1.0;
+  const rarMult =
+    h.rarity === 'UR' ? 2.1 : h.rarity === 'SSR' ? 1.85 : h.rarity === 'SR' ? 1.4 : h.rarity === 'R' ? 1.15 : 1.0;
   const stones = Math.max(2, Math.round((2 + lv * 1.9) * rarMult));
   const souls = Math.max(15, Math.round((18 + lv * 17) * rarMult));
   const successRate = lv < 5 ? 100 : lv < 10 ? 92 - (lv - 5) * 6 : 62 - (lv - 10) * 5;
@@ -987,10 +1018,10 @@ export function getEnhanceCost(item) {
 
 export function getReforgeCost(item) {
   const h = hydrateBossItem(item);
-  if (!h || (h.rarity !== 'SR' && h.rarity !== 'SSR')) {
+  if (!h || (h.rarity !== 'SR' && h.rarity !== 'SSR' && h.rarity !== 'UR')) {
     return { allowed: false, stones: 0, souls: 0 };
   }
-  return h.rarity === 'SSR'
+  return h.rarity === 'SSR' || h.rarity === 'UR'
     ? { allowed: true, stones: 12, souls: 120 }
     : { allowed: true, stones: 6, souls: 60 };
 }
@@ -1009,10 +1040,11 @@ export function getSalvageReward(item) {
  * Random bộ dòng phụ mới có 4 phẩm chất (Trắng / Lam / Tím / Vàng MAX) cho Drop & Tẩy Luyện!
  */
 export function rollSubstatsForItem(slot, rarity, randFn = Math.random) {
+  const statTier = rarity === 'UR' ? 'SSR' : rarity;
   const rarDef = ITEM_RARITIES[rarity] || ITEM_RARITIES.N;
   const baseDef = BASE_MAIN_TABLE[slot] || BASE_MAIN_TABLE.weapon;
   const exclude = new Set([baseDef.stat]);
-  if (rarity === 'SSR' && baseDef.ssrMain2) exclude.add(baseDef.ssrMain2.key);
+  if ((rarity === 'SSR' || rarity === 'UR') && baseDef.ssrMain2) exclude.add(baseDef.ssrMain2.key);
 
   const candidates = SUBSTAT_BASE_POOL.filter((s) => !exclude.has(s.key));
   const used = new Set();
@@ -1023,10 +1055,12 @@ export function rollSubstatsForItem(slot, rarity, randFn = Math.random) {
     if (used.has(c.key)) continue;
     used.add(c.key);
 
-    // Tỷ lệ phẩm chất dòng phụ: SR/SSR có cơ hội cao ra Tím & Vàng MAX!
+    // Tỷ lệ phẩm chất dòng phụ: SR/SSR/UR có cơ hội cao ra Tím & Vàng MAX!
     const qRoll = randFn();
     let qual = 'white';
-    if (rarity === 'SSR') {
+    if (rarity === 'UR') {
+      qual = qRoll < 0.34 ? 'gold' : qRoll < 0.78 ? 'purple' : 'blue';
+    } else if (rarity === 'SSR') {
       qual = qRoll < 0.24 ? 'gold' : qRoll < 0.62 ? 'purple' : qRoll < 0.9 ? 'blue' : 'white';
     } else if (rarity === 'SR') {
       qual = qRoll < 0.14 ? 'gold' : qRoll < 0.45 ? 'purple' : qRoll < 0.8 ? 'blue' : 'white';
@@ -1038,9 +1072,10 @@ export function rollSubstatsForItem(slot, rarity, randFn = Math.random) {
 
     const qDef = SUBSTAT_QUALITIES[qual];
     const jitter = 0.93 + randFn() * 0.14;
+    const urBoost = rarity === 'UR' ? 1.25 : 1.0;
     picked.push({
       key: c.key,
-      value: roundStatVal(c.key, c[rarity] * qDef.mult * jitter),
+      value: roundStatVal(c.key, c[statTier] * qDef.mult * jitter * urBoost),
       quality: qual,
     });
   }
@@ -1166,6 +1201,7 @@ export function computeBossCharacterStats(bossProfile = {}) {
     bossProfile?.equipped && typeof bossProfile.equipped === 'object' ? bossProfile.equipped : {};
   let srCount = 0;
   let ssrCount = 0;
+  let urCount = 0;
   const setCounts = {}; // { set_1: count, ... }
   const activeSsrPassives = [];
   const activeAwakenings = [];
@@ -1221,10 +1257,16 @@ export function computeBossCharacterStats(bossProfile = {}) {
       activeAwakenings.push({ itemName: item.name, ...item.awakening15 });
     }
 
-    // Đếm bậc & Bộ
+    // Thuộc tính Cơ Giới Độc Quyền của bậc UR (Lò Lượng Tử Thăng Hoa)
+    if (item.rarity === 'UR' && item.urQuantumMod) {
+      applyStat(item.urQuantumMod.key, item.urQuantumMod.value, effMult);
+    }
+
+    // Đếm bậc & Bộ (UR vẫn tính là >= SSR để không mất Set 6/6 và Hào Quang!)
     if (item.rarity === 'SR') srCount += 1;
-    if (item.rarity === 'SSR') {
+    if (item.rarity === 'SSR' || item.rarity === 'UR') {
       ssrCount += 1;
+      if (item.rarity === 'UR') urCount += 1;
       if (item.uniquePassive) {
         activeSsrPassives.push({ slot: slotId, itemName: item.name, ...item.uniquePassive });
         if (item.uniquePassive.bossDmgPct) stats.bossDmgPct += item.uniquePassive.bossDmgPct;
@@ -1305,7 +1347,7 @@ export function computeBossCharacterStats(bossProfile = {}) {
     (sum, s) => sum + (s.tiers.includes(6) ? 6500 : s.tiers.includes(4) ? 2800 : 1200),
     0
   );
-  const passivePowerBonus = activeSsrPassives.length * 1650 + activeAwakenings.length * 900;
+  const passivePowerBonus = activeSsrPassives.length * 1650 + activeAwakenings.length * 900 + urCount * 3200;
 
   const combatPower = Math.round(
     stats.hp * 0.48 +
@@ -1335,6 +1377,7 @@ export function computeBossCharacterStats(bossProfile = {}) {
     combatPower,
     srCount,
     ssrCount,
+    urCount,
     srOrHigherCount,
     setCounts,
     setBonuses,

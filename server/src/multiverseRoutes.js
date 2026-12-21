@@ -8,6 +8,10 @@ import {
   harvestRealmResource,
   openPersonalWormhole,
 } from './multiverseEngine.js';
+import { getOrCreateBossRpgProfile } from './bossRpgEngine.js';
+import { getOrCreateCyberProfile } from './robotCyberEngine.js';
+import { getOrCreateVutruProfile } from './vutruEngine.js';
+import { EQUIP_SLOT_IDS } from '../../shared/bossItems.js';
 
 function getOptionalAuth(req) {
   const header = String(req.headers.authorization || '');
@@ -46,6 +50,148 @@ export function createMultiverseRouter(io) {
     } catch (err) {
       console.error('[Multiverse] GET /multiverse/state error:', err);
       return res.status(500).json({ ok: false, error: 'Lỗi tải trạng thái Đa Vũ Trụ.' });
+    }
+  });
+
+  /**
+   * GET /api/multiverse/outer-realm-status
+   * Kiểm tra tự động 4 điều kiện thật mở Phong Ấn Cánh Cổng Ngoại Giới!
+   */
+  router.get('/multiverse/outer-realm-status', async (req, res) => {
+    try {
+      const auth = getOptionalAuth(req);
+      if (!auth?.playerId) {
+        return res.json({
+          ok: true,
+          loggedIn: false,
+          completedCount: 0,
+          totalCount: 4,
+          unlocked: false,
+          conditions: [
+            {
+              id: 'suthi',
+              realmId: 'suthi',
+              realmName: 'Sử Thi Giới',
+              icon: '🔥',
+              title: 'Chiến Thần Sử Thi (Lv.20+ & mặc ≥ 1 món SSR/UR)',
+              progressText: 'Đăng nhập để kiểm tra',
+              completed: false,
+            },
+            {
+              id: 'tutien',
+              realmId: 'tutien',
+              realmName: 'Tu Tiên Giới',
+              icon: '💎',
+              title: 'Tụ Tập Tiên Nguyên (≥ 500 Linh Thạch)',
+              progressText: '0 / 500 Tiên Nguyên',
+              completed: false,
+            },
+            {
+              id: 'robot',
+              realmId: 'robot',
+              realmName: 'Cơ Giới Giới (Robot)',
+              icon: '🤖',
+              title: 'Thăng Hoa Lượng Tử (≥ 1 trang bị UR)',
+              progressText: '0 / 1 món UR',
+              completed: false,
+            },
+            {
+              id: 'vutru',
+              realmId: 'vutru',
+              realmName: 'Vũ Trụ Giới',
+              icon: '🌌',
+              title: 'Mở Khóa Bước Nhảy Không Gian (Động Cơ Lv.3+ hoặc Tầng Hố Đen ≥ 3)',
+              progressText: 'Chưa mở khóa',
+              completed: false,
+            },
+          ],
+        });
+      }
+
+      const [mvProf, bossProf, cyberProf, vutruProf] = await Promise.all([
+        getOrCreateMultiverseProfile(auth.playerId),
+        getOrCreateBossRpgProfile(auth.playerId),
+        getOrCreateCyberProfile(auth.playerId),
+        getOrCreateVutruProfile(auth.playerId),
+      ]);
+
+      // 1. Sử Thi: Lv.20+ và đang mặc ít nhất 1 món SSR hoặc UR
+      const equippedSsrOrUr = EQUIP_SLOT_IDS.filter((s) => {
+        const rar = bossProf?.equipped?.[s]?.rarity;
+        return rar === 'SSR' || rar === 'UR';
+      }).length;
+      const bossLv = Number(bossProf?.level) || 1;
+      const condSuthi = bossLv >= 20 && equippedSsrOrUr >= 1;
+
+      // 2. Tu Tiên: Thu thập đủ 500 Tiên Nguyên (Linh Thạch)
+      const spiritStones = Number(mvProf?.spiritStones) || 0;
+      const condTutien = spiritStones >= 500;
+
+      // 3. Cơ Giới (Robot): Đã Thăng Hoa ít nhất 1 món SSR lên UR
+      const ownedUrCount =
+        EQUIP_SLOT_IDS.filter((s) => bossProf?.equipped?.[s]?.rarity === 'UR').length +
+        (bossProf?.inventory || []).filter((it) => it?.rarity === 'UR').length;
+      const urTotal = Math.max(Number(cyberProf?.urAscendedCount) || 0, ownedUrCount);
+      const condRobot = urTotal >= 1;
+
+      // 4. Vũ Trụ: Mở khóa Bước Nhảy Không Gian (Warp Skill: Động Cơ thruster Lv.3+ hoặc đạt Tầng Hố Đen >= 3)
+      const thrusterLv = Number(vutruProf?.shipUpgrades?.thruster) || 1;
+      const maxDepth = Number(vutruProf?.maxDepth) || 0;
+      const condVutru = thrusterLv >= 3 || maxDepth >= 3;
+
+      const conditions = [
+        {
+          id: 'suthi',
+          realmId: 'suthi',
+          realmName: 'Sử Thi Giới',
+          icon: '🔥',
+          title: 'Chiến Thần Sử Thi (Lv.20+ & mặc ≥ 1 món SSR/UR)',
+          progressText: `Lv.${bossLv}/20 • Đang mặc ${equippedSsrOrUr} món SSR/UR`,
+          completed: condSuthi,
+        },
+        {
+          id: 'tutien',
+          realmId: 'tutien',
+          realmName: 'Tu Tiên Giới',
+          icon: '💎',
+          title: 'Tụ Tập Tiên Nguyên (≥ 500 Linh Thạch)',
+          progressText: `${spiritStones.toLocaleString('vi-VN')} / 500 Tiên Nguyên`,
+          completed: condTutien,
+        },
+        {
+          id: 'robot',
+          realmId: 'robot',
+          realmName: 'Cơ Giới Giới (Robot)',
+          icon: '🤖',
+          title: 'Thăng Hoa Lượng Tử (≥ 1 trang bị SSR → UR)',
+          progressText: `${urTotal} / 1 món UR Siêu Việt`,
+          completed: condRobot,
+        },
+        {
+          id: 'vutru',
+          realmId: 'vutru',
+          realmName: 'Vũ Trụ Giới',
+          icon: '🌌',
+          title: 'Mở Khóa Kỹ Năng Bước Nhảy Không Gian (Warp Skill)',
+          progressText: condVutru
+            ? `Đã mở khóa (Động Cơ Lv.${thrusterLv} • Tầng ${maxDepth})`
+            : `Động Cơ Lv.${thrusterLv}/3 hoặc Tầng Hố Đen ${maxDepth}/3`,
+          completed: condVutru,
+        },
+      ];
+
+      const completedCount = conditions.filter((c) => c.completed).length;
+      return res.json({
+        ok: true,
+        loggedIn: true,
+        completedCount,
+        totalCount: 4,
+        unlocked: completedCount >= 4,
+        conditions,
+      });
+    } catch (err) {
+      console.error('[Multiverse] outer-realm-status error:', err);
+      return res.status(500).json({ ok: false, error: 'Lỗi kiểm tra Phong Ấn Ngoại Giới.' });
     }
   });
 

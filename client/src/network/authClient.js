@@ -474,6 +474,13 @@ class AuthClient {
     });
   }
 
+  async fetchOuterRealmStatus() {
+    return this.request('/api/multiverse/outer-realm-status', {
+      method: 'GET',
+      auth: Boolean(this.getToken()),
+    });
+  }
+
   async openPersonalWormhole(realmId) {
     return this.request('/api/multiverse/personal-open', {
       method: 'POST',
@@ -606,6 +613,52 @@ class AuthClient {
       method: 'POST',
       auth: true,
       body: { amount },
+    });
+  }
+
+  // ===== CYBER-MECHA 2.5D & QUANTUM FORGE (SSR -> UR) APIs =====
+  async fetchRobotCyberState() {
+    if (!this.getToken()) return { ok: false, unauthenticated: true };
+    return this.request('/api/robot/cyber/state', { method: 'GET', auth: true });
+  }
+
+  async harvestRobotCyberAfk() {
+    return this.request('/api/robot/cyber/harvest', {
+      method: 'POST',
+      auth: true,
+      body: {},
+    });
+  }
+
+  async upgradeRobotCyberMecha(payload) {
+    return this.request('/api/robot/cyber/upgrade', {
+      method: 'POST',
+      auth: true,
+      body: payload,
+    });
+  }
+
+  async submitRobotCyberBattle(payload) {
+    return this.request('/api/robot/cyber/battle-result', {
+      method: 'POST',
+      auth: true,
+      body: payload,
+    });
+  }
+
+  async ascendRobotItemToUr(payload) {
+    return this.request('/api/robot/cyber/ascend-ur', {
+      method: 'POST',
+      auth: true,
+      body: payload,
+    });
+  }
+
+  async devGrantRobotCyber(payload = {}) {
+    return this.request('/api/robot/cyber/dev-grant', {
+      method: 'POST',
+      auth: true,
+      body: payload,
     });
   }
 

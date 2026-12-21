@@ -322,11 +322,11 @@ export class RealmViewUI {
     this.suthiMountEl?.classList.toggle('hidden', !isSuThi);
     this.vutruMountEl?.classList.toggle('hidden', !isVuTru);
     this.genericGridEl?.classList.toggle('hidden', isTuTien || isRobot || isSuThi || isVuTru);
-    this.rootEl.classList.toggle('rv-fullscreen-3d', isSuThi);
+    this.rootEl.classList.toggle('rv-fullscreen-3d', isSuThi || isRobot);
 
     this.rootEl.classList.remove('hidden');
     this.renderDynamic();
-    if (isSuThi) {
+    if (isSuThi || isRobot) {
       this.stopParticles();
     } else {
       this.startParticles(realm.particleTheme);

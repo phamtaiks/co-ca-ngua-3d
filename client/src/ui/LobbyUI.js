@@ -177,10 +177,28 @@ export class LobbyUI {
           <div id="lobby-error" class="lobby-error xx-error-pill"></div>
         </div>
 
-        <!-- ===== KHU VỰC TRUNG TÂM: CỔNG LỖ GIUN + 4 THẺ PHE TRÊN TRẬN PHÁP ===== -->
+        <!-- ===== KHU VỰC TRUNG TÂM: CỔNG LỖ GIUN + CÁNH CỔNG NGOẠI GIỚI + 4 THẺ PHE ===== -->
         <main class="xx-center-stage" id="xx-parallax-stage">
-          <!-- Hoành Phi Ngọc Bích: Lỗ Giun Thời Không & Đa Vũ Trụ -->
-          <div id="lobby-wormhole-card" class="lobby-wormhole-card xx-wormhole-plaque"></div>
+          <div class="xx-portal-plaque-row">
+            <!-- Hoành Phi Ngọc Bích: Lỗ Giun Thời Không & Đa Vũ Trụ -->
+            <div id="lobby-wormhole-card" class="lobby-wormhole-card xx-wormhole-plaque"></div>
+
+            <!-- Cánh Cổng Xoáy NGOẠI GIỚI -->
+            <button id="lobby-outer-portal-btn" type="button" class="xx-outer-portal-btn" title="Phong Ấn Cánh Cổng Ngoại Giới — Kiểm tra tiến độ 4 Giới">
+              <span class="xx-portal-aura" aria-hidden="true"></span>
+              <span class="xx-portal-ring" aria-hidden="true"></span>
+              <span class="xx-portal-sparks" aria-hidden="true">
+                <i></i><i></i><i></i><i></i><i></i><i></i>
+              </span>
+              <span class="xx-portal-img-wrap">
+                <img src="/images/portal_ngoai_gioi.png" alt="Cánh Cổng Ngoại Giới" class="xx-portal-img" />
+              </span>
+              <span class="xx-portal-label-wrap">
+                <span class="xx-portal-name">NGOẠI GIỚI</span>
+                <span id="lobby-outer-portal-prog" class="xx-portal-prog">0 / 4 Ấn</span>
+              </span>
+            </button>
+          </div>
 
           <!-- Bước 1: 4 Thẻ Bài Phe đứng trên 4 Trận Pháp SVG phát sáng -->
           <div id="lobby-setup-section" class="xx-setup-stage">
@@ -293,6 +311,28 @@ export class LobbyUI {
         </footer>
       </div>
 
+      <!-- MODAL PHONG ẤN CÁNH CỔNG NGOẠI GIỚI -->
+      <div id="lobby-outer-realm-modal" class="modal-backdrop hidden">
+        <div class="glass xx-outer-modal">
+          <div class="xx-outer-modal-head">
+            <div class="xx-outer-head-left">
+              <div class="xx-outer-mini-vortex">
+                <img src="/images/portal_ngoai_gioi.png" alt="" />
+              </div>
+              <div>
+                <div class="xx-outer-kicker">🌀 ĐẠI PHONG ẤN TỨ GIỚI</div>
+                <h2 class="xx-outer-title">PHONG ẤN CÁNH CỔNG NGOẠI GIỚI</h2>
+              </div>
+            </div>
+            <button id="lobby-btn-close-outer" type="button" class="modal-close-btn" title="Đóng">✕</button>
+          </div>
+
+          <div id="lobby-outer-modal-body" class="xx-outer-modal-body">
+            <div class="xx-outer-loading">🌀 Đang đồng bộ dữ liệu phong ấn 4 Giới...</div>
+          </div>
+        </div>
+      </div>
+
       <!-- NGĂN KÉO / MODAL PHÒNG CÔNG KHAI GỌN ĐẸP (GIỮ SẢNH KHÔNG BỊ KÉO DÀI) -->
       <div id="lobby-rooms-drawer" class="modal-backdrop hidden">
         <div class="glass xx-rooms-modal">
@@ -334,6 +374,12 @@ export class LobbyUI {
     this.activeReconnectSession = null;
     this.profileSlot = this.rootEl.querySelector('#lobby-profile-slot');
     this.wormholeCardEl = this.rootEl.querySelector('#lobby-wormhole-card');
+    this.btnOuterPortal = this.rootEl.querySelector('#lobby-outer-portal-btn');
+    this.outerPortalProgEl = this.rootEl.querySelector('#lobby-outer-portal-prog');
+    this.outerModalEl = this.rootEl.querySelector('#lobby-outer-realm-modal');
+    this.outerModalBodyEl = this.rootEl.querySelector('#lobby-outer-modal-body');
+    this.btnCloseOuterModal = this.rootEl.querySelector('#lobby-btn-close-outer');
+    this.outerRealmStatus = null;
     this.graphicsSwitcher = this.rootEl.querySelector('#lobby-graphics-switcher');
     this.setupSection = this.rootEl.querySelector('#lobby-setup-section');
     this.waitingSection = this.rootEl.querySelector('#lobby-waiting-section');
@@ -447,6 +493,20 @@ export class LobbyUI {
     this.btnCloseRooms?.addEventListener('click', () => {
       this.roomsDrawerOpen = false;
       this.roomsDrawerEl?.classList.add('hidden');
+    });
+
+    // Cánh Cổng Xoáy Ngoại Giới Modal
+    this.btnOuterPortal?.addEventListener('click', (e) => {
+      this.vfxCanvas?.spawnClickSparks(e.clientX, e.clientY, '#c084fc', 24);
+      this.openOuterRealmModal();
+    });
+    this.btnCloseOuterModal?.addEventListener('click', () => {
+      this.closeOuterRealmModal();
+    });
+    this.outerModalEl?.addEventListener('click', (e) => {
+      if (e.target === this.outerModalEl) {
+        this.closeOuterRealmModal();
+      }
     });
     this.roomsDrawerEl?.addEventListener('click', (e) => {
       if (e.target === this.roomsDrawerEl) {
@@ -570,6 +630,151 @@ export class LobbyUI {
     if (worldWormhole) this.worldWormhole = worldWormhole;
     if (mvProfile !== undefined) this.mvProfile = mvProfile;
     this.renderWormholeCard();
+  }
+
+  setOuterRealmStatus(status) {
+    if (!status) return;
+    this.outerRealmStatus = status;
+    const done = Number(status.completedCount) || 0;
+    const total = Number(status.totalCount) || 4;
+    if (this.outerPortalProgEl) {
+      this.outerPortalProgEl.textContent = status.unlocked ? '✨ ĐÃ MỞ ẤN' : `${done} / ${total} Ấn`;
+    }
+    this.btnOuterPortal?.classList.toggle('is-unlocked', Boolean(status.unlocked));
+    if (this.outerModalEl && !this.outerModalEl.classList.contains('hidden')) {
+      this.renderOuterRealmModalBody();
+    }
+  }
+
+  async openOuterRealmModal() {
+    if (!this.outerModalEl) return;
+    this.outerModalEl.classList.remove('hidden');
+    if (this.outerModalBodyEl) {
+      this.outerModalBodyEl.innerHTML = `<div class="xx-outer-loading">🌀 Đang đồng bộ dữ liệu phong ấn 4 Giới...</div>`;
+    }
+    const res = await this.handlers.onFetchOuterRealmStatus?.();
+    if (res?.ok) {
+      this.setOuterRealmStatus(res);
+    } else if (this.outerModalBodyEl) {
+      this.outerModalBodyEl.innerHTML = `<div class="xx-outer-loading">⚠️ ${res?.error || 'Không thể tải dữ liệu Ngoại Giới.'}</div>`;
+    }
+  }
+
+  closeOuterRealmModal() {
+    this.outerModalEl?.classList.add('hidden');
+  }
+
+  renderOuterRealmModalBody() {
+    if (!this.outerModalBodyEl) return;
+    const st = this.outerRealmStatus;
+    if (!st) return;
+
+    const done = Number(st.completedCount) || 0;
+    const total = Number(st.totalCount) || 4;
+    const pct = Math.min(100, Math.round((done / Math.max(1, total)) * 100));
+    const unlocked = Boolean(st.unlocked);
+    const conditions = Array.isArray(st.conditions) ? st.conditions : [];
+
+    this.outerModalBodyEl.innerHTML = `
+      ${
+        !st.loggedIn
+          ? `<div class="xx-outer-login-warn">
+              <span>🔒 Bạn chưa đăng nhập tài khoản — tiến độ Ngoại Giới cần tài khoản để lưu vĩnh viễn.</span>
+              <button type="button" class="btn btn-gold xx-outer-login-btn" id="outer-btn-login">Đăng Nhập Ngay</button>
+            </div>`
+          : ''
+      }
+
+      <div class="xx-outer-progress-box ${unlocked ? 'is-unlocked' : ''}">
+        <div class="xx-outer-prog-top">
+          <span>TIẾN ĐỘ PHÁ PHONG ẤN TỨ GIỚI</span>
+          <strong>${done} / ${total} Điều Kiện (${pct}%)</strong>
+        </div>
+        <div class="xx-outer-prog-track">
+          <div class="xx-outer-prog-fill" style="width:${pct}%"></div>
+        </div>
+        <div class="xx-outer-prog-note">
+          ${
+            unlocked
+              ? '✨ Toàn bộ 4 phong ấn đã vỡ! Cánh Cổng Ngoại Giới đang rung chuyển sẵn sàng khai mở!'
+              : 'Chinh phục đủ cả 4 cột mốc tối thượng tại Tứ Giới để phá vỡ Đại Phong Ấn và bước sang Ngoại Giới.'
+          }
+        </div>
+      </div>
+
+      <div class="xx-outer-cond-list">
+        ${conditions
+          .map(
+            (c) => `
+          <div class="xx-outer-cond-card ${c.completed ? 'is-done' : ''}">
+            <div class="xx-outer-cond-icon">${c.icon || '🌀'}</div>
+            <div class="xx-outer-cond-info">
+              <div class="xx-outer-cond-realm">${c.realmName}</div>
+              <div class="xx-outer-cond-title">${c.title}</div>
+              <div class="xx-outer-cond-prog">${c.progressText}</div>
+            </div>
+            <div class="xx-outer-cond-action">
+              ${
+                c.completed
+                  ? `<span class="xx-outer-done-pill">✅ ĐÃ ĐẠT</span>`
+                  : `<button type="button" class="xx-outer-go-btn" data-go-realm="${c.realmId}">Đi Tới Ngay ➜</button>`
+              }
+            </div>
+          </div>
+        `
+          )
+          .join('')}
+      </div>
+
+      <div class="xx-outer-cta-wrap">
+        <button type="button" id="outer-btn-enter-main" class="xx-outer-cta-btn ${unlocked ? 'is-unlocked' : 'is-locked'}">
+          ${
+            unlocked
+              ? '✨ TIẾN VÀO NGOẠI GIỚI'
+              : '🔒 TIẾN VÀO NGOẠI GIỚI (ĐANG PHONG ẤN)'
+          }
+        </button>
+        <div id="outer-cta-msg" class="xx-outer-cta-msg">
+          ${
+            unlocked
+              ? '🌟 Đã Phá Phong Ấn — Khu Vực Ngoại Giới Sắp Khai Mở!'
+              : `Còn thiếu ${Math.max(0, total - done)} điều kiện nữa để giải ấn cánh cổng.`
+          }
+        </div>
+      </div>
+    `;
+
+    this.outerModalBodyEl.querySelector('#outer-btn-login')?.addEventListener('click', () => {
+      this.closeOuterRealmModal();
+      this.handlers.onRequireLogin?.();
+    });
+
+    this.outerModalBodyEl.querySelectorAll('[data-go-realm]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const realmId = btn.dataset.goRealm;
+        this.closeOuterRealmModal();
+        if (realmId) {
+          this.handlers.onEnterRealmDirect?.(realmId);
+        }
+      });
+    });
+
+    this.outerModalBodyEl.querySelector('#outer-btn-enter-main')?.addEventListener('click', () => {
+      const msgEl = this.outerModalBodyEl.querySelector('#outer-cta-msg');
+      if (unlocked) {
+        if (msgEl) {
+          msgEl.textContent = '🌌 ĐÃ PHÁ PHONG ẤN! Khu Vực Ngoại Giới (Đại Chiến Liên Vũ Trụ) sắp khai mở trong bản cập nhật tới!';
+          msgEl.classList.add('is-radiant');
+        }
+        this.handlers.onOuterRealmUnlockedClick?.();
+      } else {
+        if (msgEl) {
+          msgEl.textContent = `🔒 Phong ấn còn quá mạnh! Hãy hoàn thành nốt ${Math.max(0, total - done)} điều kiện còn lại.`;
+          msgEl.classList.add('is-shake');
+          setTimeout(() => msgEl.classList.remove('is-shake'), 420);
+        }
+      }
+    });
   }
 
   getPersonalOpenInfo() {

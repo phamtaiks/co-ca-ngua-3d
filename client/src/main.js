@@ -269,11 +269,17 @@ function syncMultiverseViews() {
 }
 
 async function refreshMultiverseState() {
-  const res = await authClient.fetchMultiverseState();
+  const [res, outerRes] = await Promise.all([
+    authClient.fetchMultiverseState(),
+    authClient.fetchOuterRealmStatus().catch(() => null),
+  ]);
   if (res?.ok) {
     if (res.worldWormhole) currentWorldWormhole = res.worldWormhole;
     currentMvProfile = res.profile || createDefaultMultiverseProfile();
     syncMultiverseViews();
+  }
+  if (outerRes?.ok) {
+    lobbyUI.setOuterRealmStatus(outerRes);
   }
 }
 
@@ -306,6 +312,9 @@ function returnToArenaWithCutscene() {
       const showLobby = !currentRoom || currentRoom.status === 'waiting';
       worldChatUI.setVisible(showLobby);
       lobbyUI.setVfxPaused?.(!showLobby);
+      authClient.fetchOuterRealmStatus().then((r) => {
+        if (r?.ok) lobbyUI.setOuterRealmStatus(r);
+      }).catch(() => {});
     },
   });
 }
@@ -597,6 +606,15 @@ const lobbyUI = new LobbyUI(lobbyOverlayEl, {
   },
   onOpenMultiverseHub: () => multiverseHubUI.open(),
   onQuickEnterRealm: (realmId) => enterRealmWithCutscene(realmId),
+  onEnterRealmDirect: (realmId) => enterRealmWithCutscene(realmId),
+  onFetchOuterRealmStatus: () => authClient.fetchOuterRealmStatus(),
+  onRequireLogin: () => authUI.open('login'),
+  onOuterRealmUnlockedClick: () => {
+    audioManager.play('event');
+    hudUI.showFloatingToast('🌌 Đã Phá Phong Ấn — Khu Vực Ngoại Giới Sắp Khai Mở!', {
+      extraClass: 'skill-toast',
+    });
+  },
   onToggleVoiceChat: async () => {
     const res = await voiceManager.toggleRoomVoice();
     if (!res?.ok) {
