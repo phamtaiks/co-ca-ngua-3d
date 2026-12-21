@@ -1891,22 +1891,25 @@ export class TuTienOpenWorld {
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.clip();
 
-    // Vẽ 4 góc địa hình thật theo tọa độ quanh gốc (0, 0)!
+    // Vẽ 4 góc địa hình thật theo tọa độ quanh gốc (0, 0) — an toàn tuyệt đối ở mọi tọa độ vô hạn!
     const ox = cx + (0 - this.player.x) * scale;
     const oy = cy + (0 - this.player.y) * scale;
+    const cx0 = clamp(ox, -size, size * 2);
+    const cy0 = clamp(oy, -size, size * 2);
+    const BIG = size * 4;
 
     // Đông Bắc: Đào Hoa Lâm (xanh tươi)
     ctx.fillStyle = WORLD_REGIONS.dao_hoa_lam.mapColor;
-    ctx.fillRect(ox, 0, size - ox + 200, oy);
+    ctx.fillRect(cx0, cy0 - BIG, BIG, BIG);
     // Tây Bắc: Trúc Lâm Kiếm Cốc (xanh đậm)
     ctx.fillStyle = WORLD_REGIONS.truc_lam_kiem_coc.mapColor;
-    ctx.fillRect(-200, 0, ox + 200, oy);
+    ctx.fillRect(cx0 - BIG, cy0 - BIG, BIG, BIG);
     // Đông Nam: Vân Hải Tiên Sơn (xanh ngọc)
     ctx.fillStyle = WORLD_REGIONS.van_hai_tien_son.mapColor;
-    ctx.fillRect(ox, oy, size - ox + 200, size - oy + 200);
+    ctx.fillRect(cx0, cy0, BIG, BIG);
     // Tây Nam: U Minh Huyết Cốc (đỏ sẫm)
     ctx.fillStyle = WORLD_REGIONS.u_minh_huyet_coc.mapColor;
-    ctx.fillRect(-200, oy, ox + 200, size - oy + 200);
+    ctx.fillRect(cx0 - BIG, cy0, BIG, BIG);
 
     // 4 Con đường đá tỏa từ Thanh Vân Trấn
     ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
