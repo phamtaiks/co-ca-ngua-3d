@@ -778,7 +778,7 @@ export class TuTienRealmUI {
         </div>
 
         <div class="ttw-stele-list">
-          <h4>🌀 5 BIA TRUYỀN TỐNG &amp; 2 ĐẠI BOSS DÃ NGOẠI</h4>
+          <h4>🌀 5 BIA TRUYỀN TỐNG &amp; 4 ĐẠI BOSS DÃ NGOẠI</h4>
           ${TELEPORT_STELES.map((st) => {
             const isOpen = unlocked.has(st.id);
             return `
@@ -796,7 +796,7 @@ export class TuTienRealmUI {
             `;
           }).join('')}
 
-          ${['boss_van_hai', 'boss_huyet_ma']
+          ${['boss_cuu_vi', 'boss_kiem_ma', 'boss_van_hai', 'boss_huyet_ma']
             .map((bid) => {
               const b = WORLD_MOB_TYPES[bid];
               return `
