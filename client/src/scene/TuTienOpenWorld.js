@@ -1,4 +1,4 @@
-import { BOSS_CLASSES } from '../../../shared/bossClasses.js';
+﻿import { BOSS_CLASSES } from '../../../shared/bossClasses.js';
 import {
   CHUNK_SIZE,
   CORE_WORLD_RADIUS,
@@ -3119,7 +3119,7 @@ export class TuTienOpenWorld {
   /**
    * Vẽ 1 khung từ Atlas 8 hướng (4 cột x 8 hàng, KHÔNG lật gương vì đã đủ 8 góc thực tế!)
    */
-  drawDir8Frame(ctx, sheet, col, row, drawH) {
+  drawDir8Frame(ctx, sheet, col, row, drawH) { if (!sheet || !sheet.img || !sheet.img.complete || !sheet.cellW || !sheet.cellH || !sheet.cols || !sheet.rows) return;
     const c = ((col | 0) % sheet.cols + sheet.cols) % sheet.cols;
     const r = ((row | 0) % sheet.rows + sheet.rows) % sheet.rows;
     const drawW = (sheet.cellW / Math.max(1, sheet.cellH)) * drawH;
@@ -3773,3 +3773,4 @@ export class TuTienOpenWorld {
     this.canvas?.removeEventListener('pointerdown', this._onPointerDown);
   }
 }
+
