@@ -332,11 +332,13 @@ export class TuTienOpenWorld {
       tiles: {},
       worldMap: null,
       artifact: null,
+      vfxSheets: {},
     };
     this.tilePatterns = {};
     this.dir8Sheets = {};
     this.skillVfx = new SkillVfxEngine();
 
+    window.__ttWorld = this;
     this.bindInputs();
     this._onResize = () => this.resize();
     this.resizeObserver = new ResizeObserver(this._onResize);
@@ -467,6 +469,19 @@ export class TuTienOpenWorld {
       }
     }
 
+    // 5b. Nạp 6 Sprite Sheet VFX Kỹ Năng 2.5D Khổng Lồ (4x4, tự nhận .png hoặc .jpg)
+    for (const cid of classIds) {
+      loadImg(`/images/tutien_world/vfx/vfx_${cid}.png`).then((img) => {
+        if (img) {
+          this.images.vfxSheets[cid] = img;
+        } else {
+          loadImg(`/images/tutien_world/vfx/vfx_${cid}.jpg`).then((jpgImg) => {
+            if (jpgImg) this.images.vfxSheets[cid] = jpgImg;
+          });
+        }
+      });
+    }
+
     // 6. Nạp ảnh Bản Đồ Thế Giới Lớn cho Radar Mini-Map phóng to
     loadImg('/images/tutien_world/env/world_map_tutien.jpg').then((img) => {
       if (img) this.images.worldMap = img;
@@ -575,6 +590,20 @@ export class TuTienOpenWorld {
         this.interactNearestNpc();
       } else if (code === 'KeyM' || key === 'm') {
         this.onOpenWorldMap?.();
+      } else if (code === 'KeyC' || key === 'c') {
+        this.devSwitchClass();
+      } else if (code === 'Digit1') {
+        this.devSwitchClass('swordmage');
+      } else if (code === 'Digit2') {
+        this.devSwitchClass('knight');
+      } else if (code === 'Digit3') {
+        this.devSwitchClass('archer');
+      } else if (code === 'Digit4') {
+        this.devSwitchClass('lancer');
+      } else if (code === 'Digit5') {
+        this.devSwitchClass('assassin');
+      } else if (code === 'Digit6') {
+        this.devSwitchClass('berserker');
       }
     };
     this._onKeyUp = (e) => {
@@ -635,6 +664,29 @@ export class TuTienOpenWorld {
   setFlyingMode(enabled) {
     this.player.flyingMode = Boolean(enabled);
     this.emitHud(true);
+  }
+
+  devSwitchClass(classId) {
+    const classIds = ['swordmage', 'knight', 'archer', 'lancer', 'assassin', 'berserker'];
+    const labels = {
+      swordmage: 'Kiếm Pháp Sư',
+      knight: 'Hiệp Sĩ',
+      archer: 'Cung Thủ',
+      lancer: 'Thương Kỵ',
+      assassin: 'Thích Khách',
+      berserker: 'Cuồng Chiến',
+    };
+    let nextId = classId;
+    if (!nextId || !classIds.includes(nextId)) {
+      const idx = classIds.indexOf(this.classId);
+      nextId = classIds[(idx + 1) % classIds.length];
+    }
+    this.classId = nextId;
+    this.shockwaves.push({ x: this.player.x, y: this.player.y, r: 12, maxR: 120, color: '#fde047', life: 0, maxLife: 0.4 });
+    this.spawnParticles(this.player.x, this.player.y - 30, 20, { color: '#fde047', minSpd: 50, maxSpd: 180 });
+    this.spawnFloatText(this.player.x, this.player.y - 95, `🔄 [DEV] Đổi phái: ${labels[nextId] || nextId}`, '#fde047', 19);
+    this.emitHud(true);
+    return nextId;
   }
 
   setActiveDialogNpc(npcId) {
@@ -2854,7 +2906,23 @@ export class TuTienOpenWorld {
       return;
     }
 
+    const vfxSheet = this.images.vfxSheets?.[this.classId] || null;
+
     if (slot === 'skill1') {
+      if (vfxSheet) {
+        this.epicEffects.push({
+          kind: 'vfx_sheet',
+          img: vfxSheet,
+          x: targetWorld.x,
+          y: targetWorld.y - 30,
+          size: 520,
+          cols: 4,
+          rows: 4,
+          totalFrames: 15, // Bỏ khung cuối cùng để sạch hoàn toàn
+          life: 0,
+          maxLife: 0.95,
+        });
+      }
       // Chiêu 1 (Q): Trận Pháp Bát Quái + Rồng Lượn Xung Kích / Mưa Kiếm / Phượng Hỏa
       this.epicEffects.push({
         kind: 'ground_rune',
@@ -2896,6 +2964,20 @@ export class TuTienOpenWorld {
     }
 
     // TUYỆT KỸ (R): RỒNG BAY PHƯỢNG MÚA + VẠN KIẾM QUY TÔNG + ĐẠI TRẬN PHÁP!
+    if (vfxSheet) {
+      this.epicEffects.push({
+        kind: 'vfx_sheet',
+        img: vfxSheet,
+        x: targetWorld.x,
+        y: targetWorld.y - 45,
+        size: 860, // Khổng lồ chuẩn phim Tu Tiên!
+        cols: 4,
+        rows: 4,
+        totalFrames: 15,
+        life: 0,
+        maxLife: 1.35,
+      });
+    }
     this.epicEffects.push({
       kind: 'ground_rune',
       x: targetWorld.x,
@@ -2969,7 +3051,33 @@ export class TuTienOpenWorld {
     for (const fx of this.epicEffects) {
       const t = clamp(fx.life / Math.max(0.01, fx.maxLife), 0, 1);
 
-      if (fx.kind === 'ground_rune') {
+      if (fx.kind === 'vfx_sheet' && fx.img) {
+        const total = fx.totalFrames || 15;
+        const idx = Math.min(total - 1, Math.floor(t * total));
+        const col = idx % fx.cols;
+        const row = Math.floor(idx / fx.cols);
+        const cw = fx.img.width / fx.cols;
+        const ch = fx.img.height / fx.rows;
+        // Cắt nhẹ 2% viền mỗi ô tránh lẹm khung kế bên
+        const padX = cw * 0.02;
+        const padY = ch * 0.02;
+        const alpha = t < 0.08 ? t / 0.08 : t > 0.85 ? (1 - t) / 0.15 : 1;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = clamp(alpha, 0, 1);
+        ctx.drawImage(
+          fx.img,
+          col * cw + padX,
+          row * ch + padY,
+          cw - padX * 2,
+          ch - padY * 2,
+          fx.x - fx.size * 0.5,
+          fx.y - fx.size * 0.55,
+          fx.size,
+          fx.size
+        );
+        ctx.restore();
+      } else       if (fx.kind === 'ground_rune') {
         const alpha = t < 0.15 ? t / 0.15 : 1 - (t - 0.15) / 0.85;
         ctx.save();
         ctx.translate(fx.x, fx.y);
