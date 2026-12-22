@@ -238,6 +238,14 @@ export class TuTienOpenWorld {
       ultiCd: 0,
       afterimages: [],
       attackSwingTimer: 0,
+      attackDuration: 0.34,
+      attackSlot: 'basic',
+      attackAngle: 0,
+      attackFrame: 0,
+      attackSpin: 0,
+      attackLiftZ: 0,
+      comboStep: 0,
+      comboResetTimer: 0,
       attackLungeX: 0,
       attackLungeY: 0,
     };
@@ -267,6 +275,7 @@ export class TuTienOpenWorld {
     this.thunderBolts = [];
     this.bossTelegraphs = [];
     this.enemyProjectiles = [];
+    this.epicEffects = [];
     this.bossRespawnAt = {};
     this.mapWaypoint = null;
     this.activeDialogNpcId = null;
@@ -873,9 +882,22 @@ export class TuTienOpenWorld {
       this.screenFlash = 0.28;
     }
 
-    this.player.attackSwingTimer = 0.28;
-    this.player.attackLungeX = aimX * 22;
-    this.player.attackLungeY = aimY * 14;
+    if (slot === 'basic') {
+      this.player.comboStep = this.player.comboResetTimer > 0 ? (this.player.comboStep + 1) % 3 : 0;
+      this.player.comboResetTimer = 1.45;
+      this.player.attackDuration = this.player.comboStep === 2 ? 0.42 : 0.32;
+    } else if (slot === 'skill1') {
+      this.player.attackDuration = 0.54;
+    } else {
+      this.player.attackDuration = 0.96;
+    }
+    this.player.attackSlot = slot;
+    this.player.attackAngle = Math.atan2(aimY, aimX);
+    this.player.attackSwingTimer = this.player.attackDuration;
+    this.player.attackFrame = 0;
+    const lungeForce = slot === 'ulti' ? 38 : slot === 'skill1' ? 32 : this.player.comboStep === 2 ? 28 : 20;
+    this.player.attackLungeX = aimX * lungeForce;
+    this.player.attackLungeY = aimY * (lungeForce * 0.68);
 
     const screenHero = this.worldToScreen(this.player.x, this.player.y - this.player.z);
     const targetWorld = nearest
@@ -892,6 +914,7 @@ export class TuTienOpenWorld {
       H: this.height,
     });
     this.onSfx?.(slot);
+    this.spawnEpicSkillVfx(slot, targetWorld, aimX, aimY);
 
     const mult = slot === 'ulti' ? 4.4 : slot === 'skill1' ? 2.15 : 1.0;
     const aoeRadius = slot === 'ulti' ? 330 : slot === 'skill1' ? 225 : 125;
@@ -1300,10 +1323,42 @@ export class TuTienOpenWorld {
     if (p.basicCd > 0) p.basicCd = Math.max(0, p.basicCd - dt);
     if (p.skill1Cd > 0) p.skill1Cd = Math.max(0, p.skill1Cd - dt);
     if (p.ultiCd > 0) p.ultiCd = Math.max(0, p.ultiCd - dt);
+    if (p.comboResetTimer > 0) p.comboResetTimer = Math.max(0, p.comboResetTimer - dt);
     if (p.attackSwingTimer > 0) {
       p.attackSwingTimer = Math.max(0, p.attackSwingTimer - dt);
-      p.attackLungeX *= Math.pow(0.02, dt);
-      p.attackLungeY *= Math.pow(0.02, dt);
+      const prog = clamp(1 - p.attackSwingTimer / Math.max(0.01, p.attackDuration), 0, 1);
+      p.attackFrame = Math.min(3, Math.floor(prog * 4));
+      p.attackLungeX *= Math.pow(0.03, dt);
+      p.attackLungeY *= Math.pow(0.03, dt);
+
+      if (p.attackSlot === 'ulti') {
+        // Bay vút lên tụ khí rồi giáng đòn mạnh
+        p.attackLiftZ = Math.sin(prog * Math.PI) * 58;
+        p.attackSpin = Math.sin(prog * Math.PI * 2) * 0.28;
+        if (Math.random() < 0.65) {
+          p.afterimages.push({ x: p.x + p.attackLungeX, y: p.y + p.attackLungeY, z: p.z + p.attackLiftZ, facing: p.facing, dir8: p.dir8, alpha: 0.56 });
+          if (p.afterimages.length > 6) p.afterimages.shift();
+        }
+      } else if (p.attackSlot === 'skill1') {
+        p.attackLiftZ = Math.sin(prog * Math.PI) * 26;
+        p.attackSpin = (prog < 0.3 ? -0.22 : Math.sin((prog - 0.3) * Math.PI * 1.4) * 0.32) * p.facing;
+        if (Math.random() < 0.45) {
+          p.afterimages.push({ x: p.x + p.attackLungeX, y: p.y + p.attackLungeY, z: p.z + p.attackLiftZ, facing: p.facing, dir8: p.dir8, alpha: 0.48 });
+          if (p.afterimages.length > 5) p.afterimages.shift();
+        }
+      } else {
+        // 3-hit combo: chém trái -> chém phải -> nhảy xoay chém 360°
+        p.attackLiftZ = p.comboStep === 2 ? Math.sin(prog * Math.PI) * 20 : Math.sin(prog * Math.PI) * 7;
+        const dirSign = p.comboStep === 1 ? -1 : 1;
+        p.attackSpin = Math.sin(prog * Math.PI) * (p.comboStep === 2 ? 0.34 : 0.22) * p.facing * dirSign;
+      }
+      if (p.attackSwingTimer === 0) {
+        p.attackLiftZ = 0;
+        p.attackSpin = 0;
+      }
+    } else {
+      p.attackLiftZ = 0;
+      p.attackSpin = 0;
     }
 
     p.mp = Math.min(p.maxMp, p.mp + dt * 34);
@@ -1569,6 +1624,7 @@ export class TuTienOpenWorld {
       this.thunderBolts[i].life += dt;
       if (this.thunderBolts[i].life >= this.thunderBolts[i].maxLife) this.thunderBolts.splice(i, 1);
     }
+    this.updateEpicEffects(dt);
 
     this.hudTickTimer += dt;
     if (this.hudTickTimer >= 0.14) {
@@ -2763,6 +2819,342 @@ export class TuTienOpenWorld {
     ctx.restore();
   }
 
+  // ==================== HỆ THỐNG HIỆU ỨNG KỸ NĂNG RỒNG BAY PHƯỢNG MÚA ====================
+  spawnEpicSkillVfx(slot, targetWorld, aimX, aimY) {
+    const p = this.player;
+    const angle = Math.atan2(aimY, aimX);
+    const paletteByClass = {
+      swordmage: { main: '#2dd4bf', sub: '#fde047', glow: '#5eead4' },
+      knight: { main: '#f97316', sub: '#fde047', glow: '#fb923c' },
+      berserker: { main: '#ef4444', sub: '#facc15', glow: '#f87171' },
+      lancer: { main: '#f59e0b', sub: '#ef4444', glow: '#fde047' },
+      archer: { main: '#38bdf8', sub: '#fef08a', glow: '#7dd3fc' },
+      assassin: { main: '#a855f7', sub: '#ec4899', glow: '#e879f9' },
+    };
+    const pal = paletteByClass[this.classId] || paletteByClass.swordmage;
+
+    if (slot === 'basic') {
+      // Vệt chém năng lượng sắc nét + đòn 3 xoay 360° kèm sóng khí
+      this.epicEffects.push({
+        kind: p.comboStep === 2 ? 'whirl_slash' : 'slash_arc',
+        x: p.x + aimX * 24,
+        y: p.y - 44 + aimY * 14,
+        angle,
+        flip: p.comboStep === 1 ? -1 : 1,
+        radius: p.comboStep === 2 ? 115 : 88,
+        color: pal.main,
+        subColor: pal.sub,
+        life: 0,
+        maxLife: p.comboStep === 2 ? 0.38 : 0.26,
+      });
+      if (p.comboStep === 2) {
+        this.shockwaves.push({ x: p.x, y: p.y, r: 14, maxR: 125, color: pal.sub, life: 0, maxLife: 0.34 });
+        this.spawnParticles(targetWorld.x, targetWorld.y - 30, 14, { color: pal.sub, minSpd: 70, maxSpd: 210 });
+      }
+      return;
+    }
+
+    if (slot === 'skill1') {
+      // Chiêu 1 (Q): Trận Pháp Bát Quái + Rồng Lượn Xung Kích / Mưa Kiếm / Phượng Hỏa
+      this.epicEffects.push({
+        kind: 'ground_rune',
+        x: targetWorld.x,
+        y: targetWorld.y,
+        radius: 145,
+        color: pal.main,
+        subColor: pal.sub,
+        life: 0,
+        maxLife: 0.9,
+      });
+      this.epicEffects.push({
+        kind: 'dragon_spiral',
+        sx: p.x,
+        sy: p.y - 48,
+        tx: targetWorld.x,
+        ty: targetWorld.y - 30,
+        color: pal.main,
+        subColor: pal.sub,
+        life: 0,
+        maxLife: 0.78,
+        scale: 0.85,
+      });
+      this.epicEffects.push({
+        kind: 'slash_arc',
+        x: p.x + aimX * 30,
+        y: p.y - 50 + aimY * 18,
+        angle,
+        flip: 1,
+        radius: 125,
+        color: pal.sub,
+        subColor: '#ffffff',
+        life: 0,
+        maxLife: 0.36,
+      });
+      this.shockwaves.push({ x: targetWorld.x, y: targetWorld.y, r: 16, maxR: 170, color: pal.main, life: 0, maxLife: 0.45 });
+      this.spawnParticles(targetWorld.x, targetWorld.y - 35, 24, { color: pal.sub, minSpd: 80, maxSpd: 260, maxSize: 5.5 });
+      return;
+    }
+
+    // TUYỆT KỸ (R): RỒNG BAY PHƯỢNG MÚA + VẠN KIẾM QUY TÔNG + ĐẠI TRẬN PHÁP!
+    this.epicEffects.push({
+      kind: 'ground_rune',
+      x: targetWorld.x,
+      y: targetWorld.y,
+      radius: 250,
+      color: '#fde047',
+      subColor: pal.main,
+      life: 0,
+      maxLife: 1.55,
+    });
+    // Rồng Vàng / Rồng Ngọc bay xoắn ốc giáng xuống
+    this.epicEffects.push({
+      kind: 'dragon_spiral',
+      sx: p.x,
+      sy: p.y - 80,
+      tx: targetWorld.x,
+      ty: targetWorld.y - 20,
+      color: '#fde047',
+      subColor: pal.main,
+      life: 0,
+      maxLife: 1.25,
+      scale: 1.35,
+    });
+    // Phượng Hoàng Lửa sải cánh bay vút qua chiến trường
+    this.epicEffects.push({
+      kind: 'phoenix_soar',
+      sx: p.x - aimX * 120,
+      sy: p.y - 90,
+      tx: targetWorld.x + aimX * 150,
+      ty: targetWorld.y - 60,
+      angle,
+      color: '#f97316',
+      subColor: '#fef08a',
+      life: 0,
+      maxLife: 1.15,
+    });
+    // 10 Thanh Phi Kiếm / Giáo Ánh Sáng xoay vòng rồi cắm xuống mục tiêu
+    for (let i = 0; i < 10; i++) {
+      const a = (i * Math.PI * 2) / 10;
+      this.epicEffects.push({
+        kind: 'sky_blade',
+        tx: targetWorld.x + Math.cos(a) * (35 + (i % 3) * 42),
+        ty: targetWorld.y + Math.sin(a) * (22 + (i % 3) * 26),
+        delay: i * 0.045,
+        color: i % 2 === 0 ? '#fde047' : pal.main,
+        life: 0,
+        maxLife: 0.72 + i * 0.045,
+      });
+    }
+    this.shockwaves.push({ x: targetWorld.x, y: targetWorld.y, r: 22, maxR: 290, color: '#fde047', life: 0, maxLife: 0.72 });
+    this.shockwaves.push({ x: targetWorld.x, y: targetWorld.y, r: 12, maxR: 210, color: pal.main, life: 0, maxLife: 0.58 });
+    this.spawnParticles(targetWorld.x, targetWorld.y - 40, 42, { color: '#fde047', minSpd: 90, maxSpd: 340, maxSize: 6.5 });
+    this.spawnParticles(targetWorld.x, targetWorld.y - 40, 28, { color: pal.main, minSpd: 70, maxSpd: 280, maxSize: 5.5 });
+  }
+
+  updateEpicEffects(dt) {
+    for (let i = this.epicEffects.length - 1; i >= 0; i--) {
+      const fx = this.epicEffects[i];
+      fx.life += dt;
+      if (fx.life >= fx.maxLife) {
+        this.epicEffects.splice(i, 1);
+      }
+    }
+  }
+
+  drawEpicEffects(ctx) {
+    if (!this.epicEffects || this.epicEffects.length === 0) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    for (const fx of this.epicEffects) {
+      const t = clamp(fx.life / Math.max(0.01, fx.maxLife), 0, 1);
+
+      if (fx.kind === 'ground_rune') {
+        const alpha = t < 0.15 ? t / 0.15 : 1 - (t - 0.15) / 0.85;
+        ctx.save();
+        ctx.translate(fx.x, fx.y);
+        ctx.scale(1, 0.52);
+        ctx.globalAlpha = clamp(alpha, 0, 1) * 0.85;
+        const r = fx.radius * (0.65 + Math.min(1, t * 2.5) * 0.35);
+        // Vòng ngoài xoay thuận
+        ctx.save();
+        ctx.rotate(this.elapsed * 2.4);
+        ctx.strokeStyle = fx.color;
+        ctx.lineWidth = 4.5;
+        ctx.setLineDash([22, 10]);
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        // Ngôi sao 6 cánh / Bát quái xoay ngược
+        ctx.save();
+        ctx.rotate(-this.elapsed * 3.1);
+        ctx.strokeStyle = fx.subColor;
+        ctx.lineWidth = 3;
+        for (let k = 0; k < 2; k++) {
+          ctx.beginPath();
+          for (let j = 0; j < 3; j++) {
+            const a = (j * Math.PI * 2) / 3 + (k * Math.PI) / 3;
+            const px = Math.cos(a) * r * 0.78;
+            const py = Math.sin(a) * r * 0.78;
+            if (j === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        }
+        ctx.restore();
+        ctx.restore();
+      } else if (fx.kind === 'slash_arc' || fx.kind === 'whirl_slash') {
+        const alpha = 1 - t;
+        ctx.save();
+        ctx.translate(fx.x, fx.y);
+        ctx.rotate(fx.angle);
+        ctx.scale(1, fx.flip || 1);
+        ctx.globalAlpha = alpha;
+        const sweep = fx.kind === 'whirl_slash' ? Math.PI * 1.85 : Math.PI * 0.92;
+        const startA = -sweep * 0.5 + t * 0.85;
+        const endA = startA + sweep * (0.4 + t * 0.6);
+        // Vầng sáng chém ngoài
+        ctx.strokeStyle = fx.color;
+        ctx.lineWidth = (fx.kind === 'whirl_slash' ? 22 : 16) * alpha + 3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(0, 0, fx.radius * (0.85 + t * 0.25), startA, endA);
+        ctx.stroke();
+        // Lõi trắng sắc bén
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 6 * alpha + 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, fx.radius * (0.88 + t * 0.25), startA + 0.15, endA);
+        ctx.stroke();
+        ctx.restore();
+      } else if (fx.kind === 'dragon_spiral') {
+        // RỒNG NĂNG LƯỢNG UỐN LƯỢN XOẮN ỐC TỪ NGƯỜI CHƠI TỚI MỤC TIÊU!
+        const alpha = t < 0.8 ? 1 : (1 - t) / 0.2;
+        const segs = 18;
+        const sc = fx.scale || 1;
+        ctx.save();
+        ctx.globalAlpha = clamp(alpha, 0, 1);
+        for (let s = segs; s >= 0; s--) {
+          const st = clamp(t * 1.15 - s * 0.038, 0, 1);
+          if (st <= 0) continue;
+          const bx = fx.sx + (fx.tx - fx.sx) * st;
+          const by = fx.sy + (fx.ty - fx.sy) * st;
+          const spiralR = (1 - st * 0.35) * 68 * sc;
+          const ang = st * Math.PI * 4.5 + this.elapsed * 6;
+          const px = bx + Math.cos(ang) * spiralR;
+          const py = by + Math.sin(ang) * spiralR * 0.52 - Math.sin(st * Math.PI) * 110 * sc;
+          const rad = (s === 0 ? 22 : Math.max(5, 18 - s * 0.75)) * sc;
+
+          const grad = ctx.createRadialGradient(px, py, 2, px, py, rad * 1.6);
+          grad.addColorStop(0, '#ffffff');
+          grad.addColorStop(0.4, s % 2 === 0 ? fx.color : fx.subColor);
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(px, py, rad * 1.6, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Đầu rồng có 2 sừng sáng & mắt rực
+          if (s === 0) {
+            ctx.strokeStyle = '#fef08a';
+            ctx.lineWidth = 3.5 * sc;
+            ctx.beginPath();
+            ctx.moveTo(px - 8 * sc, py - 8 * sc);
+            ctx.lineTo(px - 22 * sc, py - 24 * sc);
+            ctx.moveTo(px + 8 * sc, py - 8 * sc);
+            ctx.lineTo(px + 22 * sc, py - 24 * sc);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      } else if (fx.kind === 'phoenix_soar') {
+        // PHƯỢNG HOÀNG LỬA SẢI CÁNH BAY VÚT QUA CHIẾN TRƯỜNG!
+        const alpha = t < 0.75 ? 1 : (1 - t) / 0.25;
+        const px = fx.sx + (fx.tx - fx.sx) * t;
+        const py = fx.sy + (fx.ty - fx.sy) * t - Math.sin(t * Math.PI) * 120;
+        const flap = Math.sin(this.elapsed * 22) * 28;
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(fx.angle);
+        ctx.globalAlpha = clamp(alpha, 0, 1);
+
+        // Đuôi lửa 3 dải dài
+        for (let tail = -1; tail <= 1; tail++) {
+          ctx.strokeStyle = tail === 0 ? '#fef08a' : fx.color;
+          ctx.lineWidth = tail === 0 ? 7 : 4.5;
+          ctx.beginPath();
+          ctx.moveTo(-10, tail * 6);
+          ctx.quadraticCurveTo(-55, tail * 22 + Math.sin(this.elapsed * 18 + tail) * 12, -110, tail * 14);
+          ctx.stroke();
+        }
+        // Đôi cánh phượng rực lửa sải rộng
+        ctx.fillStyle = fx.color;
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 3;
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(14, 0);
+          ctx.quadraticCurveTo(-8, side * (62 + flap), -48, side * (86 + flap * 0.8));
+          ctx.quadraticCurveTo(-24, side * 34, -14, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        // Thân phượng sáng rực
+        const g = ctx.createRadialGradient(8, 0, 2, 8, 0, 28);
+        g.addColorStop(0, '#ffffff');
+        g.addColorStop(0.5, '#fde047');
+        g.addColorStop(1, 'rgba(249,115,22,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(8, 0, 28, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (fx.kind === 'sky_blade') {
+        // VẠN KIẾM TỪ TRỜI GIÁNG XUỐNG CẮM ĐẤT!
+        if (fx.life < fx.delay) continue;
+        const bt = clamp((fx.life - fx.delay) / Math.max(0.01, fx.maxLife - fx.delay), 0, 1);
+        const drop = bt < 0.35 ? 1 - bt / 0.35 : 0;
+        const alpha = bt < 0.7 ? 1 : (1 - bt) / 0.3;
+        const by = fx.ty - drop * 340;
+        ctx.save();
+        ctx.globalAlpha = clamp(alpha, 0, 1);
+        ctx.strokeStyle = fx.color;
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(fx.tx, by - 72);
+        ctx.lineTo(fx.tx, by);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(fx.tx, by - 68);
+        ctx.lineTo(fx.tx, by - 4);
+        ctx.stroke();
+        // Chữ thập chuôi kiếm
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(fx.tx - 12, by - 54);
+        ctx.lineTo(fx.tx + 12, by - 54);
+        ctx.stroke();
+        // Vòng nổ khi chạm đất
+        if (bt >= 0.35) {
+          const imp = (bt - 0.35) / 0.65;
+          ctx.strokeStyle = fx.color;
+          ctx.lineWidth = 3 * (1 - imp);
+          ctx.beginPath();
+          ctx.ellipse(fx.tx, fx.ty, 12 + imp * 42, (12 + imp * 42) * 0.5, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
   worldToScreen(wx, wy) {
     const zoom = this.camZoom || 1;
     return {
@@ -2988,6 +3380,7 @@ export class TuTienOpenWorld {
 
     // Đạn phép của Quái Bay & Vòng Hoa Lửa của Đào Hoa Mị Hậu
     this.drawEnemyProjectiles(ctx);
+    this.drawEpicEffects(ctx);
 
     // 4. Hạt Tiên Nguyên, Sóng Xung Kích, Hạt VFX, Thiên Lôi & Số Sát Thương
     ctx.save();
@@ -3484,14 +3877,23 @@ export class TuTienOpenWorld {
    */
   drawPlayer(ctx) {
     const p = this.player;
-    const dir8Sheet = this.dir8Sheets[`hero_${this.classId}`] || this.dir8Sheets.hero_swordmage || null;
+    const isAttacking = p.attackSwingTimer > 0.01;
+    const atkDir8Sheet = isAttacking ? this.dir8Sheets[`hero_${this.classId}_atk`] || null : null;
+    const dir8Sheet = atkDir8Sheet || this.dir8Sheets[`hero_${this.classId}`] || this.dir8Sheets.hero_swordmage || null;
     const idleImg = this.images.heroesIdle[this.classId] || this.images.heroesIdle.swordmage;
     const runFrames = this.images.heroesRun[this.classId] || [];
 
     let sprite = idleImg;
     let isRunSheetFrame = false;
     let dir8Col = 0;
-    if (p.state === 'jump') {
+    if (isAttacking) {
+      // Múa tay chân liên tục qua 4 khung hình khi xuất chiêu!
+      dir8Col = p.attackFrame;
+      if (runFrames[p.attackFrame]) {
+        sprite = runFrames[p.attackFrame];
+        isRunSheetFrame = true;
+      }
+    } else if (p.state === 'jump') {
       dir8Col = 1;
       if (runFrames[1]) {
         sprite = runFrames[1];
@@ -3503,15 +3905,13 @@ export class TuTienOpenWorld {
         sprite = runFrames[p.runFrame];
         isRunSheetFrame = true;
       }
-    } else if (p.state === 'attack') {
-      dir8Col = 2;
     }
 
     const drawH = dir8Sheet ? 166 : isRunSheetFrame ? 158 : 148;
     const drawW = dir8Sheet ? drawH : sprite ? (sprite.width / Math.max(1, sprite.height)) * drawH : 132;
     const px = p.x + p.attackLungeX;
     const py = p.y + p.attackLungeY;
-    const heroY = py - p.z;
+    const heroY = py - p.z - (p.attackLiftZ || 0);
 
     // 1. Contact shadow mềm bám sát mặt đất (co giãn theo bước chạy & thu nhỏ khi Khinh Công!)
     ctx.save();
@@ -3589,9 +3989,11 @@ export class TuTienOpenWorld {
     if (dir8Sheet) {
       ctx.save();
       ctx.translate(px, heroY + 6);
-      const breathY = p.state === 'idle' ? 1.012 + Math.sin(this.elapsed * 3.2) * 0.013 : 1.0;
-      ctx.scale(1, breathY);
-      if (p.attackSwingTimer > 0) ctx.scale(1, 1.04);
+      if (p.attackSpin) ctx.rotate(p.attackSpin);
+      const breathY = p.state === 'idle' && !isAttacking ? 1.012 + Math.sin(this.elapsed * 3.2) * 0.013 : 1.0;
+      const atkSx = isAttacking ? 1.0 + Math.abs(p.attackSpin) * 0.35 : 1.0;
+      const atkSy = isAttacking ? 1.05 - Math.abs(p.attackSpin) * 0.12 : breathY;
+      ctx.scale(atkSx, atkSy);
       this.drawDir8Frame(ctx, dir8Sheet, dir8Col, p.dir8 || 0, drawH);
       ctx.restore();
     } else if (sprite) {
