@@ -162,6 +162,74 @@ function loadImg(src) {
 }
 
 /**
+ * Xử lý 1 lần duy nhất khi nạp Sprite Sheet VFX 4x4:
+ * - Khử nhiễu nền xám đen quanh viền
+ * - Phủ mặt nạ mờ dần hình tròn (radial feather) cho từng ô 4x4
+ * -> Hết hoàn toàn lỗi viền hình vuông khi vẽ đè lên bản đồ!
+ */
+function prepareFeatheredVfxSheet(img, cols = 4, rows = 4) {
+  try {
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    if (!w || !h) return img;
+    const out = document.createElement('canvas');
+    out.width = w;
+    out.height = h;
+    const octx = out.getContext('2d');
+
+    const cw = Math.floor(w / cols);
+    const ch = Math.floor(h / rows);
+    const cellCvs = document.createElement('canvas');
+    cellCvs.width = cw;
+    cellCvs.height = ch;
+    const cctx = cellCvs.getContext('2d', { willReadFrequently: true });
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        cctx.globalCompositeOperation = 'source-over';
+        cctx.clearRect(0, 0, cw, ch);
+        cctx.drawImage(img, c * cw, r * ch, cw, ch, 0, 0, cw, ch);
+
+        // Khử nền xám tối (nhiễu nén JPG/PNG) để blend lighter trong suốt tuyệt đối
+        const imgData = cctx.getImageData(0, 0, cw, ch);
+        const d = imgData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const lum = Math.max(d[i], d[i + 1], d[i + 2]);
+          if (lum < 24) {
+            d[i] = 0;
+            d[i + 1] = 0;
+            d[i + 2] = 0;
+            d[i + 3] = 0;
+          } else if (lum < 56) {
+            const k = (lum - 24) / 32;
+            d[i] = Math.round(d[i] * k);
+            d[i + 1] = Math.round(d[i + 1] * k);
+            d[i + 2] = Math.round(d[i + 2] * k);
+            d[i + 3] = Math.round(d[i + 3] * k);
+          }
+        }
+        cctx.putImageData(imgData, 0, 0);
+
+        // Mặt nạ mờ tròn mềm ở mép ô -> xóa sạch đường cắt hình vuông!
+        cctx.globalCompositeOperation = 'destination-in';
+        const rad = Math.min(cw, ch) * 0.48;
+        const grad = cctx.createRadialGradient(cw * 0.5, ch * 0.5, rad * 0.56, cw * 0.5, ch * 0.5, rad);
+        grad.addColorStop(0, 'rgba(255,255,255,1)');
+        grad.addColorStop(0.75, 'rgba(255,255,255,0.85)');
+        grad.addColorStop(1, 'rgba(255,255,255,0)');
+        cctx.fillStyle = grad;
+        cctx.fillRect(0, 0, cw, ch);
+
+        octx.drawImage(cellCvs, c * cw, r * ch);
+      }
+    }
+    return out;
+  } catch (err) {
+    return img;
+  }
+}
+
+/**
  * Động Cơ Thế Giới Mở Tu Tiên 20km² Vô Hạn — 60 FPS:
  * - Lát nền liền mạch bằng 5 ảnh ground tiles thật (`ctx.createPattern`) + đường lát đá 4 hướng + Thanh Vân Trấn sống động.
  * - 6 NPC PNG thật (có bóng đổ, thở nhẹ, bong bóng thoại định kỳ) + 12 Quái PNG tuần tra + 4 Đại Boss Dã Ngoại PNG + 18 Cảnh vật PNG.
@@ -184,7 +252,8 @@ export class TuTienOpenWorld {
 
     this.width = 1280;
     this.height = 720;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = window.innerWidth < 768 ? Math.min(window.devicePixelRatio || 1, 1.35) : Math.min(window.devicePixelRatio || 1, 1.5);
+    this.miniMapTimer = 0;
 
     this.running = false;
     this.rafId = null;
@@ -248,6 +317,7 @@ export class TuTienOpenWorld {
       comboResetTimer: 0,
       attackLungeX: 0,
       attackLungeY: 0,
+      attackLockTimer: 0,
     };
 
     this.cam = { x: this.player.x, y: this.player.y };
@@ -365,7 +435,11 @@ export class TuTienOpenWorld {
       try {
         this.update(dt);
         this.render();
-        this.renderMiniMap();
+        this.miniMapTimer += dt;
+        if (this.miniMapTimer >= 0.08) {
+          this.miniMapTimer = 0;
+          this.renderMiniMap();
+        }
       } catch (err) {
         console.error('[TuTienOpenWorld] frame error:', err);
       }
@@ -469,16 +543,28 @@ export class TuTienOpenWorld {
       }
     }
 
-    // 5b. Nạp 6 Sprite Sheet VFX Kỹ Năng 2.5D Khổng Lồ (4x4, tự nhận .png hoặc .jpg)
+    // 5b. Nạp 6 Sprite Sheet VFX Kỹ Năng 2.5D Khổng Lồ (4x4, tự bo mờ viền chống hình vuông!)
     for (const cid of classIds) {
       loadImg(`/images/tutien_world/vfx/vfx_${cid}.png`).then((img) => {
         if (img) {
-          this.images.vfxSheets[cid] = img;
+          this.images.vfxSheets[cid] = prepareFeatheredVfxSheet(img, 4, 4);
         } else {
           loadImg(`/images/tutien_world/vfx/vfx_${cid}.jpg`).then((jpgImg) => {
-            if (jpgImg) this.images.vfxSheets[cid] = jpgImg;
+            if (jpgImg) this.images.vfxSheets[cid] = prepareFeatheredVfxSheet(jpgImg, 4, 4);
           });
         }
+      });
+      // Tự nhận thêm sheet đánh 8 hướng nếu có đặt trong /dir8/hero_<cid>_atk.png
+      loadImg(`/images/tutien_world/dir8/hero_${cid}_atk.png`).then((atkImg) => {
+        if (!atkImg) return;
+        this.dir8Sheets[`hero_${cid}_atk`] = {
+          img: atkImg,
+          cols: 4,
+          rows: 8,
+          cellW: Math.round(atkImg.width / 4),
+          cellH: Math.round(atkImg.height / 8),
+          flying: false,
+        };
       });
     }
 
@@ -553,7 +639,8 @@ export class TuTienOpenWorld {
     const h = Math.max(260, parent ? parent.clientHeight : window.innerHeight - 56);
     this.width = w;
     this.height = h;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = window.innerWidth < 768 ? Math.min(window.devicePixelRatio || 1, 1.35) : Math.min(window.devicePixelRatio || 1, 1.5);
+    this.miniMapTimer = 0;
     this.camZoom = w < 768 ? 0.62 : 1.0;
     this.canvas.width = Math.round(w * this.dpr);
     this.canvas.height = Math.round(h * this.dpr);
@@ -613,10 +700,15 @@ export class TuTienOpenWorld {
     this._onBlur = () => this.keys.clear();
 
     this._onPointerDown = (e) => {
+      if (e.target !== this.canvas) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const rect = this.canvas.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
+      // Tránh bấm nhầm vùng nút kỹ năng / joystick trên điện thoại khiến nhân vật tự đi thẳng
+      if (this.width < 900 && sy > this.height - 170 && (sx < 165 || sx > this.width - 220)) {
+        return;
+      }
       const zoom = this.camZoom || 1;
       const wx = (sx - this.width * 0.5) / zoom + this.cam.x;
       const wy = (sy - this.height * 0.5) / zoom + this.cam.y;
@@ -887,8 +979,31 @@ export class TuTienOpenWorld {
 
   triggerAttack(slot = 'basic') {
     if (slot === 'basic' && this.player.basicCd > 0) return false;
-    if (slot === 'skill1' && (this.player.skill1Cd > 0 || this.player.mp < 90)) return false;
-    if (slot === 'ulti' && (this.player.ultiCd > 0 || this.player.rage < 100)) return false;
+    if (slot === 'skill1') {
+      if (this.player.skill1Cd > 0) {
+        this.spawnFloatText(this.player.x, this.player.y - 90, `⏳ Hồi chiêu (${this.player.skill1Cd.toFixed(1)}s)`, '#cbd5e1', 14);
+        return false;
+      }
+      if (this.player.mp < 90) {
+        this.spawnFloatText(this.player.x, this.player.y - 90, '🔵 Thiếu Linh Lực (MP)', '#38bdf8', 14);
+        return false;
+      }
+    }
+    if (slot === 'ulti') {
+      if (this.player.ultiCd > 0) {
+        this.spawnFloatText(this.player.x, this.player.y - 90, `⏳ Hồi Tuyệt Kỹ (${this.player.ultiCd.toFixed(1)}s)`, '#fde047', 14);
+        return false;
+      }
+      if (this.player.rage < 100) {
+        this.spawnFloatText(this.player.x, this.player.y - 90, `🔥 Cần 100 Nộ (${Math.round(this.player.rage)}/100)`, '#fb923c', 14);
+        return false;
+      }
+    }
+
+    // Dừng đi thẳng (click-to-move / auto-quest) để nhân vật đứng trụ tung chiêu dứt khoát!
+    this.clickTarget = null;
+    this.pendingNpcTalkId = null;
+    this.player.attackLockTimer = slot === 'ulti' ? 0.34 : slot === 'skill1' ? 0.24 : 0.14;
 
     const range = slot === 'ulti' ? 380 : slot === 'skill1' ? 290 : 210;
     let nearest = null;
@@ -913,9 +1028,7 @@ export class TuTienOpenWorld {
       this.player.facing = dx >= 0 ? 1 : -1;
       // Chỉ quay mặt về mục tiêu khi đứng yên — đang chạy thì hướng chạy thực tế luôn được ưu tiên
       // (tránh giật qua lại giữa hướng đánh và hướng di chuyển).
-      if (Math.hypot(this.player.vx, this.player.vy) <= 16) {
-        this.player.dir8 = vectorToDir8(aimX, aimY, this.player.dir8);
-      }
+      this.player.dir8 = vectorToDir8(aimX, aimY, this.player.dir8);
     }
 
     if (slot === 'basic') {
@@ -1524,8 +1637,14 @@ export class TuTienOpenWorld {
       }
     } else {
       p.z = 0;
-      p.vx = mx * p.speed * speedMult;
-      p.vy = my * p.speed * speedMult;
+      if (p.attackLockTimer > 0) {
+        p.attackLockTimer = Math.max(0, p.attackLockTimer - dt);
+        p.vx = mx * p.speed * speedMult * 0.2;
+        p.vy = my * p.speed * speedMult * 0.2;
+      } else {
+        p.vx = mx * p.speed * speedMult;
+        p.vy = my * p.speed * speedMult;
+      }
       const isMoving = Math.hypot(p.vx, p.vy) > 16;
       // Đang di chuyển thì luôn chạy chu kỳ bước chân (kể cả khi vừa vung đòn) -> không đứng hình khi đánh lúc chạy
       p.state = isMoving ? 'run' : p.attackSwingTimer > 0.04 ? 'attack' : 'idle';
@@ -1600,8 +1719,9 @@ export class TuTienOpenWorld {
     }
 
     // Camera bám mượt
-    this.cam.x += (p.x - this.cam.x) * Math.min(1, dt * 8.5);
-    this.cam.y += (p.y - this.cam.y) * Math.min(1, dt * 8.5);
+    const camLerp = 1 - Math.exp(-10 * dt);
+    this.cam.x += (p.x - this.cam.x) * camLerp;
+    this.cam.y += (p.y - this.cam.y) * camLerp;
 
     // Mở khóa Bia Truyền Tống
     for (const st of TELEPORT_STELES) {
@@ -3059,8 +3179,8 @@ export class TuTienOpenWorld {
         const cw = fx.img.width / fx.cols;
         const ch = fx.img.height / fx.rows;
         // Cắt nhẹ 2% viền mỗi ô tránh lẹm khung kế bên
-        const padX = cw * 0.02;
-        const padY = ch * 0.02;
+        const padX = cw * 0.03;
+        const padY = ch * 0.03;
         const alpha = t < 0.08 ? t / 0.08 : t > 0.85 ? (1 - t) / 0.15 : 1;
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
@@ -3155,13 +3275,15 @@ export class TuTienOpenWorld {
           const py = by + Math.sin(ang) * spiralR * 0.52 - Math.sin(st * Math.PI) * 110 * sc;
           const rad = (s === 0 ? 22 : Math.max(5, 18 - s * 0.75)) * sc;
 
-          const grad = ctx.createRadialGradient(px, py, 2, px, py, rad * 1.6);
-          grad.addColorStop(0, '#ffffff');
-          grad.addColorStop(0.4, s % 2 === 0 ? fx.color : fx.subColor);
-          grad.addColorStop(1, 'rgba(0,0,0,0)');
-          ctx.fillStyle = grad;
+          ctx.fillStyle = s % 2 === 0 ? fx.color : fx.subColor;
+          ctx.globalAlpha = clamp(alpha, 0, 1) * 0.42;
           ctx.beginPath();
-          ctx.arc(px, py, rad * 1.6, 0, Math.PI * 2);
+          ctx.arc(px, py, rad * 1.45, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.globalAlpha = clamp(alpha, 0, 1) * 0.85;
+          ctx.beginPath();
+          ctx.arc(px, py, rad * 0.55, 0, Math.PI * 2);
           ctx.fill();
 
           // Đầu rồng có 2 sừng sáng & mắt rực
@@ -3877,7 +3999,7 @@ export class TuTienOpenWorld {
         ctx.save();
         ctx.globalAlpha = ai.alpha * 0.52;
         ctx.translate(ai.x, ai.y - ai.z + 6);
-        ctx.filter = ai.tint === '#38bdf8' ? 'hue-rotate(155deg) brightness(1.6)' : 'hue-rotate(115deg) brightness(1.5)';
+        ctx.globalCompositeOperation = 'lighter';
         if (dir8Sheet) {
           this.drawDir8Frame(ctx, dir8Sheet, 1, ai.dir8 ?? m.dir8 ?? 0, drawH);
         } else {
@@ -3938,10 +4060,12 @@ export class TuTienOpenWorld {
       ctx.rotate(m.tiltAngle || 0);
       // Atlas đủ 8 hướng -> scaleX luôn = 1 (KHÔNG lật gương), chỉ giữ nhún dọc
       ctx.scale(1, m.scaleY || 1);
-      if (m.hitFlash > 0) {
-        ctx.filter = 'brightness(2.8) saturate(0.2)';
-      }
       this.drawDir8Frame(ctx, dir8Sheet, m.frameIndex ?? m.spriteFrame ?? 0, m.dir8 || 0, drawH);
+      if (m.hitFlash > 0) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.75;
+        this.drawDir8Frame(ctx, dir8Sheet, m.frameIndex ?? m.spriteFrame ?? 0, m.dir8 || 0, drawH);
+      }
       ctx.restore();
     } else if (img) {
       ctx.save();
@@ -3949,10 +4073,12 @@ export class TuTienOpenWorld {
       ctx.translate(m.x, spriteY + 6);
       ctx.rotate(m.tiltAngle || 0);
       ctx.scale((m.facing || 1) * (m.scaleX || 1), m.scaleY || 1);
-      if (m.hitFlash > 0) {
-        ctx.filter = 'brightness(2.8) saturate(0.2)';
-      }
       ctx.drawImage(img, -drawW * 0.5, -drawH, drawW, drawH);
+      if (m.hitFlash > 0) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.75;
+        ctx.drawImage(img, -drawW * 0.5, -drawH, drawW, drawH);
+      }
       ctx.restore();
     }
 
@@ -4066,7 +4192,7 @@ export class TuTienOpenWorld {
         ctx.save();
         ctx.globalAlpha = ai.alpha * 0.55;
         ctx.translate(ai.x, ai.y - ai.z + 6);
-        ctx.filter = 'hue-rotate(115deg) brightness(1.45)';
+        ctx.globalCompositeOperation = 'lighter';
         if (dir8Sheet) {
           this.drawDir8Frame(ctx, dir8Sheet, 1, ai.dir8 ?? p.dir8 ?? 0, aH);
         } else {
@@ -4093,24 +4219,69 @@ export class TuTienOpenWorld {
       drawOrbitingArtifact25D(ctx, px, heroY, drawW, drawH, this.elapsed, this.images.artifact, this.visualLoadout.orbitArtifact, 'back');
     }
 
-    // 7. Vẽ Sprite Nhân Vật: ưu tiên Atlas 8 hướng thực tế (KHÔNG lật gương!) -> fallback bộ 4 khung!
+    // 7. Vẽ Sprite Nhân Vật với cơ chế nhún chạy, nghiêng thân xuất chiêu & vung vũ khí sống động!
+    const runBobY = p.state === 'run' && !isAttacking ? Math.abs(Math.sin(p.animTimer * Math.PI)) * 6.5 : 0;
+    const runLean = p.state === 'run' && !isAttacking ? clamp(p.vx / 260, -0.14, 0.14) : 0;
+    const atkProg = isAttacking ? clamp(1 - p.attackSwingTimer / Math.max(0.01, p.attackDuration), 0, 1) : 0;
+    // Pha co người lấy đà (0..0.25) -> chồm nghiêng chém mạnh (0.25..0.75) -> thu thế
+    const atkSkew = isAttacking
+      ? (atkProg < 0.25 ? -0.24 * (atkProg / 0.25) : Math.sin(((atkProg - 0.25) / 0.75) * Math.PI) * 0.34) * (p.facing || 1)
+      : runLean;
+    const atkSx = isAttacking
+      ? (atkProg < 0.25 ? 0.92 : 1.0 + Math.sin(((atkProg - 0.25) / 0.75) * Math.PI) * 0.16)
+      : 1.0;
+    const atkSy = isAttacking
+      ? (atkProg < 0.25 ? 1.07 : 1.0 - Math.sin(((atkProg - 0.25) / 0.75) * Math.PI) * 0.08)
+      : p.state === 'idle'
+      ? 1.012 + Math.sin(this.elapsed * 3.2) * 0.013
+      : 1.0 + (runBobY > 3 ? 0.03 : -0.02);
+
     if (dir8Sheet) {
       ctx.save();
-      ctx.translate(px, heroY + 6);
-      if (p.attackSpin) ctx.rotate(p.attackSpin);
-      const breathY = p.state === 'idle' && !isAttacking ? 1.012 + Math.sin(this.elapsed * 3.2) * 0.013 : 1.0;
-      const atkSx = isAttacking ? 1.0 + Math.abs(p.attackSpin) * 0.35 : 1.0;
-      const atkSy = isAttacking ? 1.05 - Math.abs(p.attackSpin) * 0.12 : breathY;
+      ctx.translate(px, heroY + 6 - runBobY);
+      ctx.transform(1, 0, atkSkew, 1, 0, 0);
+      if (p.attackSpin) ctx.rotate(p.attackSpin * 0.65);
       ctx.scale(atkSx, atkSy);
       this.drawDir8Frame(ctx, dir8Sheet, dir8Col, p.dir8 || 0, drawH);
       ctx.restore();
     } else if (sprite) {
       ctx.save();
-      ctx.translate(px, heroY + 6);
-      const breathY = p.state === 'idle' ? 1.012 + Math.sin(this.elapsed * 3.2) * 0.013 : 1.0;
-      ctx.scale(p.facing, breathY);
-      if (p.attackSwingTimer > 0) ctx.scale(1.06, 1.04);
+      ctx.translate(px, heroY + 6 - runBobY);
+      ctx.transform(1, 0, atkSkew, 1, 0, 0);
+      if (p.attackSpin) ctx.rotate(p.attackSpin * 0.65);
+      ctx.scale((p.facing || 1) * atkSx, atkSy);
       ctx.drawImage(sprite, -drawW * 0.5, -drawH, drawW, drawH);
+      ctx.restore();
+    }
+
+    // 7b. Vệt vung vũ khí 2.5D gắn trực tiếp từ tay nhân vật khi đang xuất chiêu!
+    if (isAttacking && atkProg > 0.12 && atkProg < 0.92) {
+      const swingT = (atkProg - 0.12) / 0.8;
+      const accent = BOSS_CLASSES[this.classId]?.accent || '#2dd4bf';
+      const weaponLen = p.attackSlot === 'ulti' ? 115 : p.attackSlot === 'skill1' ? 92 : 70;
+      const swingDir = p.comboStep === 1 ? -1 : 1;
+      const bladeAngle = p.attackAngle + (-1.35 + swingT * 2.7) * swingDir;
+      const handX = px + Math.cos(p.attackAngle) * 14;
+      const handY = heroY - drawH * 0.48 + Math.sin(p.attackAngle) * 8;
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = Math.sin(swingT * Math.PI);
+      // Lưỡi vũ khí ánh sáng quét ngang
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = p.attackSlot === 'ulti' ? 11 : 7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(handX, handY);
+      ctx.lineTo(handX + Math.cos(bladeAngle) * weaponLen, handY + Math.sin(bladeAngle) * weaponLen * 0.65);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(handX, handY);
+      ctx.lineTo(handX + Math.cos(bladeAngle) * (weaponLen * 0.92), handY + Math.sin(bladeAngle) * (weaponLen * 0.6));
+      ctx.stroke();
       ctx.restore();
     }
 
