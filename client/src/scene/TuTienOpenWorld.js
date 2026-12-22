@@ -230,6 +230,135 @@ function prepareFeatheredVfxSheet(img, cols = 4, rows = 4) {
 }
 
 /**
+ * Xử lý 1 lần duy nhất khi nạp Sprite Sheet tấn công 4x8 (`hero_*_atk.png`):
+ * - Nếu ảnh đã trong suốt sẵn (alpha ở góc < 20) -> giữ nguyên 100%.
+ * - Nếu còn dính nền trắng (lỗi tách nền nhầm) hoặc nền đen -> tự động flood-fill từ 4 mép từng ô
+ *   để xóa sạch nền bên ngoài mà KHÔNG ăn lẹm vào áo trắng / ánh sáng bên trong nhân vật!
+ */
+function prepareCleanAtkSheet(img, cols = 4, rows = 8) {
+  try {
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    if (!w || !h) return img;
+
+    const cvs = document.createElement('canvas');
+    cvs.width = w;
+    cvs.height = h;
+    const ctx = cvs.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+
+    // Kiểm tra nhanh 4 góc ảnh: nếu đã trong suốt thì khỏi xử lý
+    const corners = [
+      0,
+      (w - 1) * 4,
+      ((h - 1) * w) * 4,
+      ((h - 1) * w + (w - 1)) * 4,
+    ];
+    let opaqueCorners = 0;
+    let avgR = 0, avgG = 0, avgB = 0;
+    for (const idx of corners) {
+      if (d[idx + 3] > 200) {
+        opaqueCorners++;
+        avgR += d[idx];
+        avgG += d[idx + 1];
+        avgB += d[idx + 2];
+      }
+    }
+    if (opaqueCorners < 2) return img;
+
+    avgR /= opaqueCorners;
+    avgG /= opaqueCorners;
+    avgB /= opaqueCorners;
+
+    const isWhiteBg = avgR > 200 && avgG > 200 && avgB > 200;
+    const isBlackBg = avgR < 40 && avgG < 40 && avgB < 40;
+    if (!isWhiteBg && !isBlackBg) return img;
+
+    const cw = Math.floor(w / cols);
+    const ch = Math.floor(h / rows);
+    const visited = new Uint8Array(w * h);
+    const queue = new Int32Array(w * h);
+
+    const isBgPixel = (idx) => {
+      const r = d[idx], g = d[idx + 1], b = d[idx + 2], a = d[idx + 3];
+      if (a < 20) return true;
+      if (isWhiteBg) {
+        const minC = Math.min(r, g, b);
+        const maxC = Math.max(r, g, b);
+        return minC > 195 && (maxC - minC) < 42;
+      } else {
+        const maxC = Math.max(r, g, b);
+        return maxC < 44;
+      }
+    };
+
+    // Flood-fill riêng từng ô 4x8 từ 4 cạnh viền ô
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const x0 = col * cw;
+        const y0 = row * ch;
+        const x1 = col === cols - 1 ? w : x0 + cw;
+        const y1 = row === rows - 1 ? h : y0 + ch;
+
+        let head = 0, tail = 0;
+        const push = (px, py) => {
+          const p = py * w + px;
+          if (visited[p]) return;
+          if (!isBgPixel(p * 4)) return;
+          visited[p] = 1;
+          queue[tail++] = p;
+        };
+
+        for (let x = x0; x < x1; x++) {
+          push(x, y0);
+          push(x, y1 - 1);
+        }
+        for (let y = y0; y < y1; y++) {
+          push(x0, y);
+          push(x1 - 1, y);
+        }
+
+        while (head < tail) {
+          const p = queue[head++];
+          const px = p % w;
+          const py = (p - px) / w;
+          d[p * 4 + 3] = 0;
+          if (px > x0) push(px - 1, py);
+          if (px + 1 < x1) push(px + 1, py);
+          if (py > y0) push(px, py - 1);
+          if (py + 1 < y1) push(px, py + 1);
+        }
+
+        // Khử viền trắng/đen mờ 1px bám quanh mép nhân vật
+        for (let y = y0 + 1; y < y1 - 1; y++) {
+          for (let x = x0 + 1; x < x1 - 1; x++) {
+            const p = y * w + x;
+            if (visited[p]) continue;
+            if (visited[p - 1] || visited[p + 1] || visited[p - w] || visited[p + w]) {
+              const idx = p * 4;
+              const r = d[idx], g = d[idx + 1], b = d[idx + 2];
+              if (isWhiteBg && Math.min(r, g, b) > 165 && (Math.max(r, g, b) - Math.min(r, g, b)) < 55) {
+                d[idx + 3] = Math.round(d[idx + 3] * 0.25);
+              } else if (isBlackBg && Math.max(r, g, b) < 62) {
+                d[idx + 3] = Math.round(d[idx + 3] * 0.25);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+    return cvs;
+  } catch (err) {
+    return img;
+  }
+}
+
+/**
  * Động Cơ Thế Giới Mở Tu Tiên 20km² Vô Hạn — 60 FPS:
  * - Lát nền liền mạch bằng 5 ảnh ground tiles thật (`ctx.createPattern`) + đường lát đá 4 hướng + Thanh Vân Trấn sống động.
  * - 6 NPC PNG thật (có bóng đổ, thở nhẹ, bong bóng thoại định kỳ) + 12 Quái PNG tuần tra + 4 Đại Boss Dã Ngoại PNG + 18 Cảnh vật PNG.
@@ -554,15 +683,16 @@ export class TuTienOpenWorld {
           });
         }
       });
-      // Tự nhận thêm sheet đánh 8 hướng nếu có đặt trong /dir8/hero_<cid>_atk.png
+      // Tự nhận thêm sheet đánh 8 hướng nếu có đặt trong /dir8/hero_<cid>_atk.png (tự khử nền trắng/đen!)
       loadImg(`/images/tutien_world/dir8/hero_${cid}_atk.png`).then((atkImg) => {
         if (!atkImg) return;
+        const cleanImg = prepareCleanAtkSheet(atkImg, 4, 8);
         this.dir8Sheets[`hero_${cid}_atk`] = {
-          img: atkImg,
+          img: cleanImg,
           cols: 4,
           rows: 8,
-          cellW: Math.round(atkImg.width / 4),
-          cellH: Math.round(atkImg.height / 8),
+          cellW: Math.round(cleanImg.width / 4),
+          cellH: Math.round(cleanImg.height / 8),
           flying: false,
         };
       });
@@ -582,12 +712,15 @@ export class TuTienOpenWorld {
           if (!meta?.file) continue;
           loadImg(meta.file).then((img) => {
             if (!img) return;
+            const cols = Number(meta.cols) || 4;
+            const rows = Number(meta.rows) || 8;
+            const finalImg = key.endsWith('_atk') ? prepareCleanAtkSheet(img, cols, rows) : img;
             this.dir8Sheets[key] = {
-              img,
-              cols: Number(meta.cols) || 4,
-              rows: Number(meta.rows) || 8,
-              cellW: Number(meta.cellW) || Math.round(img.width / 4),
-              cellH: Number(meta.cellH) || Math.round(img.height / 8),
+              img: finalImg,
+              cols,
+              rows,
+              cellW: key.endsWith('_atk') ? Math.round(finalImg.width / cols) : (Number(meta.cellW) || Math.round(finalImg.width / cols)),
+              cellH: key.endsWith('_atk') ? Math.round(finalImg.height / rows) : (Number(meta.cellH) || Math.round(finalImg.height / rows)),
               flying: Boolean(meta.flying),
             };
           });
@@ -3767,6 +3900,8 @@ export class TuTienOpenWorld {
       ctx.restore();
     }
 
+    const pBehind = prop.y > this.player.y && (prop.y - this.player.y) < 165 && Math.abs(prop.x - this.player.x) < Math.min(115, w * 0.45);
+    if (pBehind) ctx.globalAlpha = 0.5;
     ctx.drawImage(img, prop.x - w * 0.5, prop.y - h + 14, w, h);
 
     // Gợn sóng nước động trên Hồ Sen Cổ
@@ -3813,7 +3948,7 @@ export class TuTienOpenWorld {
   /**
    * Vẽ 1 khung từ Atlas 8 hướng (4 cột x 8 hàng, KHÔNG lật gương vì đã đủ 8 góc thực tế!)
    */
-  drawDir8Frame(ctx, sheet, col, row, drawH) { if (!sheet || !sheet.img || !sheet.img.complete || !sheet.cellW || !sheet.cellH || !sheet.cols || !sheet.rows) return;
+  drawDir8Frame(ctx, sheet, col, row, drawH) { if (!sheet || !sheet.img || (sheet.img.complete === false) || !sheet.cellW || !sheet.cellH || !sheet.cols || !sheet.rows) return;
     const c = ((col | 0) % sheet.cols + sheet.cols) % sheet.cols;
     const r = ((row | 0) % sheet.rows + sheet.rows) % sheet.rows;
     const drawW = (sheet.cellW / Math.max(1, sheet.cellH)) * drawH;
@@ -4141,7 +4276,7 @@ export class TuTienOpenWorld {
       }
     }
 
-    const drawH = dir8Sheet ? 166 : isRunSheetFrame ? 158 : 148;
+    const drawH = atkDir8Sheet ? 178 : dir8Sheet ? 166 : isRunSheetFrame ? 158 : 148;
     const drawW = dir8Sheet ? drawH : sprite ? (sprite.width / Math.max(1, sprite.height)) * drawH : 132;
     const px = p.x + p.attackLungeX;
     const py = p.y + p.attackLungeY;
@@ -4224,14 +4359,15 @@ export class TuTienOpenWorld {
     const runLean = p.state === 'run' && !isAttacking ? clamp(p.vx / 260, -0.14, 0.14) : 0;
     const atkProg = isAttacking ? clamp(1 - p.attackSwingTimer / Math.max(0.01, p.attackDuration), 0, 1) : 0;
     // Pha co người lấy đà (0..0.25) -> chồm nghiêng chém mạnh (0.25..0.75) -> thu thế
+    const hasRealAtk = Boolean(atkDir8Sheet);
     const atkSkew = isAttacking
-      ? (atkProg < 0.25 ? -0.24 * (atkProg / 0.25) : Math.sin(((atkProg - 0.25) / 0.75) * Math.PI) * 0.34) * (p.facing || 1)
+      ? (hasRealAtk ? 0 : (atkProg < 0.25 ? -0.24 * (atkProg / 0.25) : Math.sin(((atkProg - 0.25) / 0.75) * Math.PI) * 0.34) * (p.facing || 1))
       : runLean;
     const atkSx = isAttacking
-      ? (atkProg < 0.25 ? 0.92 : 1.0 + Math.sin(((atkProg - 0.25) / 0.75) * Math.PI) * 0.16)
+      ? (hasRealAtk ? 1.0 : (atkProg < 0.25 ? 0.92 : 1.0 + Math.sin(((atkProg - 0.25) / 0.75) * Math.PI) * 0.16))
       : 1.0;
     const atkSy = isAttacking
-      ? (atkProg < 0.25 ? 1.07 : 1.0 - Math.sin(((atkProg - 0.25) / 0.75) * Math.PI) * 0.08)
+      ? (hasRealAtk ? 1.0 : (atkProg < 0.25 ? 1.07 : 1.0 - Math.sin(((atkProg - 0.25) / 0.75) * Math.PI) * 0.08))
       : p.state === 'idle'
       ? 1.012 + Math.sin(this.elapsed * 3.2) * 0.013
       : 1.0 + (runBobY > 3 ? 0.03 : -0.02);
@@ -4239,8 +4375,8 @@ export class TuTienOpenWorld {
     if (dir8Sheet) {
       ctx.save();
       ctx.translate(px, heroY + 6 - runBobY);
-      ctx.transform(1, 0, atkSkew, 1, 0, 0);
-      if (p.attackSpin) ctx.rotate(p.attackSpin * 0.65);
+      if (atkSkew) ctx.transform(1, 0, atkSkew, 1, 0, 0);
+      if (p.attackSpin && !hasRealAtk) ctx.rotate(p.attackSpin * 0.65);
       ctx.scale(atkSx, atkSy);
       this.drawDir8Frame(ctx, dir8Sheet, dir8Col, p.dir8 || 0, drawH);
       ctx.restore();
@@ -4255,7 +4391,7 @@ export class TuTienOpenWorld {
     }
 
     // 7b. Vệt vung vũ khí 2.5D gắn trực tiếp từ tay nhân vật khi đang xuất chiêu!
-    if (isAttacking && atkProg > 0.12 && atkProg < 0.92) {
+    if (isAttacking && !hasRealAtk && atkProg > 0.12 && atkProg < 0.92) {
       const swingT = (atkProg - 0.12) / 0.8;
       const accent = BOSS_CLASSES[this.classId]?.accent || '#2dd4bf';
       const weaponLen = p.attackSlot === 'ulti' ? 115 : p.attackSlot === 'skill1' ? 92 : 70;
