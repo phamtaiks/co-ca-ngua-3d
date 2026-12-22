@@ -810,6 +810,8 @@ export class TuTienOpenWorld {
         this.interactNearestNpc();
       } else if (code === 'KeyM' || key === 'm') {
         this.onOpenWorldMap?.();
+      } else if (code === 'KeyV' || key === 'v') {
+        this.toggleFlyingMode();
       } else if (code === 'KeyC' || key === 'c') {
         this.devSwitchClass();
       } else if (code === 'Digit1') {
@@ -887,8 +889,36 @@ export class TuTienOpenWorld {
   }
 
   setFlyingMode(enabled) {
-    this.player.flyingMode = Boolean(enabled);
+    const next = Boolean(enabled);
+    if (this.player.flyingMode === next) return;
+    this.player.flyingMode = next;
+    this.shockwaves.push({
+      x: this.player.x,
+      y: this.player.y,
+      r: 10,
+      maxR: 105,
+      color: next ? '#22d3ee' : '#94a3b8',
+      life: 0,
+      maxLife: 0.38,
+    });
+    this.spawnParticles(this.player.x, this.player.y - 16, next ? 18 : 10, {
+      color: next ? '#5eead4' : '#cbd5e1',
+      minSpd: 45,
+      maxSpd: 165,
+    });
+    this.spawnFloatText(
+      this.player.x,
+      this.player.y - 92,
+      next ? '⚔️ NGỰ KIẾM PHI HÀNH!' : '⬇️ HẠ KIẾM',
+      next ? '#5eead4' : '#cbd5e1',
+      18
+    );
     this.emitHud(true);
+  }
+
+  toggleFlyingMode() {
+    this.setFlyingMode(!this.player.flyingMode);
+    return this.player.flyingMode;
   }
 
   devSwitchClass(classId) {
@@ -1573,8 +1603,8 @@ export class TuTienOpenWorld {
   }
 
   isBlockedByProp(nx, ny) {
-    // Đang nhảy Khinh Công trên cao thì nhảy vọt qua vật cản thấp được
-    if (this.player.z > 30) return false;
+    // Đang Ngự Kiếm Phi Hành hoặc nhảy Khinh Công trên cao thì bay vượt qua cây/đá!
+    if (this.player.flyingMode || this.player.z > 24) return false;
 
     const playerR = 16;
     const pcx = Math.floor(nx / CHUNK_SIZE);
@@ -1753,7 +1783,7 @@ export class TuTienOpenWorld {
       my /= mag;
     }
 
-    const speedMult = (p.flyingMode ? 1.35 : 1.0) * (p.speedBuffTimer > 0 ? 1.4 : 1.0);
+    const speedMult = (p.flyingMode ? 1.48 : 1.0) * (p.speedBuffTimer > 0 ? 1.4 : 1.0);
     if (p.khinhCongTimer > 0) {
       p.state = 'jump';
       p.khinhCongTimer = Math.max(0, p.khinhCongTimer - dt);
@@ -1769,7 +1799,18 @@ export class TuTienOpenWorld {
         this.shockwaves.push({ x: p.x, y: p.y, r: 8, maxR: 92, color: '#2dd4bf', life: 0, maxLife: 0.36 });
       }
     } else {
-      p.z = 0;
+      const targetFlyZ = p.flyingMode ? 32 + Math.sin(this.elapsed * 4.6) * 5.5 : 0;
+      p.z += (targetFlyZ - p.z) * Math.min(1, dt * 11);
+      if (!p.flyingMode && p.z < 0.5) p.z = 0;
+      if (p.flyingMode && Math.hypot(p.vx, p.vy) > 25 && Math.random() < 0.55) {
+        const tailAngle = (p.moveAngle || 0) + Math.PI;
+        this.spawnParticles(
+          p.x + Math.cos(tailAngle) * 32,
+          p.y - p.z + 6 + Math.sin(tailAngle) * 14,
+          1,
+          { color: '#22d3ee', minSpd: 14, maxSpd: 48, minSize: 2.2, maxSize: 4.4, minLife: 0.22, maxLife: 0.45 }
+        );
+      }
       if (p.attackLockTimer > 0) {
         p.attackLockTimer = Math.max(0, p.attackLockTimer - dt);
         p.vx = mx * p.speed * speedMult * 0.2;
@@ -4268,6 +4309,8 @@ export class TuTienOpenWorld {
         sprite = runFrames[1];
         isRunSheetFrame = true;
       }
+    } else if (p.flyingMode) {
+      dir8Col = 0;
     } else if (p.state === 'run') {
       dir8Col = p.runFrame;
       if (runFrames[p.runFrame]) {
@@ -4303,17 +4346,84 @@ export class TuTienOpenWorld {
       BOSS_CLASSES[this.classId]?.accent || '#2dd4bf'
     );
 
-    // 3. Phi Kiếm / Đằng Vân phát sáng dưới chân khi Ngự Kiếm Phi Hành
+    // 3. Phi Kiếm Cổ Trang Phát Sáng dưới chân khi Ngự Kiếm Phi Hành (xoay mượt 8 hướng!)
     if (p.flyingMode) {
+      const ang = p.moveAngle || 0;
+      ctx.save();
+      ctx.translate(px, heroY + 4);
+      ctx.scale(1, 0.58); // Góc nhìn 2.5D chiếu xuống mặt đất
+      ctx.rotate(ang);
+
+      // Vầng hào quang kiếm khí dưới thân kiếm
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      const swGrad = ctx.createLinearGradient(px - 60, heroY, px + 60, heroY);
-      swGrad.addColorStop(0, 'rgba(45, 212, 191, 0)');
-      swGrad.addColorStop(0.5, '#a7f3d0');
-      swGrad.addColorStop(1, 'rgba(253, 224, 71, 0)');
-      ctx.fillStyle = swGrad;
+      const auraGrad = ctx.createRadialGradient(0, 0, 6, 0, 0, 64);
+      auraGrad.addColorStop(0, 'rgba(34, 211, 238, 0.55)');
+      auraGrad.addColorStop(0.55, 'rgba(45, 212, 191, 0.24)');
+      auraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = auraGrad;
       ctx.beginPath();
-      ctx.ellipse(px, heroY - 2, 60, 10, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 64, 24, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Dải kiếm khí kéo dài phía đuôi khi bay
+      const spdFactor = clamp(Math.hypot(p.vx, p.vy) / 260, 0.35, 1.4);
+      const trailLen = 58 + spdFactor * 52;
+      const trailGrad = ctx.createLinearGradient(-34, 0, -34 - trailLen, 0);
+      trailGrad.addColorStop(0, 'rgba(94, 234, 212, 0.85)');
+      trailGrad.addColorStop(0.5, 'rgba(34, 211, 238, 0.4)');
+      trailGrad.addColorStop(1, 'rgba(34, 211, 238, 0)');
+      ctx.strokeStyle = trailGrad;
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-34, 0);
+      ctx.lineTo(-34 - trailLen, Math.sin(this.elapsed * 22) * 5);
+      ctx.stroke();
+      ctx.restore();
+
+      // Lưỡi Phi Kiếm sắc bén (viền xanh ngọc + lõi trắng sáng)
+      ctx.fillStyle = '#0ea5e9';
+      ctx.strokeStyle = '#a7f3d0';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(64, 0);        // Mũi kiếm nhọn hướng trước
+      ctx.lineTo(36, -10);
+      ctx.lineTo(-28, -8);
+      ctx.lineTo(-28, 8);
+      ctx.lineTo(36, 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Sống kiếm ánh sáng trắng
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(56, 0);
+      ctx.lineTo(-26, -3.5);
+      ctx.lineTo(-26, 3.5);
+      ctx.closePath();
+      ctx.fill();
+
+      // Chắn kiếm & Chuôi kiếm Hoàng Kim
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-24, -18);
+      ctx.lineTo(-32, -14);
+      ctx.lineTo(-32, 14);
+      ctx.lineTo(-24, 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Cán kiếm + Ngọc bội cuối chuôi
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(-48, -4.5, 17, 9);
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(-51, 0, 6, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -4355,8 +4465,8 @@ export class TuTienOpenWorld {
     }
 
     // 7. Vẽ Sprite Nhân Vật với cơ chế nhún chạy, nghiêng thân xuất chiêu & vung vũ khí sống động!
-    const runBobY = p.state === 'run' && !isAttacking ? Math.abs(Math.sin(p.animTimer * Math.PI)) * 6.5 : 0;
-    const runLean = p.state === 'run' && !isAttacking ? clamp(p.vx / 260, -0.14, 0.14) : 0;
+    const runBobY = p.state === 'run' && !isAttacking && !p.flyingMode ? Math.abs(Math.sin(p.animTimer * Math.PI)) * 6.5 : 0;
+    const runLean = p.state === 'run' && !isAttacking ? clamp(p.vx / (p.flyingMode ? 480 : 260), -0.14, 0.14) : 0;
     const atkProg = isAttacking ? clamp(1 - p.attackSwingTimer / Math.max(0.01, p.attackDuration), 0, 1) : 0;
     // Pha co người lấy đà (0..0.25) -> chồm nghiêng chém mạnh (0.25..0.75) -> thu thế
     const hasRealAtk = Boolean(atkDir8Sheet);
