@@ -101,6 +101,16 @@
       "cellH": 192,
       "flying": false
     },
+    "hero_lancer_atk": {
+      "category": "hero_atk",
+      "id": "lancer_atk",
+      "file": "/images/tutien_world/dir8/hero_lancer_atk.png",
+      "cols": 4,
+      "rows": 8,
+      "cellW": 192,
+      "cellH": 192,
+      "flying": false
+    },
     "hero_swordmage": {
       "category": "hero",
       "id": "swordmage",
