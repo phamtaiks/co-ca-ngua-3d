@@ -20168,3 +20168,52 @@ input,
   .ttw-util-orb { width: 44px; height: 44px; }
   .ttw-elx-row { flex-wrap: wrap; }
 }
+
+
+/* ===== FIX MOBILE TU TIÊN OPEN WORLD: THU NHỎ HUD + CUỘN BẢNG TU LUYỆN ===== */
+@media (max-width: 768px) {
+  .ttw-left-rail {
+    top: 6px;
+    left: 6px;
+    transform: scale(0.76);
+    transform-origin: top left;
+    gap: 7px;
+  }
+
+  .ttw-qs-collapse-btn {
+    width: 26px !important;
+    height: 26px !important;
+    right: 6px !important;
+    font-size: 13px !important;
+    background: rgba(13, 66, 58, 0.96) !important;
+    border: 1.5px solid #fde047 !important;
+  }
+
+  .ttw-scroll-body {
+    max-height: 36dvh !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+  }
+
+  .ttw-minimap-ornate {
+    transform: scale(0.76);
+    transform-origin: top right;
+  }
+
+  .ttw-modal-host {
+    align-items: flex-start !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y !important;
+    padding: 12px 10px 32px !important;
+  }
+
+  .ttw-modal-card {
+    max-height: 82dvh !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y !important;
+    padding-bottom: 24px !important;
+  }
+}

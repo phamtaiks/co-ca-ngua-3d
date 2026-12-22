@@ -21,6 +21,27 @@ const MAX_PARTICLES = 220;
 const MAX_ACTIVE_MOBS = 24;
 const ACTIVE_SIM_RADIUS = 1400;
 
+// Bán kính vùng chặn gốc cây / chân công trình (bridge = 0 để đi qua cầu được)
+const PROP_COLLIDER_RADIUS = {
+  peach: 26,
+  pine: 26,
+  maple: 26,
+  bamboo: 24,
+  lantern: 16,
+  cauldron: 32,
+  crystal: 30,
+  gold_crystal: 32,
+  sword_mound: 30,
+  demon_altar: 42,
+  dragon_statue: 38,
+  lotus_pond: 48,
+  pavilion: 64,
+  pagoda: 74,
+  sect_hall: 90,
+  gate: 52,
+  bridge: 0,
+};
+
 // Hồ sơ chuyển động riêng cho 6 NPC tại Thanh Vân Trấn (tuần tra quanh vị trí gốc 72–145px)
 const NPC_LOCOMOTION_PROFILES = {
   thai_at: { style: 'stroll', patrolRadius: 115, speed: 34, pauseMin: 3.0, pauseMax: 5.0 },
@@ -222,6 +243,7 @@ export class TuTienOpenWorld {
     };
 
     this.cam = { x: this.player.x, y: this.player.y };
+    this.camZoom = window.innerWidth < 768 ? 0.62 : 1.0;
     this.shakeTime = 0;
     this.shakeMag = 0;
     this.screenFlash = 0;
@@ -508,6 +530,7 @@ export class TuTienOpenWorld {
     this.width = w;
     this.height = h;
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.camZoom = w < 768 ? 0.62 : 1.0;
     this.canvas.width = Math.round(w * this.dpr);
     this.canvas.height = Math.round(h * this.dpr);
     this.canvas.style.width = `${w}px`;
@@ -556,8 +579,9 @@ export class TuTienOpenWorld {
       const rect = this.canvas.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
-      const wx = sx - this.width * 0.5 + this.cam.x;
-      const wy = sy - this.height * 0.5 + this.cam.y;
+      const zoom = this.camZoom || 1;
+      const wx = (sx - this.width * 0.5) / zoom + this.cam.x;
+      const wy = (sy - this.height * 0.5) / zoom + this.cam.y;
 
       // Click trúng NPC (tọa độ sống theo tuần tra) -> chạy tới mở đối thoại
       for (const npc of this.npcs) {
@@ -1227,6 +1251,41 @@ export class TuTienOpenWorld {
     }
   }
 
+  isBlockedByProp(nx, ny) {
+    // Đang nhảy Khinh Công trên cao thì nhảy vọt qua vật cản thấp được
+    if (this.player.z > 30) return false;
+
+    const playerR = 16;
+    const pcx = Math.floor(nx / CHUNK_SIZE);
+    const pcy = Math.floor(ny / CHUNK_SIZE);
+
+    for (let cy = pcy - 1; cy <= pcy + 1; cy++) {
+      for (let cx = pcx - 1; cx <= pcx + 1; cx++) {
+        const ch = this.chunks.get(`${cx},${cy}`);
+        if (!ch?.props) continue;
+        for (const prop of ch.props) {
+          const baseR = PROP_COLLIDER_RADIUS[prop.kind] ?? 24;
+          if (baseR <= 0) continue;
+          const r = baseR * (prop.scale || 1);
+          const dx = nx - prop.x;
+          const dy = ny - (prop.y - 6);
+          if (dx * dx + dy * dy < (playerR + r) * (playerR + r)) {
+            return true;
+          }
+        }
+      }
+    }
+
+    for (const st of TELEPORT_STELES) {
+      const dx = nx - st.x;
+      const dy = ny - st.y;
+      if (dx * dx + dy * dy < (playerR + 26) * (playerR + 26)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   update(dt) {
     this.elapsed += dt;
     if (this.shakeTime > 0) {
@@ -1365,8 +1424,14 @@ export class TuTienOpenWorld {
       p.state = isMoving ? 'run' : p.attackSwingTimer > 0.04 ? 'attack' : 'idle';
     }
 
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
+    const nextX = p.x + p.vx * dt;
+    if (!this.isBlockedByProp(nextX, p.y)) {
+      p.x = nextX;
+    }
+    const nextY = p.y + p.vy * dt;
+    if (!this.isBlockedByProp(p.x, nextY)) {
+      p.y = nextY;
+    }
     if (Math.abs(p.vx) > 8) p.facing = p.vx >= 0 ? 1 : -1;
     if (Math.hypot(p.vx, p.vy) > 12) {
       // Hướng 8 chiều lấy từ vector vận tốc THỰC mỗi tick (WASD / joystick / click / auto-quest / khinh công)
@@ -2699,9 +2764,10 @@ export class TuTienOpenWorld {
   }
 
   worldToScreen(wx, wy) {
+    const zoom = this.camZoom || 1;
     return {
-      x: wx - this.cam.x + this.width * 0.5,
-      y: wy - this.cam.y + this.height * 0.5,
+      x: (wx - this.cam.x) * zoom + this.width * 0.5,
+      y: (wy - this.cam.y) * zoom + this.height * 0.5,
     };
   }
 
@@ -2772,10 +2838,13 @@ export class TuTienOpenWorld {
       ctx.translate((Math.random() - 0.5) * 2 * this.shakeMag, (Math.random() - 0.5) * 2 * this.shakeMag);
     }
 
-    const minCx = Math.floor((this.cam.x - W * 0.65) / CHUNK_SIZE);
-    const maxCx = Math.floor((this.cam.x + W * 0.65) / CHUNK_SIZE);
-    const minCy = Math.floor((this.cam.y - H * 0.65) / CHUNK_SIZE);
-    const maxCy = Math.floor((this.cam.y + H * 0.65) / CHUNK_SIZE);
+    const zoom = this.camZoom || 1;
+    const halfW = (W * 0.65) / zoom;
+    const halfH = (H * 0.65) / zoom;
+    const minCx = Math.floor((this.cam.x - halfW) / CHUNK_SIZE);
+    const maxCx = Math.floor((this.cam.x + halfW) / CHUNK_SIZE);
+    const minCy = Math.floor((this.cam.y - halfH) / CHUNK_SIZE);
+    const maxCy = Math.floor((this.cam.y + halfH) / CHUNK_SIZE);
 
     const visibleChunks = [];
     for (let cy = minCy; cy <= maxCy; cy++) {
@@ -2785,7 +2854,9 @@ export class TuTienOpenWorld {
     }
 
     ctx.save();
-    ctx.translate(W * 0.5 - this.cam.x, H * 0.5 - this.cam.y);
+    ctx.translate(W * 0.5, H * 0.5);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-this.cam.x, -this.cam.y);
 
     // 1. LÁT KÍN NỀN ĐẤT THẬT BẰNG CANVAS PATTERN THEO TỪNG VÙNG (KHÔNG BAO GIỜ TRƠN PHẲNG!)
     for (const ch of visibleChunks) {
@@ -2888,18 +2959,18 @@ export class TuTienOpenWorld {
       }
     }
     for (const st of TELEPORT_STELES) {
-      if (Math.hypot(st.x - this.cam.x, st.y - this.cam.y) < Math.max(W, H) * 0.95) {
+      if (Math.hypot(st.x - this.cam.x, st.y - this.cam.y) < (Math.max(W, H) * 0.95) / zoom) {
         drawList.push({ y: st.y, type: 'stele', data: st });
       }
     }
     for (const npc of this.npcs) {
-      if (Math.hypot(npc.x - this.cam.x, npc.y - this.cam.y) < Math.max(W, H) * 0.95) {
+      if (Math.hypot(npc.x - this.cam.x, npc.y - this.cam.y) < (Math.max(W, H) * 0.95) / zoom) {
         drawList.push({ y: npc.y, type: 'npc', data: npc });
       }
     }
     for (const m of this.mobs) {
       if (m.hp <= 0) continue;
-      if (Math.hypot(m.x - this.cam.x, m.y - this.cam.y) < Math.max(W, H) * 0.95) {
+      if (Math.hypot(m.x - this.cam.x, m.y - this.cam.y) < (Math.max(W, H) * 0.95) / zoom) {
         drawList.push({ y: m.y, type: 'mob', data: m });
       }
     }
