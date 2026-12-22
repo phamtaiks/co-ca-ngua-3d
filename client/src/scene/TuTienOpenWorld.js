@@ -17,6 +17,95 @@ import {
 } from './HeroStageCanvas.js';
 import { SkillVfxEngine } from './SkillVfxEngine.js';
 
+
+// Đồng bộ tên/mã phái giữa Sử Thi <-> Tu Tiên (tránh lệch classId khi chuyển chế độ)
+const CANONICAL_CLASS_MAP = {
+  swordmage: 'swordmage',
+  kiem_phap_su: 'swordmage',
+  tu_tien: 'swordmage',
+  knight: 'knight',
+  hiep_si: 'knight',
+  su_thi: 'knight',
+  archer: 'archer',
+  cung_thu: 'archer',
+  lancer: 'lancer',
+  thuong_ky: 'lancer',
+  assassin: 'assassin',
+  thich_khach: 'assassin',
+  berserker: 'berserker',
+  cuong_chien: 'berserker',
+};
+
+function normalizeClassId(rawId) {
+  if (!rawId) return 'swordmage';
+  const key = String(rawId).trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+  return CANONICAL_CLASS_MAP[key] || (BOSS_CLASSES[key] ? key : 'swordmage');
+}
+
+// Chu kỳ mở cổng mặc định: 30 phút (1.800.000 ms)
+const PORTAL_OPEN_INTERVAL_MS = 30 * 60 * 1000;
+
+// Cấu hình hiệu ứng đột phá cảnh giới theo từng bậc Tu Tiên
+const REALM_BREAKTHROUGH_TIERS = [
+  {
+    match: /hóa thần|hoa than|độ kiếp|do kiep|tiên|tien/i,
+    tier: 4,
+    primary: '#e879f9',
+    secondary: '#fde047',
+    flash: '#f5d0fe',
+    rings: 3,
+    shake: 20,
+    label: 'THIÊN LÔI HÓA THẦN',
+  },
+  {
+    match: /nguyên anh|nguyen anh/i,
+    tier: 3,
+    primary: '#a855f7',
+    secondary: '#38bdf8',
+    flash: '#e9d5ff',
+    rings: 3,
+    shake: 18,
+    label: 'NGUYÊN ANH LÔI KIẾP',
+  },
+  {
+    match: /kim đan|kim dan/i,
+    tier: 2,
+    primary: '#f59e0b',
+    secondary: '#fef08a',
+    flash: '#fde68a',
+    rings: 2,
+    shake: 16,
+    label: 'KIM ĐAN THIÊN HỎA',
+  },
+  {
+    match: /trúc cơ|truc co/i,
+    tier: 1,
+    primary: '#22d3ee',
+    secondary: '#5eead4',
+    flash: '#cffafe',
+    rings: 2,
+    shake: 14,
+    label: 'TRÚC CƠ LAM NGỌC',
+  },
+  {
+    match: /luyện khí|luyen khi/i,
+    tier: 0,
+    primary: '#fde047',
+    secondary: '#2dd4bf',
+    flash: '#fef9c3',
+    rings: 1,
+    shake: 11,
+    label: 'LUYỆN KHÍ TỤ LINH',
+  },
+];
+
+function getRealmBreakthroughStyle(title = '') {
+  for (const cfg of REALM_BREAKTHROUGH_TIERS) {
+    if (cfg.match.test(title)) return cfg;
+  }
+  return REALM_BREAKTHROUGH_TIERS[REALM_BREAKTHROUGH_TIERS.length - 1];
+}
+
 const MAX_PARTICLES = 220;
 const MAX_ACTIVE_MOBS = 24;
 const ACTIVE_SIM_RADIUS = 1400;
@@ -476,6 +565,9 @@ export class TuTienOpenWorld {
     this.enemyProjectiles = [];
     this.epicEffects = [];
     this.bossRespawnAt = {};
+    this.portalIntervalMs = options.portalIntervalMs || PORTAL_OPEN_INTERVAL_MS;
+    this.portalNextOpenAt = Number(options.portalNextOpenAt) || (Date.now() + this.portalIntervalMs);
+    this.portalWindowDurationMs = 90_000;
     this.mapWaypoint = null;
     this.activeDialogNpcId = null;
 
@@ -741,7 +833,7 @@ export class TuTienOpenWorld {
     this.questHints = { mainQuest: mainQuest || null, dailyQuests: dailyQuests || [] };
 
     if (bossRpg?.profile) {
-      const cid = BOSS_CLASSES[bossRpg.profile.classId] ? bossRpg.profile.classId : 'swordmage';
+      const cid = normalizeClassId(bossRpg.profile.classId);
       this.classId = cid;
       const stats = bossRpg.stats || {};
       const prevMax = this.player.maxHp || 15000;
@@ -931,7 +1023,7 @@ export class TuTienOpenWorld {
       assassin: 'Thích Khách',
       berserker: 'Cuồng Chiến',
     };
-    let nextId = classId;
+    let nextId = classId ? normalizeClassId(classId) : null;
     if (!nextId || !classIds.includes(nextId)) {
       const idx = classIds.indexOf(this.classId);
       nextId = classIds[(idx + 1) % classIds.length];
@@ -1125,19 +1217,94 @@ export class TuTienOpenWorld {
     return true;
   }
 
+  getPortalStatus(nowMs = Date.now()) {
+    const remainingMs = Math.max(0, this.portalNextOpenAt - nowMs);
+    const isOpen = remainingMs === 0 && nowMs <= this.portalNextOpenAt + this.portalWindowDurationMs;
+    return {
+      isOpen,
+      intervalMs: this.portalIntervalMs,
+      nextOpenAt: this.portalNextOpenAt,
+      remainingSec: Math.ceil(remainingMs / 1000),
+    };
+  }
+
+  triggerPortalCycle(nowMs = Date.now()) {
+    this.portalNextOpenAt = nowMs + this.portalIntervalMs;
+    this.shockwaves.push({ x: this.player.x, y: this.player.y, r: 24, maxR: 280, color: '#38bdf8', life: 0, maxLife: 0.75 });
+    this.spawnParticles(this.player.x, this.player.y - 30, 36, { color: '#22d3ee', minSpd: 70, maxSpd: 260, maxSize: 5.5 });
+    this.spawnFloatText(this.player.x, this.player.y - 110, '🌀 CỔNG TIÊN MỞ (Chu kỳ 30 phút)', '#38bdf8', 21);
+    this.emitHud(true);
+  }
+
   triggerBreakthroughLightning(newTitle = 'ĐỘT PHÁ THÀNH CÔNG!') {
-    this.thunderBolts.push({ x: this.player.x, y: this.player.y, life: 0, maxLife: 0.95 });
-    this.shockwaves.push({ x: this.player.x, y: this.player.y, r: 18, maxR: 260, color: '#fde047', life: 0, maxLife: 0.75 });
-    this.shockwaves.push({ x: this.player.x, y: this.player.y, r: 10, maxR: 185, color: '#22d3ee', life: 0, maxLife: 0.6 });
-    this.spawnParticles(this.player.x, this.player.y - 30, 52, { color: '#fde047', minSpd: 90, maxSpd: 360, maxSize: 6 });
-    this.spawnParticles(this.player.x, this.player.y - 30, 32, { color: '#38bdf8', minSpd: 80, maxSpd: 290, maxSize: 5 });
-    this.shakeMag = 16;
-    this.shakeTime = 0.55;
-    this.screenFlashColor = '#fef08a';
-    this.screenFlash = 0.48;
+    const style = getRealmBreakthroughStyle(newTitle || this.realmTitle);
+    const baseRadius = 210 + style.tier * 45;
+    this.thunderBolts.push({ x: this.player.x, y: this.player.y, life: 0, maxLife: 0.95 + style.tier * 0.12 });
+
+    for (let r = 0; r < style.rings; r++) {
+      this.shockwaves.push({
+        x: this.player.x,
+        y: this.player.y,
+        r: 14 + r * 10,
+        maxR: baseRadius - r * 42,
+        color: r % 2 === 0 ? style.primary : style.secondary,
+        life: 0,
+        maxLife: 0.65 + r * 0.14,
+      });
+    }
+
+    this.epicEffects.push({
+      kind: 'ground_rune',
+      x: this.player.x,
+      y: this.player.y,
+      radius: 155 + style.tier * 36,
+      color: style.primary,
+      subColor: style.secondary,
+      life: 0,
+      maxLife: 1.45 + style.tier * 0.2,
+    });
+
+    if (style.tier >= 2) {
+      this.epicEffects.push({
+        kind: 'dragon_spiral',
+        sx: this.player.x,
+        sy: this.player.y - 90,
+        tx: this.player.x,
+        ty: this.player.y - 20,
+        color: style.primary,
+        subColor: style.secondary,
+        life: 0,
+        maxLife: 1.2,
+        scale: 1.0 + style.tier * 0.15,
+      });
+    }
+
+    this.spawnParticles(this.player.x, this.player.y - 30, 48 + style.tier * 14, {
+      color: style.primary,
+      minSpd: 90,
+      maxSpd: 360,
+      maxSize: 6.5,
+    });
+    this.spawnParticles(this.player.x, this.player.y - 30, 28 + style.tier * 10, {
+      color: style.secondary,
+      minSpd: 80,
+      maxSpd: 290,
+      maxSize: 5.5,
+    });
+
+    this.shakeMag = style.shake;
+    this.shakeTime = 0.52 + style.tier * 0.08;
+    this.screenFlashColor = style.flash;
+    this.screenFlash = 0.36 + style.tier * 0.06;
     this.player.hp = this.player.maxHp;
     this.player.mp = this.player.maxMp;
-    this.spawnFloatText(this.player.x, this.player.y - 120, `⚡ ĐỘ KIẾP THÀNH CÔNG: ${newTitle}`, '#fde047', 24);
+    this.spawnFloatText(
+      this.player.x,
+      this.player.y - 120,
+      `⚡ ${style.label}: ${newTitle}`,
+      style.primary,
+      24
+    );
   }
 
   triggerAttack(slot = 'basic') {
@@ -1972,6 +2139,9 @@ export class TuTienOpenWorld {
     }
     this.updateEpicEffects(dt);
 
+    if (Date.now() >= this.portalNextOpenAt + this.portalWindowDurationMs) {
+      this.portalNextOpenAt += this.portalIntervalMs;
+    }
     this.hudTickTimer += dt;
     if (this.hudTickTimer >= 0.14) {
       this.hudTickTimer = 0;
@@ -3617,6 +3787,7 @@ export class TuTienOpenWorld {
       skill1Cd: Number(this.player.skill1Cd.toFixed(1)),
       ultiCd: Number(this.player.ultiCd.toFixed(1)),
       nearNpc,
+      portalStatus: this.getPortalStatus(),
     });
   }
 
@@ -4127,6 +4298,17 @@ export class TuTienOpenWorld {
     // 1. Contact shadow động tại mặt đất (x, y) — thu nhỏ & mờ khi bay/nhảy cao!
     this.drawEntityShadow(ctx, m.x, m.y, m.radius * (m.isBoss ? 1.15 : 0.98), m.radius * (m.isBoss ? 0.46 : 0.4), z);
 
+    // Viền hào quang nhẹ phân biệt Quái Tinh Anh (ngoài vùng lõi)
+    if (!m.isBoss && typeof m.name === 'string' && m.name.includes('[Tinh Anh]')) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.52)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(m.x, m.y + 2, m.radius * 1.15, m.radius * 0.44, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Hào quang uy phong đa tầng xoay dưới chân 4 Đại Boss Dã Ngoại!
     if (m.isBoss) {
       const ringScale = clamp(1 - z / 320, 0.58, 1.0);
@@ -4233,7 +4415,8 @@ export class TuTienOpenWorld {
       ctx.save();
       ctx.globalAlpha = m.alpha ?? 1;
       ctx.translate(m.x, spriteY + 6);
-      ctx.rotate(m.tiltAngle || 0);
+      const mobTilt = m.locoGroup === 'heavy' ? (m.tiltAngle || 0) * 0.45 : (m.tiltAngle || 0);
+      ctx.rotate(mobTilt);
       // Atlas đủ 8 hướng -> scaleX luôn = 1 (KHÔNG lật gương), chỉ giữ nhún dọc
       ctx.scale(1, m.scaleY || 1);
       this.drawDir8Frame(ctx, dir8Sheet, m.frameIndex ?? m.spriteFrame ?? 0, m.dir8 || 0, drawH);
